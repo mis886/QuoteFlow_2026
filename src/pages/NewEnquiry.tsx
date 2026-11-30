@@ -503,134 +503,6 @@ export function NewEnquiry() {
                 />
               </div>
             </div>
-
-            <div className="bg-white border border-g200">
-              <div className="p-[11px_18px] border-b border-g200"><span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">Line Items <span className="text-red-mrt">*</span></span></div>
-              <div className="p-[10px_12px]">
-                <div className="overflow-x-auto">
-                  {errors.items && <div className="text-red-mrt text-[11px] font-medium mb-2">{errors.items}</div>}
-                  <table className="w-full border-collapse border border-g400 text-[12px]">
-                    <thead className="bg-g100">
-                      <tr>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-8">#</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-left border border-g400 min-w-[340px]">Product Name *</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-56">Description</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-44">Billing Name</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-24">HSN Code</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-28 whitespace-nowrap">No of Barrels</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-24">Packing</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-24">Total Qty</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-44 whitespace-nowrap">Packing Type</th>
-                        <th className="w-8 border border-g400"></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((item, idx) => {
-                        const packingNum = parseFloat(item.packing || '');
-                        const totalQty = item.qty > 0 && packingNum > 0 ? item.qty * packingNum : null;
-                        return (
-                          <tr key={item.seq} className="hover:bg-g50/50">
-                            <td className="px-3 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px]">{item.seq}</td>
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
-                              <ProductSelect
-                                value={item.desc}
-                                names={productNames}
-                                hsnMap={productHintMap}
-                                strict
-                                onChange={desc => {
-                                  const ni = [...items];
-                                  ni[idx] = withProduct(ni[idx], desc);
-                                  setItems(ni);
-                                  setErrors({ ...errors, items: '', itemsRow: '', itemsField: '' });
-                                }}
-                                error={errors.itemsField === 'product' && errors.itemsRow === String(idx)}
-                              />
-                            </td>
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
-                              <input type="text" value={item.productDetail || ''} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Product details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
-                            </td>
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
-                              <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />
-                            </td>
-                            <td className="px-3 py-[5px] border border-g400 align-middle bg-g100">
-                              <input type="text" title="HSN Code (from the Billing Name)" value={item.hsn || ''} readOnly tabIndex={-1} className="w-full bg-transparent outline-none font-mono text-[11px] text-g500 cursor-default" />
-                            </td>
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
-                              <input type="number" min="0" value={item.qty || ''} onChange={e => { updateItem(idx, 'qty', Number(e.target.value)); if (errors.itemsField === 'qty') setErrors({ ...errors, items: '', itemsRow: '', itemsField: '' }); }}
-                                className={`w-full bg-transparent outline-none font-mono text-[12px] text-center ${errors.itemsField === 'qty' && errors.itemsRow === String(idx) ? 'text-red-mrt ring-1 ring-red-mrt rounded-[2px]' : 'text-blk'}`} placeholder="0" />
-                            </td>
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
-                              <input type="text" value={item.packing || ''} onChange={e => updateItem(idx, 'packing', e.target.value)} className="w-full bg-transparent outline-none text-[12px] font-sans text-blk text-center" />
-                            </td>
-                            <td className="px-3 py-[5px] border border-g400 align-middle bg-g100 text-center">
-                              {totalQty !== null
-                                ? <span className="font-mono text-[11px] text-g500">{totalQty}</span>
-                                : <span className="text-g300 text-[11px]">—</span>}
-                            </td>
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
-                              <PackingTypeSelect
-                                options={packingTypeOptions}
-                                value={item.packingType || ''}
-                                onChange={val => updateItem(idx, 'packingType', val)}
-                              />
-                            </td>
-                            <td className="px-1 py-[5px] border border-g400 align-middle">
-                              <button type="button" onClick={() => removeItem(idx)} disabled={items.length === 1} className="text-g400 hover:text-red-mrt p-1 transition-colors disabled:opacity-30" title="Remove">
-                                <svg viewBox="0 0 16 16" width="13" height="13" className="fill-current"><path d="M5.5 1h5v1h-5V1zM3 3v1h10V3H3zm1 2v9h8V5H4zm2 1h1v7H6V6zm3 0h1v7H9V6z"/></svg>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="inline-flex items-center gap-[6px] p-[7px_9px] text-red-mrt cursor-pointer text-[12px] font-semibold border border-dashed border-red-mrt/25 rounded-[3px] transition-colors hover:bg-red-lt" onClick={addItem}>
-                  <svg viewBox="0 0 16 16" className="w-[13px] h-[13px] stroke-red-mrt fill-none stroke-2"><path d="M8 3v10M3 8h10"/></svg>
-                  Add Another Line Item
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white border border-g200 p-[18px_20px]">
-              <div className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt mb-[12px] pb-[7px] border-b border-g200">Authorized Signatory & Notes</div>
-              <div className="grid grid-cols-2 gap-[12px]">
-                <div className="flex flex-col gap-2">
-                  <label className="block text-[10px] font-bold text-g500 uppercase tracking-[0.5px] mb-[4px]">Authorized Signatory</label>
-                  {/* Auto-derived from the logged-in user (resolvedSignatory) for a
-                      new enquiry, or the saved record's own value when editing —
-                      never manually editable, see store/index.tsx. */}
-                  {!editId && resolvedSignatory.status === 'unmapped' ? (
-                    <div className="text-[12px] text-red-mrt bg-red-lt border border-red-mrt/20 rounded-[3px] px-3 py-2.5">
-                      No signatory mapped for this account — contact MIS.
-                    </div>
-                  ) : !editId && resolvedSignatory.status === 'needs-picker' ? (
-                    <div className="text-[12px] text-g500 bg-g50 border border-g200 rounded-[3px] px-3 py-2.5">
-                      Waiting for identity selection…
-                    </div>
-                  ) : authName ? (
-                    <div className="text-[13px] bg-g50 border border-g200 rounded-[3px] px-3 py-2.5 space-y-0.5">
-                      <div className="font-bold text-blk">{authName}</div>
-                      {authDesignation && <div className="text-g500">{authDesignation}</div>}
-                      {authPhone && <div className="text-g400">{authPhone}</div>}
-                    </div>
-                  ) : (
-                    <div className="text-[12px] text-g400 italic bg-g50 border border-dashed border-g200 rounded-[3px] px-3 py-2.5">
-                      No signatory on record
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]">Quote Required By</label>
-                  <input type="date" value={reqDate} onChange={e => setReqDate(e.target.value)} className="w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]">Internal Notes</label>
-                  <textarea placeholder="Context, urgency detail..." value={notes} onChange={e => setNotes(e.target.value)} className="w-full min-h-[68px] font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
-                </div>
-              </div>
-            </div>
           </div>
 
           <div className="flex flex-col gap-[14px]">
@@ -662,6 +534,138 @@ export function NewEnquiry() {
                 <div><span className="text-sP font-bold">Urgent</span> -- Quote within <strong>24h</strong></div>
                 <div><span className="text-sN font-bold">Normal</span> -- Quote within <strong>48h</strong></div>
                 <div><span className="text-sL font-bold">Low</span> -- Quote within <strong>72h</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 2026-11-30: Line Items + Authorized Signatory & Notes span the full
+            content width, below the two-column block (like the Quote form). */}
+        <div className="flex flex-col gap-[14px] mt-[14px]">
+          <div className="bg-white border border-g200">
+            <div className="p-[11px_18px] border-b border-g200"><span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">Line Items <span className="text-red-mrt">*</span></span></div>
+            <div className="p-[10px_12px]">
+              <div className="overflow-x-auto">
+                {errors.items && <div className="text-red-mrt text-[11px] font-medium mb-2">{errors.items}</div>}
+                <table className="w-full border-collapse border border-g400 text-[12px]">
+                  <thead className="bg-g100">
+                    <tr>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-8">#</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-left border border-g400 min-w-[253px]">Product Name *</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[150px] min-w-[150px]">Description</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[160px] min-w-[160px]">Billing Name</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[72px] min-w-[72px] whitespace-nowrap">HSN Code</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-20 min-w-[80px]">No of Barrels</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-24">Packing</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-24">Total Qty</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[150px] min-w-[150px] whitespace-nowrap">Packing Type</th>
+                      <th className="w-8 border border-g400"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item, idx) => {
+                      const packingNum = parseFloat(item.packing || '');
+                      const totalQty = item.qty > 0 && packingNum > 0 ? item.qty * packingNum : null;
+                      return (
+                        <tr key={item.seq} className="hover:bg-g50/50">
+                          <td className="px-2 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px]">{item.seq}</td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                            <ProductSelect
+                              value={item.desc}
+                              names={productNames}
+                              hsnMap={productHintMap}
+                              strict
+                              onChange={desc => {
+                                const ni = [...items];
+                                ni[idx] = withProduct(ni[idx], desc);
+                                setItems(ni);
+                                setErrors({ ...errors, items: '', itemsRow: '', itemsField: '' });
+                              }}
+                              error={errors.itemsField === 'product' && errors.itemsRow === String(idx)}
+                            />
+                          </td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                            <input type="text" value={item.productDetail || ''} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Product details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
+                          </td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                            <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />
+                          </td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100">
+                            <input type="text" title="HSN Code (from the Billing Name)" value={item.hsn || ''} readOnly tabIndex={-1} className="w-full bg-transparent outline-none font-mono text-[11px] text-g500 cursor-default" />
+                          </td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                            <input type="number" min="0" value={item.qty || ''} onChange={e => { updateItem(idx, 'qty', Number(e.target.value)); if (errors.itemsField === 'qty') setErrors({ ...errors, items: '', itemsRow: '', itemsField: '' }); }}
+                              className={`w-0 min-w-full bg-transparent outline-none font-mono text-[12px] text-center ${errors.itemsField === 'qty' && errors.itemsRow === String(idx) ? 'text-red-mrt ring-1 ring-red-mrt rounded-[2px]' : 'text-blk'}`} placeholder="0" />
+                          </td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                            <input type="text" value={item.packing || ''} onChange={e => updateItem(idx, 'packing', e.target.value)} className="w-full bg-transparent outline-none text-[12px] font-sans text-blk text-center" />
+                          </td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100 text-center">
+                            {totalQty !== null
+                              ? <span className="font-mono text-[11px] text-g500">{totalQty}</span>
+                              : <span className="text-g300 text-[11px]">—</span>}
+                          </td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                            <PackingTypeSelect
+                              options={packingTypeOptions}
+                              value={item.packingType || ''}
+                              onChange={val => updateItem(idx, 'packingType', val)}
+                            />
+                          </td>
+                          <td className="px-1 py-[5px] border border-g400 align-middle">
+                            <button type="button" onClick={() => removeItem(idx)} disabled={items.length === 1} className="text-g400 hover:text-red-mrt p-1 transition-colors disabled:opacity-30" title="Remove">
+                              <svg viewBox="0 0 16 16" width="13" height="13" className="fill-current"><path d="M5.5 1h5v1h-5V1zM3 3v1h10V3H3zm1 2v9h8V5H4zm2 1h1v7H6V6zm3 0h1v7H9V6z"/></svg>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="inline-flex items-center gap-[6px] p-[7px_9px] text-red-mrt cursor-pointer text-[12px] font-semibold border border-dashed border-red-mrt/25 rounded-[3px] transition-colors hover:bg-red-lt" onClick={addItem}>
+                <svg viewBox="0 0 16 16" className="w-[13px] h-[13px] stroke-red-mrt fill-none stroke-2"><path d="M8 3v10M3 8h10"/></svg>
+                Add Another Line Item
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-g200 p-[18px_20px]">
+            <div className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt mb-[12px] pb-[7px] border-b border-g200">Authorized Signatory & Notes</div>
+            <div className="grid grid-cols-2 gap-[12px]">
+              <div className="flex flex-col gap-2">
+                <label className="block text-[10px] font-bold text-g500 uppercase tracking-[0.5px] mb-[4px]">Authorized Signatory</label>
+                {/* Auto-derived from the logged-in user (resolvedSignatory) for a
+                    new enquiry, or the saved record's own value when editing —
+                    never manually editable, see store/index.tsx. */}
+                {!editId && resolvedSignatory.status === 'unmapped' ? (
+                  <div className="text-[12px] text-red-mrt bg-red-lt border border-red-mrt/20 rounded-[3px] px-3 py-2.5">
+                    No signatory mapped for this account — contact MIS.
+                  </div>
+                ) : !editId && resolvedSignatory.status === 'needs-picker' ? (
+                  <div className="text-[12px] text-g500 bg-g50 border border-g200 rounded-[3px] px-3 py-2.5">
+                    Waiting for identity selection…
+                  </div>
+                ) : authName ? (
+                  <div className="text-[13px] bg-g50 border border-g200 rounded-[3px] px-3 py-2.5 space-y-0.5">
+                    <div className="font-bold text-blk">{authName}</div>
+                    {authDesignation && <div className="text-g500">{authDesignation}</div>}
+                    {authPhone && <div className="text-g400">{authPhone}</div>}
+                  </div>
+                ) : (
+                  <div className="text-[12px] text-g400 italic bg-g50 border border-dashed border-g200 rounded-[3px] px-3 py-2.5">
+                    No signatory on record
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]">Quote Required By</label>
+                <input type="date" value={reqDate} onChange={e => setReqDate(e.target.value)} className="w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]">Internal Notes</label>
+                <textarea placeholder="Context, urgency detail..." value={notes} onChange={e => setNotes(e.target.value)} className="w-full min-h-[68px] font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
               </div>
             </div>
           </div>
