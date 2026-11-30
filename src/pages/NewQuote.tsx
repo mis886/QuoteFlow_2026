@@ -342,7 +342,7 @@ export function NewQuote() {
       }
     } else {
       setQuoteId(generateId('HTP', data.quotes.map(q => q.id)));
-      setItems([{ seq: 1, desc: '', mat: '', hsn: '', qty: 1, uom: 'pcs', packing: '', packingType: '', priceBasis: 'Per kg', unitPrice: 0, gst: 18, total: 0 }]);
+      setItems([{ seq: 1, desc: '', productDetail: '', mat: '', hsn: '', qty: 1, uom: 'pcs', packing: '', packingType: '', priceBasis: 'Per kg', unitPrice: 0, gst: 18, total: 0 }]);
       if (custParam) {
         setCustName(custParam); setCustomerId('');
         const cr = findCustomerByName(custParam, data.customers);
@@ -434,7 +434,7 @@ export function NewQuote() {
     ni[idx] = updated;
     setItems(ni);
   };
-  const addItem = () => setItems([...items, { seq: items.length + 1, desc: '', mat: '', hsn: '', qty: 1, uom: 'pcs', packing: '', packingType: '', priceBasis: 'Per kg', unitPrice: 0, gst: 18, total: 0, rateOverride: false, rateText: '' }]);
+  const addItem = () => setItems([...items, { seq: items.length + 1, desc: '', productDetail: '', mat: '', hsn: '', qty: 1, uom: 'pcs', packing: '', packingType: '', priceBasis: 'Per kg', unitPrice: 0, gst: 18, total: 0, rateOverride: false, rateText: '' }]);
   const removeItem = (idx: number) => { if (items.length === 1) return; setItems(items.filter((_, i) => i !== idx).map((it, i) => ({ ...it, seq: i + 1 }))); };
 
   // Copy items from an existing quote
@@ -1134,6 +1134,7 @@ export function NewQuote() {
                       <tr>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-8">#</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-left border border-g400 min-w-[340px]">Product Name</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-56">Description</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-44">Billing Name</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-24">HSN Code</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-center border border-g400 w-32 whitespace-nowrap">No of Barrels *</th>
@@ -1165,6 +1166,9 @@ export function NewQuote() {
                               }}
                               error={errors.itemsField === 'product' && errors.itemsRow === String(idx)}
                             />
+                          </td>
+                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                            <input type="text" value={item.productDetail || ''} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Product details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                           </td>
                           <td className="px-3 py-[5px] border border-g400 align-middle">
                             <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />

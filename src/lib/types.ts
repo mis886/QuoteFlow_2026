@@ -18,6 +18,9 @@ export interface LineItem {
   // matches, else blank; editable. HSN comes from it. Printed on the Quotation
   // and the Order PI instead of the Product Name. Old items have none.
   billingName?: string;
+  // 2026-11-30: Description — optional free text about the product (spec,
+  // purity, customer requirement…). App only, not printed. Old items have none.
+  productDetail?: string;
   // (2026-11-14: the "Grade / Spec" field was removed from the app. Old items
   // may still carry a `grade` key in the saved JSON. It is kept as-is,
   // never shown or printed.)

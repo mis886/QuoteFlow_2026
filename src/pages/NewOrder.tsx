@@ -314,7 +314,7 @@ export function NewOrder() {
     } else {
       hydratedKey.current = key;
       setOrderId(generateId('ORD', data.orders.map(o => o.id)));
-      setItems([{ seq: 1, desc: '', mat: '', qty: 1, uom: 'pcs', agreedRate: 0, gst: 18, total: 0, remarks: '' }]);
+      setItems([{ seq: 1, desc: '', productDetail: '', mat: '', qty: 1, uom: 'pcs', agreedRate: 0, gst: 18, total: 0, remarks: '' }]);
     }
   }, [quoteRef, editOrderId, data.orders, data.quotes]);
 
@@ -442,7 +442,7 @@ export function NewOrder() {
     ni[idx] = updated;
     setItems(ni);
   };
-  const addItem = () => setItems([...items, { seq: items.reduce((m, it) => Math.max(m, Number(it.seq) || 0), 0) + 1, desc: '', mat: '', hsn: '', qty: 1, uom: 'pcs', packing: '', packingType: '', priceBasis: 'Per kg', agreedRate: 0, gst: 18, total: 0 }]);
+  const addItem = () => setItems([...items, { seq: items.reduce((m, it) => Math.max(m, Number(it.seq) || 0), 0) + 1, desc: '', productDetail: '', mat: '', hsn: '', qty: 1, uom: 'pcs', packing: '', packingType: '', priceBasis: 'Per kg', agreedRate: 0, gst: 18, total: 0 }]);
   const removeItem = (idx: number) => {
     if (items.length === 1) return;
     if ((dispatchedForLine.get(items[idx].seq) || 0) > 0) return;   // has dispatched barrels — locked
@@ -1129,6 +1129,7 @@ export function NewOrder() {
                       <tr>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-8">#</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-left border border-g400 min-w-[340px]">Product Name *</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-56">Description</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-44">Billing Name</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-24">HSN Code</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-center border border-g400 w-32 whitespace-nowrap">No of Barrels *</th>
@@ -1160,6 +1161,9 @@ export function NewOrder() {
                               }}
                               error={errors.itemsField === 'product' && errors.itemsRow === String(idx)}
                             />
+                          </td>
+                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                            <input type="text" value={item.productDetail || ''} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Product details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                           </td>
                           <td className="px-3 py-[5px] border border-g400 align-middle">
                             <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />

@@ -88,7 +88,7 @@ export function NewEnquiry() {
   const [urgency, setUrgency] = useState<Urgency>('Normal');
 
   const [items, setItems] = useState<LineItem[]>([
-    { seq: 1, desc: '', mat: '', qty: 1, uom: 'pcs', drwg: '', hsn: '', packing: '', packingType: '' }
+    { seq: 1, desc: '', productDetail: '', mat: '', qty: 1, uom: 'pcs', drwg: '', hsn: '', packing: '', packingType: '' }
   ]);
   
   const [enqId, setEnqId] = useState('');
@@ -227,7 +227,7 @@ export function NewEnquiry() {
   };
 
   const addItem = () => {
-    setItems([...items, { seq: items.length + 1, desc: '', mat: '', qty: 1, uom: 'pcs', drwg: '', hsn: '', packing: '', packingType: '' }]);
+    setItems([...items, { seq: items.length + 1, desc: '', productDetail: '', mat: '', qty: 1, uom: 'pcs', drwg: '', hsn: '', packing: '', packingType: '' }]);
   };
 
   const removeItem = (idx: number) => setItems(prev => prev.filter((_, i) => i !== idx).map((it, i) => ({ ...it, seq: i + 1 })));
@@ -514,6 +514,7 @@ export function NewEnquiry() {
                       <tr>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-8">#</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-left border border-g400 min-w-[340px]">Product Name *</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-56">Description</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-44">Billing Name</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-24">HSN Code</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-28 whitespace-nowrap">No of Barrels</th>
@@ -544,6 +545,9 @@ export function NewEnquiry() {
                                 }}
                                 error={errors.itemsField === 'product' && errors.itemsRow === String(idx)}
                               />
+                            </td>
+                            <td className="px-3 py-[5px] border border-g400 align-middle">
+                              <input type="text" value={item.productDetail || ''} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Product details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                             </td>
                             <td className="px-3 py-[5px] border border-g400 align-middle">
                               <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />
