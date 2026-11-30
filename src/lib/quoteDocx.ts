@@ -438,8 +438,10 @@ export async function downloadPIDOCX(
   })();
 
   const PAGE_W = 8640;
-  const wSno = 430, wHsn = 1060, wBarrels = 1060, wPacking = 670, wTotalQty = 770, wPackType = 1110, wRate = 1200, wPerUnit = 720;
-  const wProdName = PAGE_W - wSno - wHsn - wBarrels - wPacking - wTotalQty - wPackType - wRate - wPerUnit;
+  // 2026-11-30: own "Description" column after Product Name, matching the PI
+  // PDF (same proportions: PDF mm × 8640/179.2).
+  const wSno = 430, wDesc = 1070, wHsn = 870, wBarrels = 770, wPacking = 670, wTotalQty = 725, wPackType = 1060, wRate = 1200, wPerUnit = 530;
+  const wProdName = PAGE_W - wSno - wDesc - wHsn - wBarrels - wPacking - wTotalQty - wPackType - wRate - wPerUnit;   // 1315
 
   const itemRows = order.items.map((i, idx) => {
     const packing = i.packing || '';
@@ -450,7 +452,8 @@ export async function downloadPIDOCX(
     return new TableRow({
       children: [
         tdCell(String(idx + 1), wSno, AlignmentType.CENTER),
-        tdNameDetailCell(lineItemPrintName(i), i.productDetail, wProdName),  // Billing Name, else Product Name; + Description
+        tdCell(lineItemPrintName(i), wProdName),  // Billing Name, else Product Name
+        tdCell((i.productDetail || '').trim(), wDesc),  // 2026-11-30: Description column (empty when none)
         // 2026-11-14: no Order "Default HSN" fallback — blank prints blank.
         tdCell(i.hsn || '', wHsn, AlignmentType.CENTER),
         tdCell(i.qty != null ? String(i.qty) : '', wBarrels, AlignmentType.CENTER),
@@ -602,6 +605,7 @@ export async function downloadPIDOCX(
               children: [
                 thCell('Sr No', wSno),
                 thCell('Product Name', wProdName),
+                thCell('Description', wDesc),
                 thCell('HSN Code', wHsn),
                 thCell('No of Barrels', wBarrels),
                 thCell('Packing', wPacking),

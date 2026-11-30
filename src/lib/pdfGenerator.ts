@@ -145,7 +145,8 @@ export const quoteItemDetails = (quote: Quote): string[] =>
 
 /**
  * 2026-11-30: autoTable hooks that print a line's Description under the name
- * in the Product Name cell (column 1) of the Quotation / PI item table — a
+ * in the Product Name cell (column 1) of the Quotation item table (the Order
+ * PI has its own Description column instead, since the same day) — a
  * second line in smaller, non-bold text, wrapped to the cell; the row grows
  * to fit (minCellHeight). Rows with no description are left untouched.
  */
@@ -682,14 +683,16 @@ export function generatePIPDF(
   y = Math.max(y, ry) + 8;
 
   // ── Items table (matches Quotation PDF columns exactly) ──────────────────
-  const wSnoPI = 9, wHsnPI = 22, wBarrelsPI = 22, wPackingPI = 14, wTotalQtyPI = 16, wPackTypePI = 23, wRatePI = 25, wPerPI = 15;
-  const wProdNamePI = cw - wSnoPI - wHsnPI - wBarrelsPI - wPackingPI - wTotalQtyPI - wPackTypePI - wRatePI - wPerPI;
-  // 2026-11-30: the line's Description (productDetail) under the name in the
-  // Product Name cell — same hooks as the Quotation (nameDetailCellHooks).
-  const piDetailHooks = nameDetailCellHooks(doc, wProdNamePI, row => order.items[row]?.productDetail || '');
+  // 2026-11-30: own "Description" column (productDetail) after Product Name —
+  // empty when the line has none. Same total width (cw = 179.2mm); room taken
+  // from Product Name and the columns with slack (HSN, Barrels, Total Qty,
+  // Packing Type, Per). Text wraps inside its cell (autoTable 'linebreak').
+  // The Quotation keeps the description under the name (nameDetailCellHooks).
+  const wSnoPI = 9, wDescPI = 22.2, wHsnPI = 18, wBarrelsPI = 16, wPackingPI = 14, wTotalQtyPI = 15, wPackTypePI = 22, wRatePI = 25, wPerPI = 11;
+  const wProdNamePI = cw - wSnoPI - wDescPI - wHsnPI - wBarrelsPI - wPackingPI - wTotalQtyPI - wPackTypePI - wRatePI - wPerPI;   // 27mm
   autoTable(doc, {
     startY: y,
-    head: [['Sr No', 'Product Name', 'HSN Code', 'No of Barrels', 'Packing', 'Total Qty', 'Packing Type', 'Rates (' + (quote?.curr || 'INR') + ')', 'Per']],
+    head: [['Sr No', 'Product Name', 'Description', 'HSN Code', 'No of Barrels', 'Packing', 'Total Qty', 'Packing Type', 'Rates (' + (quote?.curr || 'INR') + ')', 'Per']],
     body: order.items.map((i, idx) => {
       const packing = i.packing || '';
       const packingNum = parseFloat(packing) || 0;
@@ -699,6 +702,7 @@ export function generatePIPDF(
       return [
         idx + 1,
         lineItemPrintName(i),  // 2026-11-19: Billing Name, else Product Name
+        (i.productDetail || '').trim(),  // 2026-11-30: Description column
         // 2026-11-14: no Order "Default HSN" fallback — blank prints blank.
         i.hsn || '',
         i.qty != null ? String(i.qty) : '',
@@ -715,17 +719,16 @@ export function generatePIPDF(
     columnStyles: {
       0: { cellWidth: wSnoPI, halign: 'center' },
       1: { cellWidth: wProdNamePI },
-      2: { cellWidth: wHsnPI, halign: 'center' },
-      3: { cellWidth: wBarrelsPI, halign: 'center' },
-      4: { cellWidth: wPackingPI, halign: 'center' },
-      5: { cellWidth: wTotalQtyPI, halign: 'center' },
-      6: { cellWidth: wPackTypePI, halign: 'center' },
-      7: { cellWidth: wRatePI, halign: 'right' },
-      8: { cellWidth: wPerPI, halign: 'center' },
+      2: { cellWidth: wDescPI },
+      3: { cellWidth: wHsnPI, halign: 'center' },
+      4: { cellWidth: wBarrelsPI, halign: 'center' },
+      5: { cellWidth: wPackingPI, halign: 'center' },
+      6: { cellWidth: wTotalQtyPI, halign: 'center' },
+      7: { cellWidth: wPackTypePI, halign: 'center' },
+      8: { cellWidth: wRatePI, halign: 'right' },
+      9: { cellWidth: wPerPI, halign: 'center' },
     },
     margin: { left: mx, right: mx },
-    didParseCell: piDetailHooks.didParseCell,
-    didDrawCell: piDetailHooks.didDrawCell,
   });
 
   y = (doc as any).lastAutoTable.finalY + 8;
