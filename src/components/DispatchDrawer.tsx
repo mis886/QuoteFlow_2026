@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, CircleDashed, Pencil, Undo2, X } from 'lucide-react';
-import { fmtIST, doerLabel, formatINR, resolveAdjustments, maxItemGstRate, remainingByLine, punchedAtClass } from '../lib/utils';
+import { fmtIST, doerLabel, formatINR, resolveAdjustments, maxItemGstRate, remainingByLine, punchedAtClass, ORDER_VIEW_ONLY_MSG } from '../lib/utils';
 import type { DispatchEntry, Order, TeamMember } from '../lib/types';
 import {
   BoardCard, BoardEntryCard, BoardOrderCard, DispatchStepRecord, EntryColumn, LastStepClick, LinkedDO, OrderStepHistory, StepAction, StepRecordStatus,
@@ -147,7 +147,7 @@ const entryPagePath = (entryId: string) => `/dispatch/new?entryId=${entryId}`;
 
 export function DispatchDrawer({
   order, site, entries, records, linkedDOs = [], fulfillment, orderCard, now, roster, canAct, busy, onAction, onNewDo, onEntryAction, onEntryManualStep9, onResume,
-  canUndo, undoBusy, onUndo, openedFrom, canDelete, onSaveStep, onDelete, onClose,
+  canUndo, undoBusy, onUndo, openedFrom, canDelete, onSaveStep, onDelete, onClose, canEditNotes, onSaveNotes,
 }: {
   order: Order;
   site?: string;                       // the customer's unit / site label, if any
@@ -182,9 +182,39 @@ export function DispatchDrawer({
   onSaveStep: (record: DispatchStepRecord, patch: StepEditPatch) => Promise<void>;
   onDelete: (card: BoardCard) => void;
   onClose: () => void;
+  // 2026-11-30: "Notes from Management" — the live order's managementNotes (the
+  // same field as the order form). Edited here by every login that may edit
+  // orders; read-only for the view-only ones (isOrderViewOnly).
+  canEditNotes: boolean;
+  onSaveNotes: (notes: string) => Promise<void>;
 }) {
   const navigate = useNavigate();
   const [remark, setRemark] = useState('');
+
+  // Notes from Management: saved on blur, only when changed. While the box is
+  // focused, a newer value from elsewhere (Orders module) doesn't overwrite
+  // what is being typed; otherwise the box follows the order.
+  const [notes, setNotes] = useState(order.managementNotes || '');
+  const [notesState, setNotesState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const notesFocused = useRef(false);
+  useEffect(() => {
+    if (!notesFocused.current) setNotes(order.managementNotes || '');
+  }, [order.id, order.managementNotes]);
+  useEffect(() => { setNotesState('idle'); }, [order.id]);
+  const saveNotes = async () => {
+    notesFocused.current = false;
+    if (!canEditNotes) return;
+    const next = notes.trim();
+    if (next === (order.managementNotes || '').trim()) return;
+    setNotesState('saving');
+    try {
+      await onSaveNotes(next);
+      setNotesState('saved');
+    } catch {
+      setNotes(order.managementNotes || '');
+      setNotesState('error');
+    }
+  };
 
   // ✎ step editor (all users): Actual (done_at), Status, Remark of one row.
   const [editing, setEditing] = useState<{ step: OrderStepHistory; record: DispatchStepRecord } | null>(null);
@@ -320,6 +350,22 @@ export function DispatchDrawer({
               {punched ? <span className={punched.text} title={punched.title}>{fmtDate(order.created_at)}</span> : <span className="text-g600">--</span>}
             </Field>
             <Field label="Sent to dispatch">{fmtWhen(order.sentToDispatchAt)}</Field>
+            {/* Full row below Sent to dispatch, so the grid isn't squashed. */}
+            <Field label="Notes from Management" wide>
+              <textarea value={notes} rows={3}
+                onChange={e => { setNotes(e.target.value); if (notesState !== 'saving') setNotesState('idle'); }}
+                onFocus={() => { notesFocused.current = true; }}
+                onBlur={saveNotes}
+                readOnly={!canEditNotes}
+                title={canEditNotes ? 'Saved when you click outside the box' : ORDER_VIEW_ONLY_MSG}
+                placeholder={canEditNotes ? 'Any notes from management about this order...' : '—'}
+                className={`w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none ${canEditNotes ? 'bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt' : 'bg-g50 text-g700 cursor-default'}`} />
+              {notesState !== 'idle' && (
+                <div className={`text-[10.5px] mt-0.5 ${notesState === 'error' ? 'text-red-mrt font-semibold' : 'text-g500'}`}>
+                  {notesState === 'saving' ? 'Saving…' : notesState === 'saved' ? 'Saved' : 'Could not save — note not changed.'}
+                </div>
+              )}
+            </Field>
           </div>
           {/* Line items — same table as the Pending tab's expanded row; scrolls
               sideways inside the drawer. */}
