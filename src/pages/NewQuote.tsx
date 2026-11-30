@@ -1241,7 +1241,7 @@ export function NewQuote() {
                       ))}
                     </tbody>
                     <QuoteTotalsFooter
-                      colSpan={curr === 'INR' ? 11 : 10}
+                      colSpan={curr === 'INR' ? 12 : 11}
                       curr={curr}
                       subTotal={subTotal}
                       gstTotal={gstTotal}
