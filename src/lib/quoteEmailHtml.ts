@@ -8,7 +8,7 @@
 // email and the PDF always show the same data.
 import type { Customer, Quote } from './types';
 import {
-  quoteAddressLines, quoteDateLabel, quoteItemRows, quoteNegotiationTables, quoteNotes, quoteSalutation,
+  quoteAddressLines, quoteDateLabel, quoteItemDetails, quoteItemRows, quoteNegotiationTables, quoteNotes, quoteSalutation,
   quoteTableHead, quoteTermsRows,
 } from './pdfGenerator';
 
@@ -44,13 +44,18 @@ const CELL = 'border:1px solid #111111;';
 // Item table columns: Sr No, Product Name, HSN, Barrels, Packing, Total Qty, Packing Type, Rate, Per.
 const ALIGN = ['center', 'left', 'center', 'center', 'center', 'center', 'center', 'right', 'center'];
 
-function itemTable(head: string[], rows: (string | number)[][]): string {
+// `details` (2026-11-30): each row's Description (quoteItemDetails), printed
+// under the name in the Product Name cell, smaller and not bold — like the
+// PDF. Rows with none (and tables passed without details) are unchanged.
+function itemTable(head: string[], rows: (string | number)[][], details: string[] = []): string {
   const th = head.map(h => `        <th bgcolor="${BLUE}" style="background:${BLUE};${CELL}font-size:10px;">${escapeHtml(h)}</th>`).join('\n');
-  const trs = rows.map(r => {
+  const trs = rows.map((r, ri) => {
     const tds = r.map((v, c) => {
       const regret = c === 7 && v === 'Regret';   // the PDF shows Regret in red, bold
       const style = `${CELL}${c === 7 ? 'white-space:nowrap;' : ''}${regret ? 'color:#b40000;font-weight:bold;' : ''}`;
-      return `        <td align="${ALIGN[c]}" style="${style}">${escapeHtml(v)}</td>`;
+      const detail = c === 1 ? (details[ri] || '').trim() : '';
+      const extra = detail ? `<br><span style="font-size:10px;font-weight:normal;color:#505050;">${escLines(detail)}</span>` : '';
+      return `        <td align="${ALIGN[c]}" style="${style}">${escapeHtml(v)}${extra}</td>`;
     }).join('\n');
     return `      <tr>\n${tds}\n      </tr>`;
   }).join('\n');
@@ -78,6 +83,7 @@ export function buildQuoteEmailHtml(
   const addr = quoteAddressLines(customer);
   const head = quoteTableHead(quote);
   const items = quoteItemRows(quote);
+  const itemDetails = quoteItemDetails(quote);
   const notes = quoteNotes(quote);
   const negotiations = quoteNegotiationTables(quote);
   const terms = quoteTermsRows(quote);
@@ -108,7 +114,7 @@ export function buildQuoteEmailHtml(
   h.push(`  <tr><td align="center" style="padding:14px 0;${FONT}font-size:14px;font-weight:bold;text-decoration:underline;color:#111111;">QUOTATION</td></tr>`);
   h.push(row(`padding:0 0 16px 0;${TEXT}`, [`${escapeHtml(quote.cust)},`, ...addr.map(escapeHtml)].join('<br>')));
   if (quote.custEnquiryDocNo) h.push(row(`padding:0 0 16px 0;${TEXT}`, `Reference No.: ${escapeHtml(quote.custEnquiryDocNo)}`));
-  h.push(`  <tr><td style="padding:0 0 18px 0;">\n${itemTable(head, items)}\n  </td></tr>`);
+  h.push(`  <tr><td style="padding:0 0 18px 0;">\n${itemTable(head, items, itemDetails)}\n  </td></tr>`);
   if (notes.length) {
     h.push(row(`padding:0 0 18px 0;${TEXT}`,
       `<b>Note:</b><br>${notes.map((n, i) => `<b>${i + 1}.</b>&nbsp;&nbsp;${escLines(n)}`).join('<br>')}`));
@@ -161,12 +167,13 @@ ${h.join('\n')}
   if (extra) t.push(extra, '');
   t.push(COMPANY, '', `Ref: ${quote.id}${dateStr ? `    ${dateStr}` : ''}`, '', 'QUOTATION', '', `${quote.cust},`, ...addr, '');
   if (quote.custEnquiryDocNo) t.push(`Reference No.: ${quote.custEnquiryDocNo}`, '');
-  const textRows = (rows: (string | number)[][]) => rows.forEach(r => {
+  const textRows = (rows: (string | number)[][], details: string[] = []) => rows.forEach((r, ri) => {
     t.push(`${r[0]}. ${r[1]}`);
+    if ((details[ri] || '').trim()) t.push(`   ${details[ri].trim().replace(/\r?\n/g, ' ')}`);
     t.push(`   ${head[2]}: ${r[2] || '-'} | ${head[3]}: ${r[3] || '-'} | ${head[4]}: ${r[4] || '-'} | ${head[5]}: ${r[5] || '-'} | ${head[6]}: ${r[6] || '-'}`);
     t.push(`   ${head[7]}: ${r[7]} ${head[8]} ${r[8]}`);
   });
-  textRows(items);
+  textRows(items, itemDetails);
   t.push('');
   if (notes.length) { t.push('Note:', ...notes.map((n, i) => `${i + 1}. ${n}`), ''); }
   for (const n of negotiations) { t.push(n.title); textRows(n.rows); t.push(''); }

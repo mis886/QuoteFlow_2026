@@ -1496,6 +1496,7 @@ export function NewQuote() {
                       <td className="px-4 py-2 font-mono text-g400 text-[10px] w-8">{item.seq}</td>
                       <td className="px-4 py-2 text-blk">
                         {item.desc || <span className="text-g300 italic">No description</span>}
+                        {item.productDetail?.trim() && <span className="block text-[11px] text-g600 mt-0.5 whitespace-pre-wrap break-words">{item.productDetail.trim()}</span>}
                         {(item.packing || item.packingType) && (
                           <span className="block text-[10px] text-g400 mt-0.5">{[item.packing, item.packingType].filter(Boolean).join(' · ')}</span>
                         )}

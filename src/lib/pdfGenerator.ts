@@ -138,6 +138,50 @@ export function quoteItemRows(quote: Quote): (string | number)[][] {
   });
 }
 
+/** 2026-11-30: each item's Description (productDetail), trimmed; '' when none.
+ *  Printed under the name in the Product Name cell (row order = quoteItemRows). */
+export const quoteItemDetails = (quote: Quote): string[] =>
+  quote.items.map(i => (i.productDetail || '').trim());
+
+/**
+ * 2026-11-30: autoTable hooks that print a line's Description under the name
+ * in the Product Name cell (column 1) of the Quotation / PI item table — a
+ * second line in smaller, non-bold text, wrapped to the cell; the row grows
+ * to fit (minCellHeight). Rows with no description are left untouched.
+ */
+function nameDetailCellHooks(doc: jsPDF, nameColWidth: number, detailFor: (row: number) => string) {
+  const BODY_FONT = 9, DETAIL_FONT = 7.5, PAD = 1.5, LH = 1.15, GAP = 0.6;
+  const ptToMm = (pt: number) => pt * 25.4 / 72;
+  const detailLines = (row: number): string[] => {
+    const detail = (detailFor(row) || '').trim();
+    if (!detail) return [];
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(DETAIL_FONT);
+    return doc.splitTextToSize(detail, nameColWidth - PAD * 2) as string[];
+  };
+  return {
+    didParseCell: (data: any) => {
+      if (data.section !== 'body' || data.column.index !== 1) return;
+      const lines = detailLines(data.row.index);
+      if (lines.length === 0) return;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(BODY_FONT);
+      const nameLines = (doc.splitTextToSize(String(data.cell.raw ?? ''), nameColWidth - PAD * 2) as string[]).length;
+      data.cell.styles.minCellHeight = PAD * 2
+        + nameLines * ptToMm(BODY_FONT) * LH
+        + GAP
+        + lines.length * ptToMm(DETAIL_FONT) * LH;
+    },
+    didDrawCell: (data: any) => {
+      if (data.section !== 'body' || data.column.index !== 1) return;
+      const lines = detailLines(data.row.index);
+      if (lines.length === 0) return;
+      const nameLines = Array.isArray(data.cell.text) ? data.cell.text.length : 1;
+      const top = data.cell.y + PAD + nameLines * ptToMm(BODY_FONT) * LH + GAP;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(DETAIL_FONT); doc.setTextColor(60, 60, 60);
+      doc.text(lines, data.cell.x + PAD, top, { baseline: 'top', lineHeightFactor: LH });
+    },
+  };
+}
+
 /** The numbered notes printed under the item table (empty ones skipped). */
 export const quoteNotes = (quote: Quote): string[] => ((quote as any).notes ?? []).filter((n: string) => n.trim());
 
@@ -284,6 +328,8 @@ export function generateQuotePDF(
   const tableHead = [quoteTableHead(quote)];
 
   const tableBody = quoteItemRows(quote);
+  const itemDetails = quoteItemDetails(quote);
+  const detailHooks = nameDetailCellHooks(doc, wProdNameP, row => itemDetails[row] ?? '');
 
   const ratesColIdx = 7;
 
@@ -330,7 +376,9 @@ export function generateQuotePDF(
           data.cell.styles.fontStyle = 'bold';
         }
       }
+      detailHooks.didParseCell(data);
     },
+    didDrawCell: detailHooks.didDrawCell,
     margin: { left: mx, right: mx },
   });
 
@@ -636,19 +684,9 @@ export function generatePIPDF(
   // ── Items table (matches Quotation PDF columns exactly) ──────────────────
   const wSnoPI = 9, wHsnPI = 22, wBarrelsPI = 22, wPackingPI = 14, wTotalQtyPI = 16, wPackTypePI = 23, wRatePI = 25, wPerPI = 15;
   const wProdNamePI = cw - wSnoPI - wHsnPI - wBarrelsPI - wPackingPI - wTotalQtyPI - wPackTypePI - wRatePI - wPerPI;
-  // 2026-11-30: the line's Description (productDetail) prints on its own
-  // line(s) under the name, inside the Product Name cell, smaller and not
-  // bold. Only when it has text — other rows print exactly as before. The
-  // row is made tall enough for the wrapped name + description
-  // (minCellHeight); the description itself is drawn in didDrawCell.
-  const PI_BODY_FONT = 9, PI_DETAIL_FONT = 7.5, PI_PAD = 1.5, PI_LH = 1.15, PI_DETAIL_GAP = 0.6;
-  const ptToMm = (pt: number) => pt * 25.4 / 72;
-  const piDetailLines = (i: Order['items'][number]): string[] => {
-    const detail = (i.productDetail || '').trim();
-    if (!detail) return [];
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(PI_DETAIL_FONT);
-    return doc.splitTextToSize(detail, wProdNamePI - PI_PAD * 2) as string[];
-  };
+  // 2026-11-30: the line's Description (productDetail) under the name in the
+  // Product Name cell — same hooks as the Quotation (nameDetailCellHooks).
+  const piDetailHooks = nameDetailCellHooks(doc, wProdNamePI, row => order.items[row]?.productDetail || '');
   autoTable(doc, {
     startY: y,
     head: [['Sr No', 'Product Name', 'HSN Code', 'No of Barrels', 'Packing', 'Total Qty', 'Packing Type', 'Rates (' + (quote?.curr || 'INR') + ')', 'Per']],
@@ -686,26 +724,8 @@ export function generatePIPDF(
       8: { cellWidth: wPerPI, halign: 'center' },
     },
     margin: { left: mx, right: mx },
-    didParseCell: (data) => {
-      if (data.section !== 'body' || data.column.index !== 1) return;
-      const lines = piDetailLines(order.items[data.row.index]);
-      if (lines.length === 0) return;
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(PI_BODY_FONT);
-      const nameLines = (doc.splitTextToSize(String(data.cell.raw ?? ''), wProdNamePI - PI_PAD * 2) as string[]).length;
-      data.cell.styles.minCellHeight = PI_PAD * 2
-        + nameLines * ptToMm(PI_BODY_FONT) * PI_LH
-        + PI_DETAIL_GAP
-        + lines.length * ptToMm(PI_DETAIL_FONT) * PI_LH;
-    },
-    didDrawCell: (data) => {
-      if (data.section !== 'body' || data.column.index !== 1) return;
-      const lines = piDetailLines(order.items[data.row.index]);
-      if (lines.length === 0) return;
-      const nameLines = Array.isArray(data.cell.text) ? data.cell.text.length : 1;
-      const top = data.cell.y + PI_PAD + nameLines * ptToMm(PI_BODY_FONT) * PI_LH + PI_DETAIL_GAP;
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(PI_DETAIL_FONT); doc.setTextColor(60, 60, 60);
-      doc.text(lines, data.cell.x + PI_PAD, top, { baseline: 'top', lineHeightFactor: PI_LH });
-    },
+    didParseCell: piDetailHooks.didParseCell,
+    didDrawCell: piDetailHooks.didDrawCell,
   });
 
   y = (doc as any).lastAutoTable.finalY + 8;

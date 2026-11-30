@@ -229,7 +229,7 @@ export async function downloadQuoteDOCX(
     const packingType = i.packingType || (i as any).packing_type || '';
     const cells = [
       tdCell(String(idx + 1), wSno, AlignmentType.CENTER),
-      tdCell(productName, wProdName),
+      tdNameDetailCell(productName, i.productDetail, wProdName),  // + Description (2026-11-30)
       tdCell(hsnCode, wHsn, AlignmentType.CENTER),
       tdCell(noOfBarrels, wBarrels, AlignmentType.CENTER),
       tdCell(packing, wPacking, AlignmentType.CENTER),
