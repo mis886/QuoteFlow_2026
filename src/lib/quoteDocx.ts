@@ -93,6 +93,23 @@ function tdCell(text: string, widthDxa: number, align: Align = AlignmentType.LEF
   });
 }
 
+// 2026-11-30: PI Product Name cell — the name, then the line's Description
+// (productDetail) as a second, smaller, non-bold paragraph when it has text.
+// With no description it is the same as tdCell(name, width).
+function tdNameDetailCell(name: string, detail: string | undefined, widthDxa: number) {
+  const d = (detail || '').trim();
+  if (!d) return tdCell(name, widthDxa);
+  return new TableCell({
+    width: { size: widthDxa, type: WidthType.DXA },
+    borders: ALL_THIN,
+    margins: { top: 60, bottom: 60, left: 100, right: 100 },
+    children: [
+      new Paragraph({ alignment: AlignmentType.LEFT, children: [r(String(name ?? '—'), { size: 17 })] }),
+      new Paragraph({ alignment: AlignmentType.LEFT, spacing: { before: 20 }, children: [r(d, { size: 15, color: C_GRAY })] }),
+    ],
+  });
+}
+
 function sectionHeading(text: string) {
   return new Paragraph({
     children: [r(text, { bold: true, size: 18 })],
@@ -433,7 +450,7 @@ export async function downloadPIDOCX(
     return new TableRow({
       children: [
         tdCell(String(idx + 1), wSno, AlignmentType.CENTER),
-        tdCell(lineItemPrintName(i), wProdName),  // Billing Name, else Product Name
+        tdNameDetailCell(lineItemPrintName(i), i.productDetail, wProdName),  // Billing Name, else Product Name; + Description
         // 2026-11-14: no Order "Default HSN" fallback — blank prints blank.
         tdCell(i.hsn || '', wHsn, AlignmentType.CENTER),
         tdCell(i.qty != null ? String(i.qty) : '', wBarrels, AlignmentType.CENTER),

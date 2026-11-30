@@ -636,6 +636,19 @@ export function generatePIPDF(
   // ── Items table (matches Quotation PDF columns exactly) ──────────────────
   const wSnoPI = 9, wHsnPI = 22, wBarrelsPI = 22, wPackingPI = 14, wTotalQtyPI = 16, wPackTypePI = 23, wRatePI = 25, wPerPI = 15;
   const wProdNamePI = cw - wSnoPI - wHsnPI - wBarrelsPI - wPackingPI - wTotalQtyPI - wPackTypePI - wRatePI - wPerPI;
+  // 2026-11-30: the line's Description (productDetail) prints on its own
+  // line(s) under the name, inside the Product Name cell, smaller and not
+  // bold. Only when it has text — other rows print exactly as before. The
+  // row is made tall enough for the wrapped name + description
+  // (minCellHeight); the description itself is drawn in didDrawCell.
+  const PI_BODY_FONT = 9, PI_DETAIL_FONT = 7.5, PI_PAD = 1.5, PI_LH = 1.15, PI_DETAIL_GAP = 0.6;
+  const ptToMm = (pt: number) => pt * 25.4 / 72;
+  const piDetailLines = (i: Order['items'][number]): string[] => {
+    const detail = (i.productDetail || '').trim();
+    if (!detail) return [];
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(PI_DETAIL_FONT);
+    return doc.splitTextToSize(detail, wProdNamePI - PI_PAD * 2) as string[];
+  };
   autoTable(doc, {
     startY: y,
     head: [['Sr No', 'Product Name', 'HSN Code', 'No of Barrels', 'Packing', 'Total Qty', 'Packing Type', 'Rates (' + (quote?.curr || 'INR') + ')', 'Per']],
@@ -673,6 +686,26 @@ export function generatePIPDF(
       8: { cellWidth: wPerPI, halign: 'center' },
     },
     margin: { left: mx, right: mx },
+    didParseCell: (data) => {
+      if (data.section !== 'body' || data.column.index !== 1) return;
+      const lines = piDetailLines(order.items[data.row.index]);
+      if (lines.length === 0) return;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(PI_BODY_FONT);
+      const nameLines = (doc.splitTextToSize(String(data.cell.raw ?? ''), wProdNamePI - PI_PAD * 2) as string[]).length;
+      data.cell.styles.minCellHeight = PI_PAD * 2
+        + nameLines * ptToMm(PI_BODY_FONT) * PI_LH
+        + PI_DETAIL_GAP
+        + lines.length * ptToMm(PI_DETAIL_FONT) * PI_LH;
+    },
+    didDrawCell: (data) => {
+      if (data.section !== 'body' || data.column.index !== 1) return;
+      const lines = piDetailLines(order.items[data.row.index]);
+      if (lines.length === 0) return;
+      const nameLines = Array.isArray(data.cell.text) ? data.cell.text.length : 1;
+      const top = data.cell.y + PI_PAD + nameLines * ptToMm(PI_BODY_FONT) * PI_LH + PI_DETAIL_GAP;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(PI_DETAIL_FONT); doc.setTextColor(60, 60, 60);
+      doc.text(lines, data.cell.x + PI_PAD, top, { baseline: 'top', lineHeightFactor: PI_LH });
+    },
   });
 
   y = (doc as any).lastAutoTable.finalY + 8;
