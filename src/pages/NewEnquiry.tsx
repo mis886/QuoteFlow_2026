@@ -551,8 +551,8 @@ export function NewEnquiry() {
                   <thead className="bg-g100">
                     <tr>
                       <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-8">#</th>
-                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-left border border-g400 min-w-[253px]">Product Name *</th>
-                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[150px] min-w-[150px]">Description</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-left border border-g400 w-[300px] min-w-[300px]">Product Name *</th>
+                      <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 min-w-[150px]">Description</th>
                       <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[160px] min-w-[160px]">Billing Name</th>
                       <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[72px] min-w-[72px] whitespace-nowrap">HSN Code</th>
                       <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-20 min-w-[80px]">No of Barrels</th>
