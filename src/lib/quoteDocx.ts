@@ -93,23 +93,6 @@ function tdCell(text: string, widthDxa: number, align: Align = AlignmentType.LEF
   });
 }
 
-// 2026-11-30: PI Product Name cell — the name, then the line's Description
-// (productDetail) as a second, smaller, non-bold paragraph when it has text.
-// With no description it is the same as tdCell(name, width).
-function tdNameDetailCell(name: string, detail: string | undefined, widthDxa: number) {
-  const d = (detail || '').trim();
-  if (!d) return tdCell(name, widthDxa);
-  return new TableCell({
-    width: { size: widthDxa, type: WidthType.DXA },
-    borders: ALL_THIN,
-    margins: { top: 60, bottom: 60, left: 100, right: 100 },
-    children: [
-      new Paragraph({ alignment: AlignmentType.LEFT, children: [r(String(name ?? '—'), { size: 17 })] }),
-      new Paragraph({ alignment: AlignmentType.LEFT, spacing: { before: 20 }, children: [r(d, { size: 15, color: C_GRAY })] }),
-    ],
-  });
-}
-
 function sectionHeading(text: string) {
   return new Paragraph({
     children: [r(text, { bold: true, size: 18 })],
@@ -203,11 +186,12 @@ export async function downloadQuoteDOCX(
     return first ? `Dear ${first} ji,` : 'Dear Sir/Madam,';
   })();
 
-  // Column widths in DXA (1 inch = 1440 DXA). Usable ≈ 8640 DXA for 0.65" margins on A4
-  // Proportional to PDF widths: HSN and Barrels widened to prevent 8-digit code and header wrap.
+  // Column widths in DXA (1 inch = 1440 DXA). Usable ≈ 8640 DXA for 0.65" margins on A4.
+  // 2026-11-30: own "Description" column after Product Name — same widths as
+  // the Order PI DOCX (proportional to the PDF: mm × 8640/179.2).
   const PAGE_W = 8640;
-  const wSno = 430, wHsn = 1060, wBarrels = 1060, wPacking = 670, wTotalQty = 770, wPackType = 1110, wRate = 1200, wPerUnit = 720;
-  const wProdName = PAGE_W - wSno - wHsn - wBarrels - wPacking - wTotalQty - wPackType - wRate - wPerUnit;
+  const wSno = 430, wDesc = 974, wHsn = 870, wBarrels = 770, wPacking = 670, wTotalQty = 725, wPackType = 1133, wRate = 1229, wPerUnit = 530;
+  const wProdName = PAGE_W - wSno - wDesc - wHsn - wBarrels - wPacking - wTotalQty - wPackType - wRate - wPerUnit;   // 1309
 
   const itemRows = quote.items.map((i, idx) => {
     const rateText = (i as any).rateOverride
@@ -229,7 +213,8 @@ export async function downloadQuoteDOCX(
     const packingType = i.packingType || (i as any).packing_type || '';
     const cells = [
       tdCell(String(idx + 1), wSno, AlignmentType.CENTER),
-      tdNameDetailCell(productName, i.productDetail, wProdName),  // + Description (2026-11-30)
+      tdCell(productName, wProdName),
+      tdCell((i.productDetail || '').trim(), wDesc),  // 2026-11-30: Description column (empty when none)
       tdCell(hsnCode, wHsn, AlignmentType.CENTER),
       tdCell(noOfBarrels, wBarrels, AlignmentType.CENTER),
       tdCell(packing, wPacking, AlignmentType.CENTER),
@@ -325,6 +310,7 @@ export async function downloadQuoteDOCX(
               children: [
                 thCell('Sr No', wSno),
                 thCell('Product Name', wProdName),
+                thCell('Description', wDesc),
                 thCell('HSN Code', wHsn),
                 thCell('No of Barrels', wBarrels),
                 thCell('Packing', wPacking),

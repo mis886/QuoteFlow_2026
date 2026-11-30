@@ -138,49 +138,22 @@ export function quoteItemRows(quote: Quote): (string | number)[][] {
   });
 }
 
-/** 2026-11-30: each item's Description (productDetail), trimmed; '' when none.
- *  Printed under the name in the Product Name cell (row order = quoteItemRows). */
+/** 2026-11-30: each item's Description (productDetail), trimmed; '' when none
+ *  (row order = quoteItemRows). */
 export const quoteItemDetails = (quote: Quote): string[] =>
   quote.items.map(i => (i.productDetail || '').trim());
 
-/**
- * 2026-11-30: autoTable hooks that print a line's Description under the name
- * in the Product Name cell (column 1) of the Quotation item table (the Order
- * PI has its own Description column instead, since the same day) — a
- * second line in smaller, non-bold text, wrapped to the cell; the row grows
- * to fit (minCellHeight). Rows with no description are left untouched.
- */
-function nameDetailCellHooks(doc: jsPDF, nameColWidth: number, detailFor: (row: number) => string) {
-  const BODY_FONT = 9, DETAIL_FONT = 7.5, PAD = 1.5, LH = 1.15, GAP = 0.6;
-  const ptToMm = (pt: number) => pt * 25.4 / 72;
-  const detailLines = (row: number): string[] => {
-    const detail = (detailFor(row) || '').trim();
-    if (!detail) return [];
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(DETAIL_FONT);
-    return doc.splitTextToSize(detail, nameColWidth - PAD * 2) as string[];
-  };
-  return {
-    didParseCell: (data: any) => {
-      if (data.section !== 'body' || data.column.index !== 1) return;
-      const lines = detailLines(data.row.index);
-      if (lines.length === 0) return;
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(BODY_FONT);
-      const nameLines = (doc.splitTextToSize(String(data.cell.raw ?? ''), nameColWidth - PAD * 2) as string[]).length;
-      data.cell.styles.minCellHeight = PAD * 2
-        + nameLines * ptToMm(BODY_FONT) * LH
-        + GAP
-        + lines.length * ptToMm(DETAIL_FONT) * LH;
-    },
-    didDrawCell: (data: any) => {
-      if (data.section !== 'body' || data.column.index !== 1) return;
-      const lines = detailLines(data.row.index);
-      if (lines.length === 0) return;
-      const nameLines = Array.isArray(data.cell.text) ? data.cell.text.length : 1;
-      const top = data.cell.y + PAD + nameLines * ptToMm(BODY_FONT) * LH + GAP;
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(DETAIL_FONT); doc.setTextColor(60, 60, 60);
-      doc.text(lines, data.cell.x + PAD, top, { baseline: 'top', lineHeightFactor: LH });
-    },
-  };
+/** 2026-11-30: the MAIN quotation item table (PDF + email) has its own
+ *  "Description" column right after Product Name, like the Order PI.
+ *  Negotiation round tables keep quoteTableHead / their own rows. */
+export const quoteItemTableHead = (quote: Quote) => {
+  const h = quoteTableHead(quote);
+  return [h[0], h[1], 'Description', ...h.slice(2)];
+};
+/** quoteItemRows with each line's Description inserted after Product Name. */
+export function quoteItemRowsWithDescription(quote: Quote): (string | number)[][] {
+  const details = quoteItemDetails(quote);
+  return quoteItemRows(quote).map((r, i) => [r[0], r[1], details[i] ?? '', ...r.slice(2)]);
 }
 
 /** The numbered notes printed under the item table (empty ones skipped). */
@@ -326,13 +299,32 @@ export function generateQuotePDF(
   const wProdNameP = cw - wSnoP - wHsnP - wBarrelsP - wPackingP - wTotalQtyP - wPackTypeP - wRateP - wPerP;
   y += 4;
 
+  // Negotiation round tables below keep this 9-column head + widths.
   const tableHead = [quoteTableHead(quote)];
 
-  const tableBody = quoteItemRows(quote);
-  const itemDetails = quoteItemDetails(quote);
-  const detailHooks = nameDetailCellHooks(doc, wProdNameP, row => itemDetails[row] ?? '');
+  // 2026-11-30: the main item table has its own "Description" column after
+  // Product Name — same widths as the Order PI (same 179.2mm total). Room
+  // taken from Description/Product Name and columns with slack. Rates 25.5
+  // keeps "Rs. 1,23,456.00" on one line; Packing Type 23.5 fits "NEW HDPE
+  // 9.2 KG PLAIN" on 2 lines; HSN 18 fits 8 digits. Text wraps in its cell.
+  const mainHead = [quoteItemTableHead(quote)];
+  const tableBody = quoteItemRowsWithDescription(quote);
+  const wDescQ = 20.2, wHsnQ = 18, wBarrelsQ = 16, wTotalQtyQ = 15, wPackTypeQ = 23.5, wRateQ = 25.5, wPerQ = 11;
+  const wProdNameQ = cw - wSnoP - wDescQ - wHsnQ - wBarrelsQ - wPackingP - wTotalQtyQ - wPackTypeQ - wRateQ - wPerQ;   // 27mm
+  const mainColStyles: Record<number, any> = {
+    0: { cellWidth: wSnoP, halign: 'center' },
+    1: { cellWidth: wProdNameQ },
+    2: { cellWidth: wDescQ },
+    3: { cellWidth: wHsnQ, halign: 'center' },
+    4: { cellWidth: wBarrelsQ, halign: 'center' },
+    5: { cellWidth: wPackingP, halign: 'center' },
+    6: { cellWidth: wTotalQtyQ, halign: 'center' },
+    7: { cellWidth: wPackTypeQ, halign: 'center' },
+    8: { cellWidth: wRateQ, halign: 'right' },
+    9: { cellWidth: wPerQ, halign: 'center' },
+  };
 
-  const ratesColIdx = 7;
+  const ratesColIdx = 8;   // in the main table
 
   const tableColStyles: Record<number, any> = {
     0: { cellWidth: wSnoP, halign: 'center' },
@@ -348,7 +340,7 @@ export function generateQuotePDF(
 
   autoTable(doc, {
     startY: y,
-    head: tableHead,
+    head: mainHead,
     body: tableBody,
     theme: 'grid',
     headStyles: {
@@ -368,7 +360,7 @@ export function generateQuotePDF(
       lineColor: [80, 80, 80],
       lineWidth: 0.35,
     },
-    columnStyles: tableColStyles,
+    columnStyles: mainColStyles,
     didParseCell: (data: any) => {
       if (data.section === 'body' && data.column.index === ratesColIdx) {
         const val = data.cell.text?.[0];
@@ -377,9 +369,7 @@ export function generateQuotePDF(
           data.cell.styles.fontStyle = 'bold';
         }
       }
-      detailHooks.didParseCell(data);
     },
-    didDrawCell: detailHooks.didDrawCell,
     margin: { left: mx, right: mx },
   });
 
@@ -687,7 +677,7 @@ export function generatePIPDF(
   // empty when the line has none. Same total width (cw = 179.2mm); room taken
   // from Product Name and the columns with slack (HSN, Barrels, Total Qty,
   // Packing Type, Per). Text wraps inside its cell (autoTable 'linebreak').
-  // The Quotation keeps the description under the name (nameDetailCellHooks).
+  // The Quotation's main item table uses the same columns (generateQuotePDF).
   const wSnoPI = 9, wDescPI = 20.2, wHsnPI = 18, wBarrelsPI = 16, wPackingPI = 14, wTotalQtyPI = 15, wPackTypePI = 23.5, wRatePI = 25.5, wPerPI = 11;   // Rates 25.5: "Rs. 1,23,456.00" on one line; Packing Type 23.5: "NEW HDPE 9.2 KG PLAIN" on 2
   const wProdNamePI = cw - wSnoPI - wDescPI - wHsnPI - wBarrelsPI - wPackingPI - wTotalQtyPI - wPackTypePI - wRatePI - wPerPI;   // 27mm
   autoTable(doc, {
