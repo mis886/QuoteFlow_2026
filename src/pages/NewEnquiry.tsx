@@ -585,7 +585,7 @@ export function NewEnquiry() {
                             />
                           </td>
                           <td className="px-2 py-[5px] border border-g400 align-middle">
-                            <input type="text" value={item.productDetail || ''} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Product details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
+                            <input type="text" value={item.productDetail || ''} title={item.productDetail || undefined} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                           </td>
                           <td className="px-2 py-[5px] border border-g400 align-middle">
                             <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />
