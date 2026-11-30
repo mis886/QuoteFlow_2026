@@ -688,7 +688,7 @@ export function generatePIPDF(
   // from Product Name and the columns with slack (HSN, Barrels, Total Qty,
   // Packing Type, Per). Text wraps inside its cell (autoTable 'linebreak').
   // The Quotation keeps the description under the name (nameDetailCellHooks).
-  const wSnoPI = 9, wDescPI = 22.2, wHsnPI = 18, wBarrelsPI = 16, wPackingPI = 14, wTotalQtyPI = 15, wPackTypePI = 22, wRatePI = 25, wPerPI = 11;
+  const wSnoPI = 9, wDescPI = 20.2, wHsnPI = 18, wBarrelsPI = 16, wPackingPI = 14, wTotalQtyPI = 15, wPackTypePI = 23.5, wRatePI = 25.5, wPerPI = 11;   // Rates 25.5: "Rs. 1,23,456.00" on one line; Packing Type 23.5: "NEW HDPE 9.2 KG PLAIN" on 2
   const wProdNamePI = cw - wSnoPI - wDescPI - wHsnPI - wBarrelsPI - wPackingPI - wTotalQtyPI - wPackTypePI - wRatePI - wPerPI;   // 27mm
   autoTable(doc, {
     startY: y,

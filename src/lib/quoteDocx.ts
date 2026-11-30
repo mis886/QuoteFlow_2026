@@ -440,8 +440,8 @@ export async function downloadPIDOCX(
   const PAGE_W = 8640;
   // 2026-11-30: own "Description" column after Product Name, matching the PI
   // PDF (same proportions: PDF mm × 8640/179.2).
-  const wSno = 430, wDesc = 1070, wHsn = 870, wBarrels = 770, wPacking = 670, wTotalQty = 725, wPackType = 1060, wRate = 1200, wPerUnit = 530;
-  const wProdName = PAGE_W - wSno - wDesc - wHsn - wBarrels - wPacking - wTotalQty - wPackType - wRate - wPerUnit;   // 1315
+  const wSno = 430, wDesc = 974, wHsn = 870, wBarrels = 770, wPacking = 670, wTotalQty = 725, wPackType = 1133, wRate = 1229, wPerUnit = 530;
+  const wProdName = PAGE_W - wSno - wDesc - wHsn - wBarrels - wPacking - wTotalQty - wPackType - wRate - wPerUnit;   // 1309
 
   const itemRows = order.items.map((i, idx) => {
     const packing = i.packing || '';
