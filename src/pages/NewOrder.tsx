@@ -1127,27 +1127,27 @@ export function NewOrder() {
                 <table className="w-full border-collapse border border-g400 text-[12px]">
                     <thead className="bg-g100">
                       <tr>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-8">#</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-left border border-g400 min-w-[340px] w-[340px]">Product Name *</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 min-w-[260px]">Description</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 min-w-[200px] w-[200px]">Billing Name</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-24">HSN Code</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-center border border-g400 w-20 min-w-[80px]">No of Barrels *</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-24">Packing</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-24 whitespace-nowrap">Total Qty</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 min-w-[180px] w-[180px] whitespace-nowrap">Packing Type</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-28">Price Basis</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-right border border-g400 w-32 min-w-[128px] whitespace-nowrap">Unit Rate ({curr === 'USD' ? '$' : '₹'})</th>
-                        {curr === 'INR' && <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-20">GST %</th>}
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-right border border-g400 w-28">Amount ({curr === 'USD' ? '$' : '₹'})</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-8">#</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-left border border-g400 min-w-[270px]">Product Name *</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[150px] min-w-[150px]">Description</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[160px] min-w-[160px]">Billing Name</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[68px] min-w-[68px] whitespace-nowrap">HSN Code</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-center border border-g400 w-20 min-w-[80px]">No of Barrels *</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-24">Packing</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-24 whitespace-nowrap">Total Qty</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-[150px] min-w-[150px] whitespace-nowrap">Packing Type</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-28">Price Basis</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-right border border-g400 w-32 min-w-[128px] whitespace-nowrap">Unit Rate ({curr === 'USD' ? '$' : '₹'})</th>
+                        {curr === 'INR' && <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-20">GST %</th>}
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-right border border-g400 w-28">Amount ({curr === 'USD' ? '$' : '₹'})</th>
                         <th className="w-8 border border-g400"></th>
                       </tr>
                     </thead>
                     <tbody>
                       {items.map((item, idx) => (
                         <tr key={item.seq} className="hover:bg-g50/50">
-                          <td className="px-3 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px]">{item.seq}</td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px]">{item.seq}</td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <ProductSelect
                               value={item.desc}
                               names={productNames}
@@ -1162,18 +1162,18 @@ export function NewOrder() {
                               error={errors.itemsField === 'product' && errors.itemsRow === String(idx)}
                             />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <input type="text" value={item.productDetail || ''} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Product details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />
                           </td>
                           {/* HSN comes from the Billing Name (product_catalog) — read-only, blank when none. */}
-                          <td className="px-3 py-[5px] border border-g400 align-middle bg-g100">
+                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100">
                             <input type="text" title="HSN Code (from the Billing Name)" value={item.hsn || ''} readOnly tabIndex={-1}
                               className="w-full bg-transparent outline-none font-mono text-[11px] text-g500 cursor-default" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <input type="number" min={Math.max(1, dispatchedForLine.get(item.seq) || 0)} value={item.qty || ''} onChange={e => { updateItem(idx, 'qty', Number(e.target.value)); setErrors({ ...errors, items: '', itemsRow: '', itemsField: '' }); }}
                               className={`w-0 min-w-full bg-transparent outline-none font-mono text-[12px] text-center ${errors.itemsField === 'qty' && errors.itemsRow === String(idx) ? 'text-red-mrt ring-1 ring-red-mrt rounded-[2px]' : Number(item.qty) < (dispatchedForLine.get(item.seq) || 0) ? 'text-red-mrt' : 'text-blk'}`} />
                             {(dispatchedForLine.get(item.seq) || 0) > 0 && (
@@ -1182,13 +1182,13 @@ export function NewOrder() {
                               </div>
                             )}
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <input type="text" value={item.packing || ''} onChange={e => updateItem(idx, 'packing', e.target.value)} className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle bg-g100 text-center">
+                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100 text-center">
                             {(() => { const p = parseFloat(item.packing || ''); const t = item.qty * p; return (p > 0 && item.qty > 0) ? <span className="font-mono text-[11px] text-g500">{t}</span> : <span className="text-g300 text-[11px]">—</span>; })()}
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <PackingTypeSelect
                               options={packingTypeOptions}
                               value={item.packingType || ''}
@@ -1225,13 +1225,13 @@ export function NewOrder() {
                             </div>
                           </td>
                           {curr === 'INR' && (
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
+                            <td className="px-2 py-[5px] border border-g400 align-middle">
                               <select title="GST rate" value={item.gst} onChange={e => updateItem(idx, 'gst', Number(e.target.value))} className="w-full bg-transparent outline-none text-[12px] text-center font-mono text-blk appearance-none cursor-pointer">
                                 <option value={18}>18%</option><option value={12}>12%</option><option value={5}>5%</option><option value={0}>0%</option>
                               </select>
                             </td>
                           )}
-                          <td className="px-3 py-[5px] border border-g400 align-middle text-right font-mono text-[12px] font-bold text-blk">{formatINR(item.total)}</td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle text-right font-mono text-[12px] font-bold text-blk">{formatINR(item.total)}</td>
                           <td className="px-1 py-[5px] border border-g400 align-middle">
                             <button type="button" onClick={() => removeItem(idx)} disabled={items.length === 1 || (dispatchedForLine.get(item.seq) || 0) > 0} className="text-g400 hover:text-red-mrt p-1 transition-colors disabled:opacity-30"
                               title={(dispatchedForLine.get(item.seq) || 0) > 0 ? 'Barrels of this line are already dispatched — it cannot be removed' : 'Remove'}>
@@ -1243,13 +1243,13 @@ export function NewOrder() {
                     </tbody>
                     <tfoot>
                       <tr className="border-t border-g200 bg-g50/50">
-                        <td colSpan={curr === 'INR' ? 12 : 11} className="px-3 py-2 text-right text-[11px] text-g500">Subtotal (before tax)</td>
-                        <td className="px-3 py-2 text-right font-mono text-[12px] font-bold text-blk">{formatINR(subTotal)}</td>
+                        <td colSpan={curr === 'INR' ? 12 : 11} className="px-2 py-2 text-right text-[11px] text-g500">Subtotal (before tax)</td>
+                        <td className="px-2 py-2 text-right font-mono text-[12px] font-bold text-blk">{formatINR(subTotal)}</td>
                         <td></td>
                       </tr>
                       {curr === 'INR' && (
                         <tr className="border-b border-g200 bg-g50/50">
-                          <td colSpan={12} className="px-3 py-2 text-right">
+                          <td colSpan={12} className="px-2 py-2 text-right">
                             <span className="text-[11px] text-g500">Insurance</span>
                             <button
                               type="button"
@@ -1257,7 +1257,7 @@ export function NewOrder() {
                               className="block ml-auto text-[10px] text-blue-600 hover:text-blue-800 underline underline-offset-2 leading-tight"
                             >Apply 0.15%</button>
                           </td>
-                          <td className="px-3 py-1 text-right">
+                          <td className="px-2 py-1 text-right">
                             <input
                               type="number"
                               min="0"
@@ -1273,10 +1273,10 @@ export function NewOrder() {
                       )}
                       {adjLines.filter(l => l.taxable).map(l => (
                         <tr key={l.id} className="bg-g50/50">
-                          <td colSpan={curr === 'INR' ? 12 : 11} className="px-3 py-2 text-right text-[11px] text-g500 truncate">
+                          <td colSpan={curr === 'INR' ? 12 : 11} className="px-2 py-2 text-right text-[11px] text-g500 truncate">
                             {l.label || '(unnamed)'}{l.mode === 'percent' ? ` (${l.rate}%)` : ''}{l.direction === 'deduct' ? ' −' : ''}
                           </td>
-                          <td className={`px-3 py-2 text-right font-mono text-[12px] font-bold ${l.amount < 0 ? 'text-red-mrt' : 'text-blk'}`}>
+                          <td className={`px-2 py-2 text-right font-mono text-[12px] font-bold ${l.amount < 0 ? 'text-red-mrt' : 'text-blk'}`}>
                             {l.amount < 0 ? '−' : ''}{formatINR(Math.abs(l.amount))}
                           </td>
                           <td></td>
@@ -1284,24 +1284,24 @@ export function NewOrder() {
                       ))}
                       {curr === 'INR' && (adj.preNet !== 0 || insurance > 0) && (
                         <tr className="bg-g50/50">
-                          <td colSpan={12} className="px-3 py-2 text-right text-[11px] text-g600 border-t border-g100">Taxable Value</td>
-                          <td className="px-3 py-2 text-right font-mono text-[12px] font-bold text-blk border-t border-g100">{formatINR(subTotal + insurance + adj.preNet)}</td>
+                          <td colSpan={12} className="px-2 py-2 text-right text-[11px] text-g600 border-t border-g100">Taxable Value</td>
+                          <td className="px-2 py-2 text-right font-mono text-[12px] font-bold text-blk border-t border-g100">{formatINR(subTotal + insurance + adj.preNet)}</td>
                           <td></td>
                         </tr>
                       )}
                       {curr === 'INR' && (
                         <tr className="border-b border-g200 bg-g50/50">
-                          <td colSpan={12} className="px-3 py-2 text-right text-[11px] text-g500">GST Total</td>
-                          <td className="px-3 py-2 text-right font-mono text-[12px] font-bold text-blk">{formatINR(gstTotal)}</td>
+                          <td colSpan={12} className="px-2 py-2 text-right text-[11px] text-g500">GST Total</td>
+                          <td className="px-2 py-2 text-right font-mono text-[12px] font-bold text-blk">{formatINR(gstTotal)}</td>
                           <td></td>
                         </tr>
                       )}
                       {adjLines.filter(l => !l.taxable).map(l => (
                         <tr key={l.id} className="bg-g50/50">
-                          <td colSpan={curr === 'INR' ? 12 : 11} className="px-3 py-2 text-right text-[11px] text-g500">
+                          <td colSpan={curr === 'INR' ? 12 : 11} className="px-2 py-2 text-right text-[11px] text-g500">
                             {l.label || '(unnamed)'}{l.mode === 'percent' ? ` (${l.rate}%)` : ''}{l.direction === 'deduct' ? ' −' : ''}
                           </td>
-                          <td className={`px-3 py-2 text-right font-mono text-[12px] font-bold ${l.amount < 0 ? 'text-red-mrt' : 'text-blk'}`}>
+                          <td className={`px-2 py-2 text-right font-mono text-[12px] font-bold ${l.amount < 0 ? 'text-red-mrt' : 'text-blk'}`}>
                             {l.amount < 0 ? '−' : ''}{formatINR(Math.abs(l.amount))}
                           </td>
                           <td></td>
@@ -1309,15 +1309,15 @@ export function NewOrder() {
                       ))}
                       {curr === 'INR' && (
                         <tr className="border-b border-g200 bg-g100/60">
-                          <td colSpan={12} className="px-3 py-2 text-right text-[11px] text-g600 font-bold">Order Total (incl. GST)</td>
-                          <td className="px-3 py-2 text-right font-mono text-[12px] font-bold text-blk">{formatINR(grandTotal)}</td>
+                          <td colSpan={12} className="px-2 py-2 text-right text-[11px] text-g600 font-bold">Order Total (incl. GST)</td>
+                          <td className="px-2 py-2 text-right font-mono text-[12px] font-bold text-blk">{formatINR(grandTotal)}</td>
                           <td></td>
                         </tr>
                       )}
                       {curr === 'INR' && (
                         <tr className="bg-g50/50">
-                          <td colSpan={12} className="px-3 py-2 text-right text-[11px] text-g500">Received Amount</td>
-                          <td className="px-3 py-1 text-right">
+                          <td colSpan={12} className="px-2 py-2 text-right text-[11px] text-g500">Received Amount</td>
+                          <td className="px-2 py-1 text-right">
                             <input
                               type="number"
                               min="0"
@@ -1332,8 +1332,8 @@ export function NewOrder() {
                         </tr>
                       )}
                       <tr className="bg-[#1e293b]">
-                        <td colSpan={curr === 'INR' ? 12 : 11} className="px-3 py-2.5 text-right text-[12px] font-bold text-white">Balance Due</td>
-                        <td className="px-3 py-2.5 text-right font-mono text-[13px] font-bold text-white">{formatINR(balanceDue)}</td>
+                        <td colSpan={curr === 'INR' ? 12 : 11} className="px-2 py-2.5 text-right text-[12px] font-bold text-white">Balance Due</td>
+                        <td className="px-2 py-2.5 text-right font-mono text-[13px] font-bold text-white">{formatINR(balanceDue)}</td>
                         <td className="bg-[#1e293b]"></td>
                       </tr>
                     </tfoot>
