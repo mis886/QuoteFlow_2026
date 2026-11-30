@@ -1133,7 +1133,7 @@ export function NewQuote() {
                     <thead className="bg-g100">
                       <tr>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-8">#</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-left border border-g400 min-w-[270px]">Product Name</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-left border border-g400 min-w-[253px]">Product Name</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[150px] min-w-[150px]">Description</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[160px] min-w-[160px]">Billing Name</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[68px] min-w-[68px] whitespace-nowrap">HSN Code</th>
@@ -1141,7 +1141,7 @@ export function NewQuote() {
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-24">Packing</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-24 whitespace-nowrap">Total Qty</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-[150px] min-w-[150px] whitespace-nowrap">Packing Type</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-28">Price Basis</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-28 min-w-[61px]">Price Basis</th>
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-right border border-g400 w-32 min-w-[128px] whitespace-nowrap">Unit Rate ({sym})</th>
                         {curr === 'INR' && <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-20">GST %</th>}
                         <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-right border border-g400 w-28">Amount ({sym})</th>
