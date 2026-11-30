@@ -9,7 +9,7 @@
 // (e.g. a saved negotiation round) where insurance is shown but not editable.
 export function QuoteTotalsFooter({
   colSpan, curr, subTotal, gstTotal, grandTotal, fmtAmt, insurance,
-  onApplyInsurance, onInsuranceChange, trailingCell = false,
+  onApplyInsurance, onInsuranceChange, trailingCell = false, cellPx = 'px-3',
 }: {
   colSpan: number;
   curr: string;
@@ -23,17 +23,20 @@ export function QuoteTotalsFooter({
   // Extra trailing empty <td> per row (real Line Items table has a delete-
   // button column after Amount; the navy Grand Total bar needs to fill it too).
   trailingCell?: boolean;
+  // Side padding of every footer cell. NewQuote's Line Items table uses px-2
+  // (2026-11-30, to fit ~1360px); NegotiationRounds keeps the default px-3.
+  cellPx?: 'px-2' | 'px-3';
 }) {
   return (
     <tfoot>
       <tr className="border-t border-g200 bg-g50/50">
-        <td colSpan={colSpan} className="px-3 py-2 text-right text-[11px] text-g500">Subtotal (before tax)</td>
-        <td className="px-3 py-2 text-right font-mono text-[12px] font-bold text-blk">{fmtAmt(subTotal)}</td>
+        <td colSpan={colSpan} className={`${cellPx} py-2 text-right text-[11px] text-g500`}>Subtotal (before tax)</td>
+        <td className={`${cellPx} py-2 text-right font-mono text-[12px] font-bold text-blk`}>{fmtAmt(subTotal)}</td>
         {trailingCell && <td></td>}
       </tr>
       {curr === 'INR' && (
         <tr className="border-b border-g200 bg-g50/50">
-          <td colSpan={colSpan} className="px-3 py-2 text-right">
+          <td colSpan={colSpan} className={`${cellPx} py-2 text-right`}>
             <span className="text-[11px] text-g500">Insurance</span>
             {onApplyInsurance && (
               <button
@@ -45,7 +48,7 @@ export function QuoteTotalsFooter({
               </button>
             )}
           </td>
-          <td className="px-3 py-1 text-right">
+          <td className={`${cellPx} py-1 text-right`}>
             {onInsuranceChange ? (
               <input
                 type="number"
@@ -65,14 +68,14 @@ export function QuoteTotalsFooter({
       )}
       {curr === 'INR' && (
         <tr className="border-b border-g200 bg-g50/50">
-          <td colSpan={colSpan} className="px-3 py-2 text-right text-[11px] text-g500">GST Total</td>
-          <td className="px-3 py-2 text-right font-mono text-[12px] font-bold text-blk">{fmtAmt(gstTotal)}</td>
+          <td colSpan={colSpan} className={`${cellPx} py-2 text-right text-[11px] text-g500`}>GST Total</td>
+          <td className={`${cellPx} py-2 text-right font-mono text-[12px] font-bold text-blk`}>{fmtAmt(gstTotal)}</td>
           {trailingCell && <td></td>}
         </tr>
       )}
       <tr className="bg-[#1e293b]">
-        <td colSpan={colSpan} className="px-3 py-2.5 text-right text-[12px] font-bold text-white">Grand Total</td>
-        <td className="px-3 py-2.5 text-right font-mono text-[13px] font-bold text-white">{fmtAmt(grandTotal)}</td>
+        <td colSpan={colSpan} className={`${cellPx} py-2.5 text-right text-[12px] font-bold text-white`}>Grand Total</td>
+        <td className={`${cellPx} py-2.5 text-right font-mono text-[13px] font-bold text-white`}>{fmtAmt(grandTotal)}</td>
         {trailingCell && <td className="bg-[#1e293b]"></td>}
       </tr>
     </tfoot>

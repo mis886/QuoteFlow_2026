@@ -1132,27 +1132,27 @@ export function NewQuote() {
                   <table className="w-full border-collapse border border-g400 text-[12px]">
                     <thead className="bg-g100">
                       <tr>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-8">#</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-left border border-g400 min-w-[340px]">Product Name</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-56">Description</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-44">Billing Name</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-24">HSN Code</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-3 py-1.5 text-center border border-g400 w-32 whitespace-nowrap">No of Barrels *</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-24">Packing</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-24 whitespace-nowrap">Total Qty</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-64 whitespace-nowrap">Packing Type</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-28">Price Basis</th>
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-right border border-g400 w-28">Unit Rate ({sym})</th>
-                        {curr === 'INR' && <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-center border border-g400 w-20">GST %</th>}
-                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-right border border-g400 w-28">Amount ({sym})</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-8">#</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-left border border-g400 min-w-[270px]">Product Name</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[150px] min-w-[150px]">Description</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[160px] min-w-[160px]">Billing Name</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-[68px] min-w-[68px] whitespace-nowrap">HSN Code</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-red-mrt px-2 py-1.5 text-center border border-g400 w-20 min-w-[80px]">No of Barrels *</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-24">Packing</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-24 whitespace-nowrap">Total Qty</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-[150px] min-w-[150px] whitespace-nowrap">Packing Type</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-28">Price Basis</th>
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-right border border-g400 w-32 min-w-[128px] whitespace-nowrap">Unit Rate ({sym})</th>
+                        {curr === 'INR' && <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-center border border-g400 w-20">GST %</th>}
+                        <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-right border border-g400 w-28">Amount ({sym})</th>
                         <th className="w-8 border border-g400"></th>
                       </tr>
                     </thead>
                     <tbody>
                       {items.map((item, idx) => (
                         <tr key={item.seq} className="hover:bg-g50/50">
-                          <td className="px-3 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px]">{item.seq}</td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px]">{item.seq}</td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <ProductSelect
                               value={item.desc}
                               names={productNames}
@@ -1167,28 +1167,28 @@ export function NewQuote() {
                               error={errors.itemsField === 'product' && errors.itemsRow === String(idx)}
                             />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <input type="text" value={item.productDetail || ''} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Product details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />
                           </td>
                           {/* HSN comes from the Billing Name (product_catalog) — read-only, blank when none. */}
-                          <td className="px-3 py-[5px] border border-g400 align-middle bg-g100">
+                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100">
                             <input type="text" title="HSN Code (from the Billing Name)" value={item.hsn || ''} readOnly tabIndex={-1}
                               className="w-full bg-transparent outline-none font-mono text-[11px] text-g500 cursor-default" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <input type="number" min="1" value={item.qty || ''} onChange={e => { updateItem(idx, 'qty', Number(e.target.value)); setErrors({ ...errors, items: '', itemsRow: '', itemsField: '' }); }}
-                              className={`w-full bg-transparent outline-none font-mono text-[12px] text-center ${errors.itemsField === 'qty' && errors.itemsRow === String(idx) ? 'text-red-mrt ring-1 ring-red-mrt rounded-[2px]' : 'text-blk'}`} />
+                              className={`w-0 min-w-full bg-transparent outline-none font-mono text-[12px] text-center ${errors.itemsField === 'qty' && errors.itemsRow === String(idx) ? 'text-red-mrt ring-1 ring-red-mrt rounded-[2px]' : 'text-blk'}`} />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <input type="text" value={item.packing || ''} onChange={e => updateItem(idx, 'packing', e.target.value)} className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle bg-g100 text-center">
+                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100 text-center">
                             {(() => { const p = parseFloat(item.packing || ''); const t = item.qty * p; return (p > 0 && item.qty > 0) ? <span className="font-mono text-[11px] text-g500">{Number.isInteger(t) ? t : t}</span> : <span className="text-g300 text-[11px]">—</span>; })()}
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle">
                             <PackingTypeSelect
                               options={packingTypeOptions}
                               value={item.packingType || ''}
@@ -1216,22 +1216,22 @@ export function NewQuote() {
                                   value={item.rateText || ''}
                                   placeholder="Regret"
                                   onChange={e => updateItem(idx, 'rateText', e.target.value)}
-                                  className="flex-1 bg-transparent outline-none font-mono text-[11px] text-red-mrt placeholder:text-g400 min-w-0"
+                                  className="flex-1 w-0 bg-transparent outline-none font-mono text-[11px] text-red-mrt placeholder:text-g400 min-w-0"
                                 />
                               ) : (
                                 <input type="number" step="any" min="0" value={item.unitPrice || ''} placeholder="0.00" onChange={e => updateItem(idx, 'unitPrice', Number(e.target.value))}
-                                  className="flex-1 bg-transparent outline-none font-mono text-[12px] text-right text-blk placeholder:text-g300 min-w-0" />
+                                  className="flex-1 w-0 bg-transparent outline-none font-mono text-[12px] text-right text-blk placeholder:text-g300 min-w-0" />
                               )}
                             </div>
                           </td>
                           {curr === 'INR' && (
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
+                            <td className="px-1 py-[5px] border border-g400 align-middle">
                               <select value={item.gst} onChange={e => updateItem(idx, 'gst', Number(e.target.value))} className="w-full bg-transparent outline-none text-[12px] text-center font-mono text-blk appearance-none cursor-pointer">
                                 <option value={18}>18%</option><option value={12}>12%</option><option value={5}>5%</option><option value={0}>0%</option>
                               </select>
                             </td>
                           )}
-                          <td className="px-3 py-[5px] border border-g400 align-middle text-right font-mono text-[12px] font-bold text-blk">{fmtAmt(item.total)}</td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle text-right font-mono text-[12px] font-bold text-blk">{fmtAmt(item.total)}</td>
                           <td className="px-1 py-[5px] border border-g400 align-middle">
                             <button type="button" onClick={() => removeItem(idx)} className="text-g400 hover:text-red-mrt p-1 transition-colors disabled:opacity-30" title="Remove">
                               <svg viewBox="0 0 16 16" width="13" height="13" className="fill-current"><path d="M5.5 1h5v1h-5V1zM3 3v1h10V3H3zm1 2v9h8V5H4zm2 1h1v7H6V6zm3 0h1v7H9V6z" /></svg>
@@ -1251,6 +1251,7 @@ export function NewQuote() {
                       onApplyInsurance={() => setInsurance(Math.round(subTotal * 0.0015 * 100) / 100)}
                       onInsuranceChange={setInsurance}
                       trailingCell
+                      cellPx="px-2"
                     />
                   </table>
                 </div>
