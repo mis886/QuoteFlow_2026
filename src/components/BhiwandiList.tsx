@@ -77,8 +77,9 @@ export function currentStepText(flow: DoFlow): { top: string; title: string } {
   return { top: stepLabel(s.no), title: s.title };
 }
 
-// DO no. 96 · DO date 86 · Party 1fr · Product·lot 1fr · Step 200 · Time 150
-const GRID = 'md:grid md:grid-cols-[96px_86px_minmax(160px,1.2fr)_minmax(160px,1fr)_200px_150px] md:gap-x-2 md:items-center';
+// DO no. 96 · DO date 96 · Party / Product·lot / Step share the free width · Time 170
+// (Step is flexible too, so the spare space is spread out instead of piling up after Party.)
+const GRID = 'md:grid md:grid-cols-[96px_96px_minmax(180px,1.2fr)_minmax(160px,1fr)_minmax(250px,1fr)_170px] md:gap-x-4 md:items-center';
 
 export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; now: number; onOpen: (key: string) => void }) {
   return (
