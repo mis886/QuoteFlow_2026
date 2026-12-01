@@ -4,6 +4,7 @@ import { LayoutDashboard, FileText, FileSignature, ShoppingCart, Users, LineChar
 import { cn } from '../lib/utils';
 import { useAppStore } from '../store';
 import { supabase } from '../lib/supabase';
+import { canViewBhiwandi, countLateSteps } from '../lib/bhiwandiFlow';
 
 export function useSidebarCollapse() {
   const location = useLocation();
@@ -30,7 +31,19 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       .then(({ count }) => { if (count) setOverdueSamplesCount(count); });
   }, []);
 
-  const newEnqCount = data.enquiries.filter(e => e.status === 'New' || e.status === 'In Review').length;
+  // Bhiwandi: number of DOs whose current step is late (refreshed on every page change + every 5 min).
+  const showBhiwandi = canViewBhiwandi(user?.email);
+  const [bhiwandiLate, setBhiwandiLate] = useState(0);
+  useEffect(() => {
+    if (!showBhiwandi) return;
+    let alive = true;
+    const tick = () => { countLateSteps().then(n => { if (alive) setBhiwandiLate(n); }); };
+    tick();
+    const t = setInterval(tick, 5 * 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [showBhiwandi, location.pathname]);
+
+  const newEnqCount =data.enquiries.filter(e => e.status === 'New' || e.status === 'In Review').length;
   const sentQuotesCount = data.quotes.filter(q => q.status === 'Sent').length;
   const activeOrdersCount = data.orders.filter(o => o.status === 'Processing').length;
 
@@ -104,6 +117,8 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           <NavItem to="/stock-register" icon={<Warehouse size={15} />} label="Stock Register" active={isActive('/stock-register')} collapsed={collapsed} dataTour="nav-stock-register" />
           <NavItem to="/stock-movements" icon={<ArrowLeftRight size={15} />} label="Stock Movements" active={isActive('/stock-movements')} collapsed={collapsed} dataTour="nav-stock-movements" />
           <NavItem to="/dispatch" icon={<Truck size={15} />} label="Dispatch" active={isActive('/dispatch')} collapsed={collapsed} dataTour="nav-dispatch" />
+          {showBhiwandi && <NavItem to="/bhiwandi" icon={<Warehouse size={15} />} label="Bhiwandi" active={isActive('/bhiwandi')} collapsed={collapsed}
+            badge={bhiwandiLate > 0 ? { text: bhiwandiLate.toString(), className: 'bg-red-mrt' } : undefined} />}
           {canSeeEnqQuote && <NavItem to="/followups" icon={<Phone size={15} />} label="Follow-Ups" active={isActive('/followups')} collapsed={collapsed}
             badge={overdueFollowUpsCount > 0 ? { text: overdueFollowUpsCount.toString(), className: 'bg-red-mrt' } : undefined} dataTour="nav-followups" />}
           <NavItem to="/sampling" icon={<FlaskConical size={15} />} label="Sampling" active={isActive('/sampling')} collapsed={collapsed}

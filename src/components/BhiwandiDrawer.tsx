@@ -1,0 +1,205 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Camera, Check, CircleDashed, Paperclip, Undo2, X } from 'lucide-react';
+import { doerLabel } from '../lib/utils';
+import { fmtDuration } from '../lib/dispatchFlow';
+import type { TeamMember } from '../lib/types';
+import { BHIWANDI_LOCKED_TIP, StepNo, StepOutcome, StepView, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
+import { BhiwandiItem, BhiwandiTimeBar, fmtWhen } from './BhiwandiList';
+
+// Side drawer for one Bhiwandi DO (same look as DispatchDrawer). Full-screen
+// on phones. Buttons sit on the current step; logins outside
+// BHIWANDI_ACT_EMAILS see them greyed out.
+
+const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
+const Field = ({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) => (
+  <div className={wide ? 'col-span-2' : undefined}>
+    <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-0.5">{label}</div>
+    <div className="text-blk break-words">{children}</div>
+  </div>
+);
+
+const STATE_WORD: Partial<Record<StepView['state'], string>> = {
+  skipped: 'Skipped', upcoming: 'Waiting', current: 'Current', hold: 'No · On hold', no: 'No', not_ok: 'Not OK',
+};
+
+function StepIcon({ s, late }: { s: StepView; late: boolean }) {
+  if (s.state === 'done' || s.state === 'no' || s.state === 'not_ok') {
+    const bg = s.state !== 'done' ? 'bg-[#E9730C]' : late ? 'bg-[#BB0000]' : 'bg-[#107E3E]';
+    return <span className={`w-[18px] h-[18px] rounded-full text-white inline-flex items-center justify-center ${bg}`}>{s.state === 'done' ? <Check size={11} strokeWidth={3} /> : <X size={11} strokeWidth={3} />}</span>;
+  }
+  if (s.state === 'skipped') return <CircleDashed size={18} className="text-g400" />;
+  if (s.state === 'current' || s.state === 'hold') return <span className={`w-[18px] h-[18px] rounded-full border-[2.5px] ${s.state === 'hold' ? 'border-[#E9730C]' : 'border-red-mrt'} bg-white inline-block`} />;
+  return <span className="w-[18px] h-[18px] rounded-full border-2 border-g300 bg-white inline-block" />;
+}
+
+export function BhiwandiDrawer({ item, now, roster, canAct, busy, error, onComplete, onStockAvailable, onUndo, onClose }: {
+  item: BhiwandiItem;
+  now: number;
+  roster: TeamMember[];
+  canAct: boolean;
+  busy: boolean;
+  error: string;
+  onComplete: (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File) => Promise<boolean>;
+  onStockAvailable: (remark: string) => Promise<boolean>;
+  onUndo: () => void;
+  onClose: () => void;
+}) {
+  const { d, flow } = item;
+  const [remark, setRemark] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [localErr, setLocalErr] = useState('');
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { setRemark(''); setFile(null); setLocalErr(''); }, [d.key, flow.current, flow.state]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const hasUndo = flow.steps.some(s => s.row?.done_at && (s.state === 'done' || s.state === 'no' || s.state === 'not_ok' || s.state === 'hold'));
+  const off = busy || !canAct || d.deleted;
+  const tip = canAct ? undefined : BHIWANDI_LOCKED_TIP;
+
+  const click = async (stepNo: StepNo, outcome: StepOutcome) => {
+    setLocalErr('');
+    if (stepNo === 4 && outcome === 'not_ok' && !remark.trim()) { setLocalErr('Write what is wrong with the barrels (remark) before Not OK.'); return; }
+    if (stepNo === 9 && !file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
+    await onComplete(stepNo, outcome, remark, file ?? undefined);
+  };
+
+  const btn = `text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 ${canAct ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`;
+  const primary = `${btn} flex-1 bg-blk text-white hover:bg-dark`;
+  const second = `${btn} flex-1 bg-white text-blk border border-g300 hover:bg-g100`;
+
+  const actions = (s: StepView) => {
+    const n = s.def.no;
+    if (s.state === 'hold') {
+      return <button type="button" disabled={off} title={tip} onClick={() => onStockAvailable(remark)} className={primary}>Stock now available → Yes</button>;
+    }
+    switch (s.def.kind) {
+      case 'yes_no': return <>
+        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'yes')} className={primary}>Yes — stock OK</button>
+        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'no')} className={second}>No</button>
+      </>;
+      case 'ok_not_ok': return <>
+        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'ok')} className={primary}>OK</button>
+        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'not_ok')} className={second}>Not OK</button>
+      </>;
+      case 'upload': return <button type="button" disabled={off || !file} title={tip} onClick={() => click(n, 'done')} className={primary}>Upload LR &amp; Done</button>;
+      default: return <button type="button" disabled={off} title={tip} onClick={() => click(n, 'done')} className={primary}>{n === 2 || n === 7 ? 'Office informed — Done' : 'Done'}</button>;
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="absolute inset-0 bg-black/20" onClick={onClose} />
+      <div className="relative w-full sm:max-w-[520px] h-full bg-white sm:border-l border-g200 shadow-[-8px_0_24px_rgba(0,0,0,0.08)] flex flex-col animate-in slide-in-from-right duration-200">
+        {/* Header */}
+        <div className="px-4 pt-4 pb-3 border-b border-g200">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[14px] font-bold text-red-mrt">{d.doNumber}</span>
+                {d.warehouse && <span className="font-mono text-[10.5px] text-g500">{d.warehouse}</span>}
+                {d.deleted && <span className="text-[10.5px] font-semibold text-g500 bg-g100 rounded px-1.5">DO deleted</span>}
+              </div>
+              <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 break-words">{d.party}</div>
+            </div>
+            <button type="button" onClick={onClose} title="Close" className="p-1.5 -m-1 text-g400 hover:text-blk shrink-0"><X size={20} /></button>
+          </div>
+          <div className="mt-2.5"><BhiwandiTimeBar item={item} now={now} /></div>
+        </div>
+
+        <div className="thick-scroll flex-1 overflow-y-auto">
+          {/* DO info */}
+          <div className="px-4 py-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12px] border-b border-g200">
+            <Field label="Transporter">{d.transporter || '—'}</Field>
+            <Field label="DO emailed">{fmtWhen(d.emailSentAt)}</Field>
+            <Field label={`Products · ${d.barrels} barrel${d.barrels === 1 ? '' : 's'}`} wide>
+              {d.lines.length === 0 ? '—' : d.lines.map((l, i) => (
+                <div key={i} className="flex justify-between gap-3">
+                  <span className="min-w-0">{l.product} <span className="text-g500 font-mono text-[11px]">· Lot {l.lot}</span></span>
+                  <span className="font-mono shrink-0">×{l.barrels}</span>
+                </div>
+              ))}
+            </Field>
+          </div>
+
+          {/* Steps */}
+          <div className="px-4 py-3">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt">Steps</div>
+              {canAct && hasUndo && !d.deleted && (
+                <button type="button" onClick={onUndo} disabled={busy}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 disabled:cursor-wait">
+                  <Undo2 size={11} /> Undo last step
+                </button>
+              )}
+            </div>
+            {flow.steps.map(s => {
+              const isNow = s.state === 'current' || s.state === 'hold';
+              const doneAt = s.row?.done_at;
+              const settled = !!doneAt && (s.state === 'done' || s.state === 'no' || s.state === 'not_ok' || s.state === 'hold');
+              const lateBy = settled ? ms(doneAt) - ms(s.plannedAt) : s.state === 'current' ? now - ms(s.plannedAt) : NaN;
+              const isLate = !Number.isNaN(lateBy) && lateBy > 0;
+              const word = STATE_WORD[s.state];
+              return (
+                <div key={s.def.no} className={`grid grid-cols-[22px_1fr] gap-2.5 py-2.5 border-b border-g100 last:border-b-0 ${isNow ? 'bg-red-lt -mx-4 px-4' : ''} ${s.state === 'skipped' ? 'opacity-70' : ''}`}>
+                  <div className="pt-[2px]"><StepIcon s={s} late={isLate} /></div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt shrink-0">{stepLabel(s.def.no)}</span>
+                      <span className={`text-[12.5px] font-semibold ${s.state === 'skipped' ? 'text-g500 line-through decoration-dashed' : s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{s.def.title}</span>
+                      {word && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : s.state === 'no' || s.state === 'not_ok' ? 'text-[#B45309]' : 'text-g400'}`}>{word}</span>}
+                    </div>
+                    <div className="text-[10.5px] text-g400">TAT {fmtDuration(s.def.tatMin * 60_000)}{s.def.note ? ` · ${s.def.note}` : ''}</div>
+                    {(settled || s.state === 'current') && (
+                      <div className="grid grid-cols-3 gap-2 mt-1 text-[11px]">
+                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Planned</div><div className="text-g700">{fmtWhen(s.plannedAt)}</div></div>
+                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Actual</div><div className="text-g700">{fmtWhen(doneAt)}</div></div>
+                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Delay</div><div>
+                          {Number.isNaN(lateBy) ? <span className="text-g400">—</span>
+                            : isLate ? <span className="text-[#9A0000] font-semibold">{settled ? '+' : 'Late '}{fmtDuration(lateBy)}</span>
+                            : <span className="text-[#0B5C2A] font-semibold">{settled ? 'On time' : 'In time'}</span>}
+                        </div></div>
+                      </div>
+                    )}
+                    {settled && s.row?.done_by && <div className="text-[10.5px] text-g500 mt-0.5">by {doerLabel(s.row.done_by, roster)}</div>}
+                    {settled && s.row?.remark && <div className="text-[11px] text-g700 mt-0.5">“{s.row.remark}”</div>}
+                    {settled && s.row?.file_path && (
+                      <a href={lrUrl(s.row.file_path)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline mt-0.5">
+                        <Paperclip size={11} /> View LR copy
+                      </a>
+                    )}
+
+                    {isNow && !d.deleted && (
+                      <div className="mt-2 space-y-2">
+                        {s.state === 'hold' && <div className="text-[11px] text-g700">Office was told stock is not available. When the stock is ready, mark Step 1 as Yes.</div>}
+                        {s.def.kind === 'upload' && s.state === 'current' && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+                            <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+                            <button type="button" disabled={off} title={tip} onClick={() => cameraRef.current?.click()} className={`${second} !flex-none inline-flex items-center gap-1.5`}><Camera size={13} /> Take photo</button>
+                            <button type="button" disabled={off} title={tip} onClick={() => fileRef.current?.click()} className={`${second} !flex-none inline-flex items-center gap-1.5`}><Paperclip size={13} /> Choose file</button>
+                            {file && <span className="text-[11px] text-g700 truncate max-w-full">{file.name}</span>}
+                          </div>
+                        )}
+                        <textarea value={remark} onChange={e => setRemark(e.target.value)} rows={2} disabled={off}
+                          placeholder={s.def.no === 3 ? 'Vehicle no. (optional)' : s.def.no === 4 ? 'Remark (needed if Not OK)' : 'Remark (optional)'}
+                          className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50" />
+                        <div className={`flex gap-2 ${canAct ? '' : 'cursor-not-allowed'}`} title={tip}>{actions(s)}</div>
+                        {!canAct && <div className="text-[10.5px] text-g500">{BHIWANDI_LOCKED_TIP}.</div>}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {(localErr || error) && <div className="mt-2 text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

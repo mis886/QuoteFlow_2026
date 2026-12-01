@@ -31,6 +31,7 @@ import { StockRegister } from './pages/StockRegister';
 import { StockMovements } from './pages/StockMovements';
 import { NewStockInward } from './pages/NewStockInward';
 import { NewStockOutward } from './pages/NewStockOutward';
+import { Bhiwandi } from './pages/Bhiwandi';
 import { useAppStore } from './store';
 import { Loader2 } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
@@ -96,6 +97,8 @@ export default function App() {
                   <Route path="stock-movements/new-outward" element={<NewStockOutward />} />
                   <Route path="dispatch" element={<Dispatch />} />
                   <Route path="dispatch/new" element={<NewDispatchEntry />} />
+                  {/* 2026-12-01: Bhiwandi godown outward steps — standalone, reads DOs only. */}
+                  <Route path="bhiwandi" element={<Bhiwandi />} />
                   <Route path="customers" element={<Customers />} />
                   <Route path="customers/new" element={<NewCustomer />} />
                   <Route path="customers/leads" element={<CustomerLeads />} />

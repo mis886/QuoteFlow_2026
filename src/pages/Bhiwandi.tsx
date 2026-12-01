@@ -1,0 +1,186 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Search } from 'lucide-react';
+import { useAppStore } from '../store';
+import { normalizeSearchText } from '../lib/utils';
+import {
+  BhiwandiDO, DONE_DAYS, GodownStepRow, StepNo, StepOutcome,
+  canActBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, timeState, undoLastStep, uploadLr,
+} from '../lib/bhiwandiFlow';
+import { BhiwandiTiles, TileCount, TileKey } from '../components/BhiwandiTiles';
+import { BhiwandiItem, BhiwandiList } from '../components/BhiwandiList';
+import { BhiwandiDrawer } from '../components/BhiwandiDrawer';
+
+// /bhiwandi — Bhiwandi godown outward steps per DO (see src/lib/bhiwandiFlow.ts).
+// Standalone: reads DOs from stock_movements, writes only godown_steps.
+
+type Pill = 'open' | 'hold' | 'done';
+const TIME_RANK = { late: 0, due_soon: 1, on_time: 2, none: 3, hold: 4, done: 5 } as const;
+const pillCls = (on: boolean) =>
+  `px-3 py-[5px] rounded-[3px] text-[11.5px] cursor-pointer whitespace-nowrap transition-colors ${on ? 'bg-white text-blk font-semibold shadow-sm' : 'text-g500 hover:text-blk'}`;
+
+export function Bhiwandi() {
+  const { user, data } = useAppStore();
+  const email = user?.email ?? null;
+  const canView = canViewBhiwandi(email);
+  const canAct = canActBhiwandi(email);
+
+  const [dos, setDos] = useState<BhiwandiDO[]>([]);
+  const [rows, setRows] = useState<GodownStepRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [now, setNow] = useState(() => Date.now());
+  const [pill, setPill] = useState<Pill>('open');
+  const [tile, setTile] = useState<TileKey | null>(null);
+  const [search, setSearch] = useState('');
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await loadBhiwandi();
+      setDos(res.dos);
+      setRows(res.rows);
+      setLoadError('');
+    } catch (e: any) {
+      setLoadError(e?.message || 'Could not load Bhiwandi data.');
+    } finally {
+      setLoading(false);
+      setNow(Date.now());
+    }
+  }, []);
+  useEffect(() => { if (canView) void reload(); }, [canView, reload]);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+
+  const items: BhiwandiItem[] = useMemo(() => {
+    const byKey = new Map<string, GodownStepRow[]>();
+    for (const r of rows) byKey.set(r.movement_key, [...(byKey.get(r.movement_key) || []), r]);
+    return dos.filter(d => byKey.has(d.key)).map(d => {
+      const flow = deriveFlow(byKey.get(d.key)!);
+      return { d, flow, time: timeState(flow, now) };
+    });
+  }, [dos, rows, now]);
+
+  const doneCutoff = now - DONE_DAYS * 86_400_000;
+  const inPill = (it: BhiwandiItem, p: Pill) => p === 'done'
+    ? it.flow.state === 'done' && (!it.flow.doneAt || new Date(it.flow.doneAt).getTime() >= doneCutoff)
+    : it.flow.state === p;
+  const q = normalizeSearchText(search.trim());
+  const searched = items.filter(it => !q || [it.d.doNumber, it.d.party, it.d.transporter, ...it.d.lines.flatMap(l => [l.product, l.lot])]
+    .some(v => normalizeSearchText(v || '').includes(q)));
+
+  const tileCounts = new Map<TileKey, TileCount>();
+  const bump = (k: TileKey, late: boolean) => { const c = tileCounts.get(k) || { count: 0, late: 0 }; c.count++; if (late) c.late++; tileCounts.set(k, c); };
+  for (const it of searched) {
+    if (inPill(it, 'open') && it.flow.current) bump(it.flow.current, it.time === 'late' && !it.d.deleted);
+    else if (inPill(it, 'done')) bump('done', false);
+  }
+
+  const pickTile = (k: TileKey | null) => {
+    setTile(k);
+    if (k === 'done') setPill('done');
+    else if (k !== null) setPill('open');
+  };
+  const pickPill = (p: Pill) => { setPill(p); setTile(null); };
+
+  const shown = searched
+    .filter(it => inPill(it, pill) && (tile === null || (tile === 'done' ? true : it.flow.current === tile)))
+    .sort((a, b) => pill === 'done'
+      ? (b.flow.doneAt || '').localeCompare(a.flow.doneAt || '')
+      : Number(a.d.deleted) - Number(b.d.deleted) || TIME_RANK[a.time] - TIME_RANK[b.time] || (a.flow.plannedAt || '').localeCompare(b.flow.plannedAt || ''));
+
+  const pillCount = (p: Pill) => searched.filter(it => inPill(it, p)).length;
+  const lateCount = items.filter(it => it.time === 'late' && !it.d.deleted).length;
+  const openItem = items.find(it => it.d.key === openKey) || null;
+
+  const run = async (fn: () => Promise<void>): Promise<boolean> => {
+    setBusy(true);
+    setActionError('');
+    try {
+      await fn();
+      await reload();
+      return true;
+    } catch (e: any) {
+      setActionError(e?.message || 'Could not save — check your connection.');
+      await reload();
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const by = email || 'unknown';
+  const onComplete = (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File) => run(async () => {
+    if (!openItem || !canAct) return;
+    const filePath = file ? await uploadLr(openItem.d.doNumber, file) : undefined;
+    await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath });
+  });
+  const onStockAvailable = (remark: string) => run(async () => {
+    if (!openItem || !canAct) return;
+    await markStockAvailable(openItem.d, { by, remark });
+  });
+  const onUndo = () => {
+    if (!openItem || !canAct) return;
+    if (!confirm(`Undo the last step on DO ${openItem.d.doNumber}?`)) return;
+    void run(() => undoLastStep(openItem.d));
+  };
+  const closeDrawer = useCallback(() => { setOpenKey(null); setActionError(''); }, []);
+
+  if (!canView) {
+    return <div className="p-8 text-[13px] text-g600">The Bhiwandi module is not available for this login.</div>;
+  }
+
+  return (
+    <div className="flex flex-col h-full animate-in fade-in duration-300">
+      <div className="pt-5 px-4 md:px-6">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Godown</div>
+            <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">Bhiwandi</h1>
+            <p className="text-xs text-g500 mt-1 font-light">Outward steps for every emailed DO (all warehouses except Wada).</p>
+          </div>
+          <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+            <div className={pillCls(true)}>Outward</div>
+            <div className="px-3 py-[5px] text-[11.5px] text-g400 cursor-not-allowed whitespace-nowrap" title="Coming later">Inward (later)</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 px-4 md:px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap">
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+          <div onClick={() => pickPill('open')} className={pillCls(pill === 'open')}>Open ({pillCount('open')})</div>
+          <div onClick={() => pickPill('hold')} className={pillCls(pill === 'hold')}>On hold ({pillCount('hold')})</div>
+          <div onClick={() => pickPill('done')} className={pillCls(pill === 'done')}>Done ({pillCount('done')})</div>
+        </div>
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-8 w-full sm:w-auto sm:min-w-[260px] focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+          <Search size={11} className="text-g400 shrink-0" />
+          <input type="text" placeholder="DO no., party, product…" value={search} onChange={e => setSearch(e.target.value)}
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400" />
+        </div>
+        <button type="button" onClick={() => void reload()} disabled={loading} title="Refresh"
+          className="inline-flex items-center gap-1 text-[11.5px] text-g600 border border-g200 rounded px-2 h-8 hover:bg-g100 disabled:opacity-50">
+          <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
+        </button>
+        <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap flex-wrap">
+          {lateCount > 0 && <span className="font-semibold text-[#9A0000]">{lateCount} late</span>}
+          <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#107E3E]" />On time</span>
+          <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#D4A300]" />Due within 15 min</span>
+          <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#BB0000]" />Late</span>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 flex flex-col px-4 md:px-6 pb-5 pt-[14px] gap-3">
+        {loadError && <div className="text-[12px] font-semibold text-[#9A0000] bg-[#FFEBEE] border border-[#FFCDD2] rounded px-3 py-2">{loadError}</div>}
+        <BhiwandiTiles counts={tileCounts} selected={tile} onSelect={pickTile} />
+        {loading && items.length === 0
+          ? <div className="flex-1 flex items-center justify-center text-[12px] text-g400">Loading DOs…</div>
+          : <BhiwandiList items={shown} now={now} onOpen={k => { setOpenKey(k); setActionError(''); }} />}
+      </div>
+
+      {openItem && (
+        <BhiwandiDrawer item={openItem} now={now} roster={data.roster} canAct={canAct} busy={busy} error={actionError}
+          onComplete={onComplete} onStockAvailable={onStockAvailable} onUndo={onUndo} onClose={closeDrawer} />
+      )}
+    </div>
+  );
+}

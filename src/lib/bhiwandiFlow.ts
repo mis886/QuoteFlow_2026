@@ -1,0 +1,315 @@
+// Bhiwandi godown — outward steps per DO (replaces the "Outward_FMS" tab of
+// the Kiran_Bhiwandi_Inward/Outward sheet). STANDALONE: it only READS DOs from
+// stock_movements; everything it writes goes to its own godown_steps table
+// (supabase/migrations/20261201120000_godown_steps.sql). It never touches
+// Dispatch, the DO / Outward form or Stockbook.
+//
+// One godown_steps row per (DO, step) once that step is reached. The step the
+// DO is waiting on always has a 'pending' row with its planned_at, so "late" =
+// pending AND planned_at < now (that is what the sidebar badge counts).
+
+import { supabase } from './supabase';
+import { fetchAllRows } from './fetchAll';
+import { logActivity } from './activityLog';
+
+// ── Settings ────────────────────────────────────────────────────────────────
+/** Only DOs emailed on/after this go into the module (start fresh, no import). */
+export const BHIWANDI_GO_LIVE = '2026-12-01T00:00:00+05:30';
+/** Who sees the Bhiwandi item in the sidebar and can open /bhiwandi. */
+export const BHIWANDI_VIEW_EMAILS = [
+  'bhiwandi@himalayaterpene.com', 'mum@himalayaterpene.com', 'mis@himalayaterpene.com',
+  'shishir@himalayaterpene.com', 'anil@himalayaterpene.com', 'accounts@himalayaterpene.com',
+];
+/** Who can click step buttons and Undo. Everyone else only views. */
+export const BHIWANDI_ACT_EMAILS = ['bhiwandi@himalayaterpene.com', 'mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
+export const canViewBhiwandi = (email?: string | null) => !!email && BHIWANDI_VIEW_EMAILS.includes(email.toLowerCase());
+export const canActBhiwandi = (email?: string | null) => !!email && BHIWANDI_ACT_EMAILS.includes(email.toLowerCase());
+export const BHIWANDI_LOCKED_TIP = 'Only Bhiwandi (Kiran), MIS and Shishir can update these steps';
+
+/** Step 9 LR copies: existing public bucket, folder bhiwandi/<DO no>/. */
+export const LR_BUCKET = 'dispatch-documents';
+/** Yellow "due soon" window. */
+export const DUE_SOON_MS = 15 * 60_000;
+export const DONE_DAYS = 30;
+
+// ── The 9 steps ─────────────────────────────────────────────────────────────
+export type StepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+/** done = one Done button · yes_no = step 1 · ok_not_ok = steps 4, 5 · upload = step 9 (LR file). */
+export type StepKind = 'done' | 'yes_no' | 'ok_not_ok' | 'upload';
+export interface BhiwandiStepDef { no: StepNo; title: string; short: string; tatMin: number; kind: StepKind; note?: string }
+
+export const BHIWANDI_STEPS: BhiwandiStepDef[] = [
+  { no: 1, title: 'Confirm stock with godown master', short: 'Confirm stock', tatMin: 60, kind: 'yes_no', note: 'No → Step 2 · Yes → skip Step 2' },
+  { no: 2, title: 'Inform office: stock not available', short: 'Stock N/A', tatMin: 30, kind: 'done', note: 'DO goes On hold until Step 1 is marked Yes' },
+  { no: 3, title: 'Arrange vehicle', short: 'Vehicle', tatMin: 60, kind: 'done' },
+  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 60, kind: 'ok_not_ok', note: 'Remark needed if Not OK' },
+  { no: 5, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Sticker/seal', tatMin: 60, kind: 'ok_not_ok', note: 'Not OK → Step 6 · OK → skip Step 6' },
+  { no: 6, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done' },
+  { no: 7, title: 'Inform office material is ready', short: 'Ready', tatMin: 15, kind: 'done' },
+  { no: 8, title: 'Get Invoice / Eway Bill / COA, print, give to driver', short: 'Docs to driver', tatMin: 60, kind: 'done' },
+  { no: 9, title: 'Collect LR copy, check party, date, destination, invoice no., qty', short: 'LR copy', tatMin: 24 * 60, kind: 'upload', note: 'Upload the LR photo / PDF' },
+];
+export const stepDef = (n: number) => BHIWANDI_STEPS[n - 1];
+export const stepLabel = (n: number) => `S${String(n).padStart(2, '0')}`;
+
+// ── Rows ────────────────────────────────────────────────────────────────────
+export type StepStatus = 'pending' | 'done' | 'skipped' | 'no' | 'not_ok';
+export interface GodownStepRow {
+  id?: string;
+  movement_key: string;
+  do_number: string | null;
+  step_no: number;
+  status: StepStatus;
+  planned_at: string | null;
+  done_at: string | null;
+  done_by: string | null;
+  remark: string | null;
+  file_path: string | null;
+  created_at?: string;
+}
+const isSettled = (r?: GodownStepRow) => !!r && !!r.done_at && (r.status === 'done' || r.status === 'no' || r.status === 'not_ok');
+
+export interface BhiwandiLine { product: string; lot: string; barrels: number }
+export interface BhiwandiDO {
+  key: string;              // godown_steps.movement_key (the DO number)
+  doNumber: string;
+  warehouse: string;
+  doDate?: string;
+  party: string;
+  transporter: string;
+  lines: BhiwandiLine[];
+  barrels: number;
+  emailSentAt?: string;
+  deleted: boolean;         // has godown_steps rows, but the DO is gone from stock_movements
+}
+
+// ── Working out where a DO is ───────────────────────────────────────────────
+export type StepState = 'done' | 'no' | 'not_ok' | 'skipped' | 'current' | 'hold' | 'upcoming';
+export interface StepView { def: BhiwandiStepDef; state: StepState; row?: GodownStepRow; plannedAt?: string }
+export type DoState = 'open' | 'hold' | 'done';
+export interface DoFlow { state: DoState; current: StepNo | null; steps: StepView[]; plannedAt?: string; doneAt?: string }
+
+const addMin = (iso: string, min: number) => new Date(new Date(iso).getTime() + min * 60_000).toISOString();
+
+/** Rows of one DO → each step's state, the current step and its planned time. */
+export function deriveFlow(rows: GodownStepRow[]): DoFlow {
+  const by = new Map(rows.map(r => [r.step_no, r]));
+  const steps: StepView[] = [];
+  let prevDone: string | undefined;
+  let current: StepNo | null = null;
+  let plannedAt: string | undefined;
+  let hold = false;
+  for (const def of BHIWANDI_STEPS) {
+    const r = by.get(def.no);
+    if (current !== null || hold) { steps.push({ def, state: 'upcoming', row: r }); continue; }
+    // Step 2 only when Step 1 = No (it stays "done" if it was done in an earlier No round).
+    if (def.no === 2 && by.get(1)?.status !== 'no') {
+      steps.push(isSettled(r) ? { def, state: 'done', row: r, plannedAt: r!.planned_at ?? undefined } : { def, state: 'skipped', row: r });
+      continue;
+    }
+    // Step 6 only when Step 5 = Not OK.
+    if (def.no === 6 && by.get(5)?.status !== 'not_ok') { steps.push({ def, state: 'skipped', row: r }); continue; }
+    if (isSettled(r)) {
+      steps.push({ def, state: r!.status as StepState, row: r, plannedAt: r!.planned_at ?? undefined });
+      // Step 2 done while Step 1 is still No → On hold.
+      if (def.no === 2) { hold = true; continue; }
+      prevDone = r!.done_at!;
+      continue;
+    }
+    current = def.no;
+    plannedAt = r?.planned_at ?? (prevDone ? addMin(prevDone, def.tatMin) : undefined);
+    steps.push({ def, state: 'current', row: r, plannedAt });
+  }
+  if (hold) {
+    steps[0] = { ...steps[0], state: 'hold' };
+    return { state: 'hold', current: null, steps };
+  }
+  if (current === null) return { state: 'done', current: null, steps, doneAt: by.get(9)?.done_at ?? undefined };
+  return { state: 'open', current, steps, plannedAt };
+}
+
+export type TimeState = 'on_time' | 'due_soon' | 'late' | 'hold' | 'done' | 'none';
+export function timeState(flow: DoFlow, now: number): TimeState {
+  if (flow.state === 'hold') return 'hold';
+  if (flow.state === 'done') return 'done';
+  if (!flow.plannedAt) return 'none';
+  const left = new Date(flow.plannedAt).getTime() - now;
+  return left < 0 ? 'late' : left <= DUE_SOON_MS ? 'due_soon' : 'on_time';
+}
+
+// ── Loading ─────────────────────────────────────────────────────────────────
+const SM_COLS = 'id, do_number, do_line_no, warehouse, do_date, party_name, other_party, transporter, other_transporter, product_name, billing_name, wh_lot_no, num_articles, email_sent_at';
+export const isWada = (w?: string | null) => (w || '').trim().toLowerCase() === 'wada';
+const doKey = (r: any) => (r.do_number ? String(r.do_number) : `id:${r.id}`);
+
+/** stock_movements outward rows → one BhiwandiDO per DO number (lines in do_line_no order). */
+function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
+  const sorted = [...rows].sort((a, b) => (Number(a.do_line_no) || 1) - (Number(b.do_line_no) || 1));
+  const out = new Map<string, BhiwandiDO>();
+  for (const r of sorted) {
+    const k = doKey(r);
+    const barrels = Number(r.num_articles) || 0;
+    const line: BhiwandiLine = { product: r.billing_name || r.product_name || '—', lot: r.wh_lot_no || '—', barrels };
+    const have = out.get(k);
+    if (have) {
+      have.lines.push(line);
+      have.barrels += barrels;
+      if (r.email_sent_at && (!have.emailSentAt || r.email_sent_at > have.emailSentAt)) have.emailSentAt = r.email_sent_at;
+      continue;
+    }
+    out.set(k, {
+      key: k, doNumber: r.do_number || '—', warehouse: r.warehouse || '', doDate: r.do_date ?? undefined,
+      party: r.other_party || r.party_name || '—', transporter: r.other_transporter || r.transporter || '',
+      lines: [line], barrels, emailSentAt: r.email_sent_at ?? undefined, deleted: false,
+    });
+  }
+  return out;
+}
+
+const blankRow = (d: { key: string; doNumber: string }, step_no: number): GodownStepRow => ({
+  movement_key: d.key, do_number: d.doNumber, step_no, status: 'pending',
+  planned_at: null, done_at: null, done_by: null, remark: null, file_path: null,
+});
+
+async function loadRows(): Promise<GodownStepRow[]> {
+  const { data, error } = await fetchAllRows<GodownStepRow>(() => supabase.from('godown_steps').select('*').order('id'));
+  if (error) throw new Error(`godown_steps: ${error.message}`);
+  return data;
+}
+
+/**
+ * Everything /bhiwandi shows. Also starts new DOs: each emailed non-Wada DO
+ * (since go-live) without any godown_steps row gets its Step 1 row
+ * (planned = email time + 1h). Insert-or-ignore on (movement_key, step_no),
+ * so two people loading at once never make duplicates.
+ */
+export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownStepRow[] }> {
+  const [mv, firstRows] = await Promise.all([
+    fetchAllRows(() => supabase.from('stock_movements').select(SM_COLS)
+      .eq('type', 'outward').not('email_sent_at', 'is', null).gte('email_sent_at', BHIWANDI_GO_LIVE).order('id')),
+    loadRows(),
+  ]);
+  if (mv.error) throw new Error(`stock_movements: ${mv.error.message}`);
+  const dos = groupDOs(mv.data.filter(r => !isWada(r.warehouse)));
+
+  let rows = firstRows;
+  const started = new Set(rows.map(r => r.movement_key));
+  const toStart = [...dos.values()].filter(d => !started.has(d.key) && d.emailSentAt)
+    .map(d => ({ ...blankRow(d, 1), planned_at: addMin(d.emailSentAt!, stepDef(1).tatMin) }));
+  if (toStart.length) {
+    const { error } = await supabase.from('godown_steps').upsert(toStart, { onConflict: 'movement_key,step_no', ignoreDuplicates: true });
+    if (error) throw new Error(`Could not start new DOs: ${error.message}`);
+    rows = await loadRows();
+  }
+
+  // DOs with steps that are not in the list above (e.g. email cleared later):
+  // look them up by number; still missing → "DO deleted".
+  const missing = [...new Set(rows.map(r => r.movement_key))].filter(k => !dos.has(k));
+  const lookup = missing.filter(k => !k.startsWith('id:'));
+  if (lookup.length) {
+    const { data, error } = await supabase.from('stock_movements').select(SM_COLS).eq('type', 'outward').in('do_number', lookup);
+    if (error) throw new Error(`stock_movements: ${error.message}`);
+    for (const [k, d] of groupDOs(data || [])) dos.set(k, d);
+  }
+  for (const k of missing) {
+    if (dos.has(k)) continue;
+    const r = rows.find(x => x.movement_key === k);
+    dos.set(k, { key: k, doNumber: r?.do_number || k, warehouse: '', party: '—', transporter: '', lines: [], barrels: 0, deleted: true });
+  }
+  return { dos: [...dos.values()], rows };
+}
+
+/** Sidebar badge: DOs whose current step is late. */
+export async function countLateSteps(): Promise<number> {
+  const { count, error } = await supabase.from('godown_steps').select('id', { count: 'exact', head: true })
+    .eq('status', 'pending').not('planned_at', 'is', null).lt('planned_at', new Date().toISOString());
+  return error ? 0 : count || 0;
+}
+
+// ── Step 9 LR file ──────────────────────────────────────────────────────────
+export async function uploadLr(doNumber: string, file: File): Promise<string> {
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+  const path = `bhiwandi/${doNumber.replace(/[^A-Za-z0-9_-]/g, '_')}/LR-${Date.now()}.${ext}`;
+  const { error } = await supabase.storage.from(LR_BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (error) throw new Error(`LR upload failed: ${error.message}`);
+  return path;
+}
+export const lrUrl = (path: string) => supabase.storage.from(LR_BUCKET).getPublicUrl(path).data.publicUrl;
+
+// ── Writing ─────────────────────────────────────────────────────────────────
+export type StepOutcome = 'done' | 'yes' | 'no' | 'ok' | 'not_ok';
+const OUTCOME_WORD: Record<StepOutcome, string> = { done: 'Done', yes: 'Yes', no: 'No', ok: 'OK', not_ok: 'Not OK' };
+const STALE_MSG = 'Someone else just updated this DO. The list has been refreshed — please check and try again.';
+
+async function freshRows(key: string): Promise<GodownStepRow[]> {
+  const { data, error } = await supabase.from('godown_steps').select('*').eq('movement_key', key);
+  if (error) throw new Error(error.message);
+  return (data || []) as GodownStepRow[];
+}
+async function saveRows(rows: GodownStepRow[]) {
+  const clean = rows.map(({ id: _id, created_at: _c, ...r }) => r);
+  const { error } = await supabase.from('godown_steps').upsert(clean, { onConflict: 'movement_key,step_no' });
+  if (error) throw new Error(error.message);
+}
+const log = (d: BhiwandiDO, label: string, before: Record<string, any>, after: Record<string, any>) =>
+  logActivity({ module: 'godown_steps', recordId: d.doNumber, recordLabel: `DO ${d.doNumber} · Bhiwandi · ${label}`, action: 'update', before, after });
+
+/** Kiran's click on the current step. Re-reads the DO first, so a stale screen can't skip a step. */
+export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepOutcome, opts: { by: string; remark?: string; filePath?: string }) {
+  const rows = await freshRows(d.key);
+  const flow = deriveFlow(rows);
+  if (flow.current !== stepNo) throw new Error(STALE_MSG);
+  const now = new Date().toISOString();
+  const status: StepStatus = outcome === 'no' ? 'no' : outcome === 'not_ok' ? 'not_ok' : 'done';
+  const by = new Map(rows.map(r => [r.step_no, r]));
+  const writes: GodownStepRow[] = [{
+    ...blankRow(d, stepNo), status, planned_at: flow.plannedAt ?? null, done_at: now, done_by: opts.by,
+    remark: opts.remark?.trim() || null, file_path: opts.filePath ?? null,
+  }];
+  let next: number | null = stepNo + 1;
+  if (stepNo === 1) {
+    if (outcome === 'yes') { if (!isSettled(by.get(2))) writes.push({ ...blankRow(d, 2), status: 'skipped' }); next = 3; }
+    else next = 2;
+  } else if (stepNo === 5) {
+    if (outcome === 'ok') { writes.push({ ...blankRow(d, 6), status: 'skipped' }); next = 7; } else next = 6;
+  } else if (stepNo === 2 || stepNo === 9) next = null;   // 2 → On hold (Step 3 starts on "stock available")
+  if (next) writes.push({ ...blankRow(d, next), planned_at: addMin(now, stepDef(next).tatMin) });
+  await saveRows(writes);
+  const k = `step_${stepNo}`;
+  void log(d, `Step ${stepNo} ${stepDef(stepNo).short} · ${OUTCOME_WORD[outcome]}`,
+    { [k]: 'pending' }, { [k]: OUTCOME_WORD[outcome], ...(opts.remark?.trim() ? { remark: opts.remark.trim() } : {}), ...(opts.filePath ? { lr_file: opts.filePath } : {}) });
+}
+
+/** On hold → stock is now available: Step 1 becomes Yes, Step 3 starts. */
+export async function markStockAvailable(d: BhiwandiDO, opts: { by: string; remark?: string }) {
+  const rows = await freshRows(d.key);
+  if (deriveFlow(rows).state !== 'hold') throw new Error(STALE_MSG);
+  const now = new Date().toISOString();
+  const s1 = rows.find(r => r.step_no === 1);
+  await saveRows([
+    { ...blankRow(d, 1), status: 'done', planned_at: s1?.planned_at ?? null, done_at: now, done_by: opts.by, remark: opts.remark?.trim() || null },
+    { ...blankRow(d, 3), planned_at: addMin(now, stepDef(3).tatMin) },
+  ]);
+  void log(d, 'Step 1 Confirm stock · Yes (stock now available)', { step_1: 'No (on hold)' }, { step_1: 'Yes' });
+}
+
+/** Takes back the most recent click. Later rows are reset (never deleted). */
+export async function undoLastStep(d: BhiwandiDO) {
+  const rows = await freshRows(d.key);
+  const target = rows.filter(isSettled).sort((a, b) => b.done_at!.localeCompare(a.done_at!))[0];
+  if (!target) throw new Error('Nothing to undo on this DO.');
+  const s2 = rows.find(r => r.step_no === 2);
+  // Undoing a "Yes after hold": Step 1 goes back to No (its time = Step 2's planned − 30m).
+  const backToHold = target.step_no === 1 && target.status === 'done' && isSettled(s2);
+  const writes: GodownStepRow[] = [backToHold
+    ? { ...target, status: 'no', done_at: s2!.planned_at ? addMin(s2!.planned_at, -stepDef(2).tatMin) : s2!.done_at, done_by: null, remark: null }
+    : { ...target, status: 'pending', done_at: null, done_by: null, remark: null, file_path: null }];
+  for (const r of rows) {
+    if (r.step_no <= target.step_no || (backToHold && r.step_no === 2)) continue;
+    writes.push({ ...blankRow(d, r.step_no) });
+  }
+  await saveRows(writes);
+  const k = `step_${target.step_no}`;
+  const was = target.status === 'no' ? 'No' : target.status === 'not_ok' ? 'Not OK' : 'Done';
+  void log(d, `Undo Step ${target.step_no} ${stepDef(target.step_no).short}`, { [k]: was }, { [k]: backToHold ? 'No (on hold)' : 'pending' });
+}
