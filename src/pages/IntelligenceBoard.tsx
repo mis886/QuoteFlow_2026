@@ -548,7 +548,8 @@ export function IntelligenceBoard() {
     !pin || sessionStorage.getItem('intel_unlocked') === '1'
   );
   // If navigated from dashboard with ?customer=X, open All Quotations pre-filtered
-  const [boardView, setBoardView] = useState<BoardView>(custParam ? 'quotations' : 'customers');
+  // (mum@/accounts@ can't see quotations — they stay on By Customer)
+  const [boardView, setBoardView] = useState<BoardView>(custParam && canSeeEnqQuote ? 'quotations' : 'customers');
   const [quotationSearch, setQuotationSearch] = useState(custParam);
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('pipeline');
@@ -578,11 +579,11 @@ export function IntelligenceBoard() {
 
   // Sync ?customer= param changes (e.g. back/forward nav)
   useEffect(() => {
-    if (custParam) {
+    if (custParam && canSeeEnqQuote) {
       setBoardView('quotations');
       setQuotationSearch(custParam);
     }
-  }, [custParam]);
+  }, [custParam, canSeeEnqQuote]);
 
   const selectedStats = filtered.find(s => s.customer.id === selId) ?? filtered[0] ?? null;
 
@@ -615,10 +616,13 @@ export function IntelligenceBoard() {
             Customer <em className="italic text-red-mrt">Intel Board</em>
           </h1>
         </div>
-{canSeeEnqQuote && (<>
-        {/* View toggle */}
+        {/* View toggle — All Quotations only for logins that can see Enq/Quote */}
         <div className="flex gap-0.5 bg-g100 rounded-[3px] p-0.5 mb-0.5">
-          {([['customers', 'By Customer'], ['products', 'By Product'], ['quotations', 'All Quotations']] as [BoardView, string][]).map(([v, label]) => (
+          {([
+            ['customers', 'By Customer'],
+            ['products', 'By Product'],
+            ...(canSeeEnqQuote ? [['quotations', 'All Quotations']] : []),
+          ] as [BoardView, string][]).map(([v, label]) => (
             <button
               key={v}
               type="button"
@@ -632,7 +636,6 @@ export function IntelligenceBoard() {
             </button>
           ))}
         </div>
-</>)}
       </div>
 
       {/* All Quotations view */}
@@ -641,10 +644,10 @@ export function IntelligenceBoard() {
       )}
 
       {/* By Product view (Tally sales buying pattern) */}
-      {canSeeEnqQuote && boardView === 'products' && <ByProductView />}
+      {boardView === 'products' && <ByProductView />}
 
-      {/* Two-panel board — Customer view */}
-      {(!canSeeEnqQuote || boardView === 'customers') && <div className="flex flex-1 overflow-hidden">
+      {/* Two-panel board — Customer view (also the fallback if a no-Enq/Quote login lands on 'quotations') */}
+      {(boardView === 'customers' || (!canSeeEnqQuote && boardView === 'quotations')) && <div className="flex flex-1 overflow-hidden">
 
         {/* ── Left: ranked customer list ── */}
         <div className="w-[300px] min-w-[300px] bg-white border-r border-g200 flex flex-col">
