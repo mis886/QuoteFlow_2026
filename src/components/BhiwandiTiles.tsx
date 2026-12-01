@@ -16,7 +16,7 @@ export function BhiwandiTiles({ counts, selected, onSelect }: {
     { key: 'done', top: 'DONE', title: `Last 30 days` },
   ];
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-[6px] shrink-0">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(96px,1fr))] gap-[6px] shrink-0">
       {tiles.map(t => {
         const on = selected === t.key;
         const c = counts.get(t.key) || { count: 0, late: 0 };
