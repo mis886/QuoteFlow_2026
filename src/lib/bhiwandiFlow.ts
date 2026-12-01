@@ -15,17 +15,16 @@ import { logActivity } from './activityLog';
 // ── Settings ────────────────────────────────────────────────────────────────
 /** Only DOs emailed on/after this go into the module (start fresh, no import). */
 export const BHIWANDI_GO_LIVE = '2026-12-01T00:00:00+05:30';
-/** Who sees the Bhiwandi item in the sidebar and can open /bhiwandi. */
-export const BHIWANDI_VIEW_EMAILS = [
-  'bhiwandi@himalayaterpene.com', 'mum@himalayaterpene.com', 'mis@himalayaterpene.com',
-  'shishir@himalayaterpene.com', 'anil@himalayaterpene.com', 'accounts@himalayaterpene.com',
-];
+/** While Bhiwandi is being built only BHIWANDI_VIEW_EMAILS see it; set to true when ready and EVERY logged-in user sees it. */
+export const BHIWANDI_OPEN_TO_ALL = false;
+/** Who sees the Bhiwandi item in the sidebar and can open /bhiwandi (while BHIWANDI_OPEN_TO_ALL is false). */
+export const BHIWANDI_VIEW_EMAILS = ['mis@himalayaterpene.com'];
 /** Who can click step buttons and Undo. Everyone else only views. */
 export const BHIWANDI_ACT_EMAILS = [
   'bhiwandi@himalayaterpene.com', 'mis@himalayaterpene.com', 'shishir@himalayaterpene.com',
   'mum@himalayaterpene.com', 'accounts@himalayaterpene.com',
 ];
-export const canViewBhiwandi = (email?: string | null) => !!email && BHIWANDI_VIEW_EMAILS.includes(email.toLowerCase());
+export const canViewBhiwandi = (email?: string | null) => !!email && (BHIWANDI_OPEN_TO_ALL || BHIWANDI_VIEW_EMAILS.includes(email.toLowerCase()));
 export const canActBhiwandi = (email?: string | null) => !!email && BHIWANDI_ACT_EMAILS.includes(email.toLowerCase());
 export const BHIWANDI_LOCKED_TIP = 'Only Bhiwandi (Kiran), MIS, Shishir, Samata and Accounts can update these steps';
 
