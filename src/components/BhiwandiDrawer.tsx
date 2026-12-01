@@ -76,6 +76,13 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
     setLocalErr('');
     if (stepNo === 4 && outcome === 'not_ok' && !remark.trim()) { setLocalErr('Write what is wrong with the barrels (remark) before Not OK.'); return; }
     if (stepNo === 9 && !file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
+    if (stepNo === 3) {
+      // Step 3: vehicle number is a required single-line field, saved as the step remark.
+      const vehicle = remark.trim().toUpperCase();
+      if (!vehicle) { setLocalErr('Enter the vehicle number first.'); return; }
+      await onComplete(stepNo, outcome, `Vehicle no. ${vehicle}`, file ?? undefined);
+      return;
+    }
     await onComplete(stepNo, outcome, remark, file ?? undefined);
   };
 
@@ -188,9 +195,18 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             {file && <span className="text-[11px] text-g700 truncate max-w-full">{file.name}</span>}
                           </div>
                         )}
-                        <textarea value={remark} onChange={e => setRemark(e.target.value)} rows={2} disabled={off}
-                          placeholder={s.def.no === 3 ? 'Vehicle no. (optional)' : s.def.no === 4 ? 'Remark (needed if Not OK)' : 'Remark (optional)'}
-                          className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50" />
+                        {s.def.no === 3 ? (
+                          <label className="block">
+                            <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">Vehicle No. <span className="text-red-mrt">*</span></span>
+                            <input type="text" value={remark} onChange={e => setRemark(e.target.value.toUpperCase())} disabled={off}
+                              maxLength={15} autoComplete="off" spellCheck={false} placeholder="MH04AB1234"
+                              className="w-full font-mono text-[13px] tracking-[0.5px] text-blk border border-g300 rounded-[4px] h-[36px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50" />
+                          </label>
+                        ) : (
+                          <textarea value={remark} onChange={e => setRemark(e.target.value)} rows={2} disabled={off}
+                            placeholder={s.def.no === 4 ? 'Remark (needed if Not OK)' : 'Remark (optional)'}
+                            className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50" />
+                        )}
                         <div className={`flex gap-2 ${canAct ? '' : 'cursor-not-allowed'}`} title={tip}>{actions(s)}</div>
                         {!canAct && <div className="text-[10.5px] text-g500">{BHIWANDI_LOCKED_TIP}.</div>}
                       </div>
