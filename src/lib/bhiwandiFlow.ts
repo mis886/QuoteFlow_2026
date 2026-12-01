@@ -21,10 +21,13 @@ export const BHIWANDI_VIEW_EMAILS = [
   'shishir@himalayaterpene.com', 'anil@himalayaterpene.com', 'accounts@himalayaterpene.com',
 ];
 /** Who can click step buttons and Undo. Everyone else only views. */
-export const BHIWANDI_ACT_EMAILS = ['bhiwandi@himalayaterpene.com', 'mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
+export const BHIWANDI_ACT_EMAILS = [
+  'bhiwandi@himalayaterpene.com', 'mis@himalayaterpene.com', 'shishir@himalayaterpene.com',
+  'mum@himalayaterpene.com', 'accounts@himalayaterpene.com',
+];
 export const canViewBhiwandi = (email?: string | null) => !!email && BHIWANDI_VIEW_EMAILS.includes(email.toLowerCase());
 export const canActBhiwandi = (email?: string | null) => !!email && BHIWANDI_ACT_EMAILS.includes(email.toLowerCase());
-export const BHIWANDI_LOCKED_TIP = 'Only Bhiwandi (Kiran), MIS and Shishir can update these steps';
+export const BHIWANDI_LOCKED_TIP = 'Only Bhiwandi (Kiran), MIS, Shishir, Samata and Accounts can update these steps';
 
 /** Step 9 LR copies: existing public bucket, folder bhiwandi/<DO no>/. */
 export const LR_BUCKET = 'dispatch-documents';
