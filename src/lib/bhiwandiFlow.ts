@@ -26,6 +26,9 @@ export const BHIWANDI_ACT_EMAILS = [
 ];
 export const canViewBhiwandi = (email?: string | null) => !!email && (BHIWANDI_OPEN_TO_ALL || BHIWANDI_VIEW_EMAILS.includes(email.toLowerCase()));
 export const canActBhiwandi = (email?: string | null) => !!email && BHIWANDI_ACT_EMAILS.includes(email.toLowerCase());
+/** Who can remove a DO from Bhiwandi (Delete in the drawer). The DO itself is never deleted. */
+export const BHIWANDI_DELETE_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
+export const canDeleteBhiwandi = (email?: string | null) => !!email && BHIWANDI_DELETE_EMAILS.includes(email.toLowerCase());
 export const BHIWANDI_LOCKED_TIP = 'Only Bhiwandi (Kiran), MIS, Shishir, Samata and Accounts can update these steps';
 
 /** Step 9 LR copies: existing public bucket, folder bhiwandi/<DO no>/. */
@@ -68,6 +71,11 @@ export interface GodownStepRow {
   remark: string | null;
   file_path: string | null;
   created_at?: string;
+  // Delete in the drawer = "removed from Bhiwandi": set on EVERY row of the DO,
+  // never cleared by the app. Removed DOs are hidden everywhere and never re-started.
+  removed_at?: string | null;
+  removed_by?: string | null;
+  removed_reason?: string | null;
 }
 const isSettled = (r?: GodownStepRow) => !!r && !!r.done_at && (r.status === 'done' || r.status === 'no' || r.status === 'not_ok');
 
@@ -130,7 +138,14 @@ export function deriveFlow(rows: GodownStepRow[]): DoFlow {
   return { state: 'open', current, steps, plannedAt };
 }
 
-export type TimeState = 'on_time' | 'due_soon' | 'late' | 'hold' | 'done' | 'none';
+/** The step "Undo last step" would take back (the most recent click), if any. */
+export function lastUndoStep(flow: DoFlow): StepView | undefined {
+  return flow.steps
+    .filter(s => isSettled(s.row) && s.state !== 'skipped' && s.state !== 'upcoming')
+    .sort((a, b) => b.row!.done_at!.localeCompare(a.row!.done_at!))[0];
+}
+
+export type TimeState ='on_time' | 'due_soon' | 'late' | 'hold' | 'done' | 'none';
 export function timeState(flow: DoFlow, now: number): TimeState {
   if (flow.state === 'hold') return 'hold';
   if (flow.state === 'done') return 'done';
@@ -195,6 +210,7 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
   const dos = groupDOs(mv.data.filter(r => !isWada(r.warehouse)));
 
   let rows = firstRows;
+  // Every DO that already has rows — including removed ones — is never started again.
   const started = new Set(rows.map(r => r.movement_key));
   const toStart = [...dos.values()].filter(d => !started.has(d.key) && d.emailSentAt)
     .map(d => ({ ...blankRow(d, 1), planned_at: addMin(d.emailSentAt!, stepDef(1).tatMin) }));
@@ -203,6 +219,11 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
     if (error) throw new Error(`Could not start new DOs: ${error.message}`);
     rows = await loadRows();
   }
+
+  // Removed from Bhiwandi (Delete): hide the DO and all its rows everywhere.
+  const removed = new Set(rows.filter(r => r.removed_at).map(r => r.movement_key));
+  rows = rows.filter(r => !removed.has(r.movement_key));
+  for (const k of removed) dos.delete(k);
 
   // DOs with steps that are not in the list above (e.g. email cleared later):
   // look them up by number; still missing → "DO deleted".
@@ -221,11 +242,26 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
   return { dos: [...dos.values()], rows };
 }
 
-/** Sidebar badge: DOs whose current step is late. */
+/** Sidebar badge: DOs whose current step is late. Removed DOs and DOs deleted from Stock Movements don't count. */
 export async function countLateSteps(): Promise<number> {
-  const { count, error } = await supabase.from('godown_steps').select('id', { count: 'exact', head: true })
-    .eq('status', 'pending').not('planned_at', 'is', null).lt('planned_at', new Date().toISOString());
-  return error ? 0 : count || 0;
+  const { data, error } = await supabase.from('godown_steps').select('movement_key')
+    .eq('status', 'pending').not('planned_at', 'is', null).is('removed_at', null).lt('planned_at', new Date().toISOString());
+  if (error || !data?.length) return 0;
+  const keys = [...new Set(data.map(r => r.movement_key as string))];
+  const doNos = keys.filter(k => !k.startsWith('id:'));
+  const ids = keys.filter(k => k.startsWith('id:')).map(k => k.slice(3));
+  const alive = new Set<string>();
+  if (doNos.length) {
+    const res = await supabase.from('stock_movements').select('do_number').eq('type', 'outward').in('do_number', doNos);
+    if (res.error) return 0;
+    for (const r of res.data || []) alive.add(String(r.do_number));
+  }
+  if (ids.length) {
+    const res = await supabase.from('stock_movements').select('id').in('id', ids);
+    if (res.error) return 0;
+    for (const r of res.data || []) alive.add(`id:${r.id}`);
+  }
+  return keys.filter(k => alive.has(k)).length;
 }
 
 // ── Step 9 LR file ──────────────────────────────────────────────────────────
@@ -246,10 +282,13 @@ const STALE_MSG = 'Someone else just updated this DO. The list has been refreshe
 async function freshRows(key: string): Promise<GodownStepRow[]> {
   const { data, error } = await supabase.from('godown_steps').select('*').eq('movement_key', key);
   if (error) throw new Error(error.message);
-  return (data || []) as GodownStepRow[];
+  const rows = (data || []) as GodownStepRow[];
+  if (rows.some(r => r.removed_at)) throw new Error('This DO was removed from Bhiwandi. The list has been refreshed.');
+  return rows;
 }
 async function saveRows(rows: GodownStepRow[]) {
-  const clean = rows.map(({ id: _id, created_at: _c, ...r }) => r);
+  // removed_* are never written here, so a step click / undo can't clear a removal.
+  const clean = rows.map(({ id: _id, created_at: _c, removed_at: _ra, removed_by: _rb, removed_reason: _rr, ...r }) => r);
   const { error } = await supabase.from('godown_steps').upsert(clean, { onConflict: 'movement_key,step_no' });
   if (error) throw new Error(error.message);
 }
@@ -296,10 +335,12 @@ export async function markStockAvailable(d: BhiwandiDO, opts: { by: string; rema
 }
 
 /** Takes back the most recent click. Later rows are reset (never deleted). */
-export async function undoLastStep(d: BhiwandiDO) {
+export async function undoLastStep(d: BhiwandiDO, expectedStep?: number) {
   const rows = await freshRows(d.key);
   const target = rows.filter(isSettled).sort((a, b) => b.done_at!.localeCompare(a.done_at!))[0];
   if (!target) throw new Error('Nothing to undo on this DO.');
+  // The confirm named a step — if someone changed the DO meanwhile, don't undo a different one.
+  if (expectedStep && target.step_no !== expectedStep) throw new Error(STALE_MSG);
   const s2 = rows.find(r => r.step_no === 2);
   // Undoing a "Yes after hold": Step 1 goes back to No (its time = Step 2's planned − 30m).
   const backToHold = target.step_no === 1 && target.status === 'done' && isSettled(s2);
@@ -314,4 +355,23 @@ export async function undoLastStep(d: BhiwandiDO) {
   const k = `step_${target.step_no}`;
   const was = target.status === 'no' ? 'No' : target.status === 'not_ok' ? 'Not OK' : 'Done';
   void log(d, `Undo Step ${target.step_no} ${stepDef(target.step_no).short}`, { [k]: was }, { [k]: backToHold ? 'No (on hold)' : 'pending' });
+}
+
+/**
+ * Delete in the drawer: removes the DO from Bhiwandi only. Stamps removed_* on
+ * EVERY godown_steps row of the DO (rows are never deleted). The DO in Stock
+ * Movements and the stock are not touched. A removed DO never comes back
+ * (loadBhiwandi skips it and never re-starts it).
+ */
+export async function removeFromBhiwandi(d: BhiwandiDO, opts: { by: string; reason?: string }) {
+  const reason = opts.reason?.trim() || null;
+  const { data, error } = await supabase.from('godown_steps')
+    .update({ removed_at: new Date().toISOString(), removed_by: opts.by, removed_reason: reason })
+    .eq('movement_key', d.key).select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error('Could not remove this DO — no Bhiwandi rows were found.');
+  void logActivity({
+    module: 'godown_steps', recordId: d.doNumber, recordLabel: `Bhiwandi · DO ${d.doNumber} removed`, action: 'update',
+    before: { removed: false }, after: { removed: true, reason },
+  });
 }

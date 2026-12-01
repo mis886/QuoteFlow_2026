@@ -4,7 +4,8 @@ import { useAppStore } from '../store';
 import { normalizeSearchText } from '../lib/utils';
 import {
   BhiwandiDO, DONE_DAYS, GodownStepRow, StepNo, StepOutcome,
-  canActBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, timeState, undoLastStep, uploadLr,
+  canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
+  timeState, undoLastStep, uploadLr,
 } from '../lib/bhiwandiFlow';
 import { BhiwandiTiles, TileCount, TileKey } from '../components/BhiwandiTiles';
 import { BhiwandiItem, BhiwandiList } from '../components/BhiwandiList';
@@ -23,6 +24,7 @@ export function Bhiwandi() {
   const email = user?.email ?? null;
   const canView = canViewBhiwandi(email);
   const canAct = canActBhiwandi(email);
+  const canDelete = canDeleteBhiwandi(email);
 
   const [dos, setDos] = useState<BhiwandiDO[]>([]);
   const [rows, setRows] = useState<GodownStepRow[]>([]);
@@ -119,10 +121,17 @@ export function Bhiwandi() {
     if (!openItem || !canAct) return;
     await markStockAvailable(openItem.d, { by, remark });
   });
-  const onUndo = () => {
+  // The drawer asks "Undo Step X …?" first and passes that step, so a stale screen can't undo a different one.
+  const onUndo = (stepNo: number) => run(async () => {
     if (!openItem || !canAct) return;
-    if (!confirm(`Undo the last step on DO ${openItem.d.doNumber}?`)) return;
-    void run(() => undoLastStep(openItem.d));
+    await undoLastStep(openItem.d, stepNo);
+  });
+  // Delete = remove from Bhiwandi only (the DO and stock are untouched); closes the drawer.
+  const onRemove = async (reason: string) => {
+    if (!openItem || !canDelete) return false;
+    const ok = await run(() => removeFromBhiwandi(openItem.d, { by, reason }));
+    if (ok) setOpenKey(null);
+    return ok;
   };
   const closeDrawer = useCallback(() => { setOpenKey(null); setActionError(''); }, []);
 
@@ -178,8 +187,8 @@ export function Bhiwandi() {
       </div>
 
       {openItem && (
-        <BhiwandiDrawer item={openItem} now={now} roster={data.roster} canAct={canAct} busy={busy} error={actionError}
-          onComplete={onComplete} onStockAvailable={onStockAvailable} onUndo={onUndo} onClose={closeDrawer} />
+        <BhiwandiDrawer item={openItem} now={now} roster={data.roster} canAct={canAct} canDelete={canDelete} busy={busy} error={actionError}
+          onComplete={onComplete} onStockAvailable={onStockAvailable} onUndo={onUndo} onRemove={onRemove} onClose={closeDrawer} />
       )}
     </div>
   );

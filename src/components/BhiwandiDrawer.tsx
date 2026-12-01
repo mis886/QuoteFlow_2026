@@ -3,8 +3,10 @@ import { Camera, Check, CircleDashed, Paperclip, Undo2, X } from 'lucide-react';
 import { doerLabel } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
-import { BHIWANDI_LOCKED_TIP, StepNo, StepOutcome, StepView, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
+import { BHIWANDI_LOCKED_TIP, StepNo, StepOutcome, StepView, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
 import { BhiwandiItem, BhiwandiTimeBar, fmtWhen } from './BhiwandiList';
+import { ConfirmDialog } from './ConfirmDialog';
+import { Button } from './ui';
 
 // Side drawer for one Bhiwandi DO (same look as DispatchDrawer). Full-screen
 // on phones. Buttons sit on the current step; logins outside
@@ -32,32 +34,41 @@ function StepIcon({ s, late }: { s: StepView; late: boolean }) {
   return <span className="w-[18px] h-[18px] rounded-full border-2 border-g300 bg-white inline-block" />;
 }
 
-export function BhiwandiDrawer({ item, now, roster, canAct, busy, error, onComplete, onStockAvailable, onUndo, onClose }: {
+export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, error, onComplete, onStockAvailable, onUndo, onRemove, onClose }: {
   item: BhiwandiItem;
   now: number;
   roster: TeamMember[];
-  canAct: boolean;
+  canAct: boolean;                     // step buttons + Undo (canActBhiwandi)
+  canDelete: boolean;                  // Delete = remove from Bhiwandi (canDeleteBhiwandi)
   busy: boolean;
   error: string;
   onComplete: (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File) => Promise<boolean>;
   onStockAvailable: (remark: string) => Promise<boolean>;
-  onUndo: () => void;
+  onUndo: (stepNo: number) => Promise<boolean>;
+  onRemove: (reason: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const { d, flow } = item;
   const [remark, setRemark] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [localErr, setLocalErr] = useState('');
+  const [confirmUndo, setConfirmUndo] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removeReason, setRemoveReason] = useState('');
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { setRemark(''); setFile(null); setLocalErr(''); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // While a confirm dialog is open, Escape closes only that dialog.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, confirmUndo, confirmRemove]);
 
-  const hasUndo = flow.steps.some(s => s.row?.done_at && (s.state === 'done' || s.state === 'no' || s.state === 'not_ok' || s.state === 'hold'));
+  const undoStep = lastUndoStep(flow);
+  // Errors show under the steps (the dialog closes either way).
+  const doUndo = async () => { if (!undoStep) return; await onUndo(undoStep.def.no); setConfirmUndo(false); };
+  const doRemove = async () => { if (await onRemove(removeReason)) { setConfirmRemove(false); setRemoveReason(''); } };
   const off = busy || !canAct || d.deleted;
   const tip = canAct ? undefined : BHIWANDI_LOCKED_TIP;
 
@@ -128,15 +139,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, busy, error, onCompl
 
           {/* Steps */}
           <div className="px-4 py-3">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt">Steps</div>
-              {canAct && hasUndo && !d.deleted && (
-                <button type="button" onClick={onUndo} disabled={busy}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 disabled:cursor-wait">
-                  <Undo2 size={11} /> Undo last step
-                </button>
-              )}
-            </div>
+            <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt mb-1">Steps</div>
             {flow.steps.map(s => {
               const isNow = s.state === 'current' || s.state === 'hold';
               const doneAt = s.row?.done_at;
@@ -199,7 +202,42 @@ export function BhiwandiDrawer({ item, now, roster, canAct, busy, error, onCompl
             {(localErr || error) && <div className="mt-2 text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
           </div>
         </div>
+
+        {/* Footer: Undo (step-button logins) + Delete (mis@ / shishir@) — same look as the Dispatch drawer. */}
+        {(canAct || canDelete) && (
+          <div className="px-4 py-2.5 border-t border-g200 bg-g100/40 flex items-center gap-2 shrink-0">
+            {canAct && (
+              <button type="button" onClick={() => setConfirmUndo(true)} disabled={busy || !undoStep || d.deleted}
+                title={!undoStep ? 'Nothing to undo yet' : d.deleted ? 'This DO was deleted from Stock Movements' : `Takes back: Step ${undoStep.def.no} ${undoStep.def.title}`}
+                className={`inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 ${undoStep ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`}>
+                <Undo2 size={11} /> Undo last step
+              </button>
+            )}
+            {canDelete && (
+              <Button size="sm" variant="ghost" className="h-[24px] ml-auto text-red-500 hover:text-red-700 hover:bg-red-50" disabled={busy}
+                onClick={() => { setRemoveReason(''); setConfirmRemove(true); }} title="Remove this DO from the Bhiwandi module">
+                Delete
+              </Button>
+            )}
+          </div>
+        )}
       </div>
+
+      {confirmUndo && undoStep && (
+        <ConfirmDialog title={`Undo Step ${undoStep.def.no} ${undoStep.def.title}?`} confirmLabel="Yes, undo" busy={busy}
+          onConfirm={doUndo} onCancel={() => setConfirmUndo(false)}>
+          This step goes back to pending on DO {d.doNumber}{undoStep.row?.done_by ? ` (done by ${doerLabel(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
+        </ConfirmDialog>
+      )}
+      {confirmRemove && (
+        <ConfirmDialog title={`Remove DO ${d.doNumber} from Bhiwandi?`} confirmLabel="Yes, remove" busy={busy}
+          onConfirm={doRemove} onCancel={() => setConfirmRemove(false)}>
+          <p>The DO itself in Stock Movements is <b>NOT</b> deleted and stock is <b>NOT</b> changed.</p>
+          <textarea value={removeReason} onChange={e => setRemoveReason(e.target.value)} rows={2} placeholder="Reason (optional)"
+            className="mt-2 w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
+          {error && <p className="mt-1 text-[12px] font-semibold text-[#9A0000]">{error}</p>}
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

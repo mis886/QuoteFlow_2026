@@ -11,6 +11,8 @@ export interface BhiwandiItem { d: BhiwandiDO; flow: DoFlow; time: TimeState }
 export const fmtWhen = (iso?: string | null) =>
   iso ? `${fmtIST(new Date(iso), 'dd MMM')}, ${fmtIST(new Date(iso), 'hh:mm a').replace(/^0/, '')}` : '—';
 const fmtDate = (d?: string) => (d ? fmtIST(new Date(d), 'dd MMM yy') : '—');
+// Some DOs are saved without a DO date (stock_movements.do_date empty, e.g. S-0013) → show the email date instead.
+const doDateOf = (d: BhiwandiDO) => fmtDate(d.doDate || d.emailSentAt);
 
 const BAR_CLS: Record<TimeState, string> = {
   on_time: 'bg-[#E8F5E9] text-[#0B5C2A]',
@@ -96,9 +98,9 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
             <div className="flex items-baseline justify-between gap-2 md:block">
               <span className="font-mono text-[12.5px] font-bold text-red-mrt">{d.doNumber}</span>
               {d.deleted && <span className="md:block text-[10px] font-semibold text-g500">DO deleted</span>}
-              <span className="md:hidden font-mono text-[11px] text-g500">{fmtDate(d.doDate)}</span>
+              <span className="md:hidden font-mono text-[11px] text-g500">{doDateOf(d)}</span>
             </div>
-            <div className="hidden md:block font-mono text-[11.5px] text-g700">{fmtDate(d.doDate)}</div>
+            <div className="hidden md:block font-mono text-[11.5px] text-g700">{doDateOf(d)}</div>
             <div className="min-w-0">
               <div className="text-[13px] font-semibold text-blk leading-snug line-clamp-2 break-words">{d.party}</div>
               {d.transporter && <div className="text-[11px] text-g500 truncate">{d.transporter}</div>}
