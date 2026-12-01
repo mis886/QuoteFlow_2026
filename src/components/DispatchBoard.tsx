@@ -598,7 +598,7 @@ export function DispatchBoard({ cards, now, onOpen, qty, deliveredOrders = [], d
   return (
     <div className="flex-1 min-h-0 flex flex-col px-6 pb-5 pt-[14px] gap-3">
       {/* Step tiles — click to show only that step */}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-[6px] shrink-0">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(112px,1fr))] gap-[6px] shrink-0">
         {tiles.map(t => {
           const on = stepFilter === t.key;
           return (
