@@ -18,7 +18,12 @@ export const BHIWANDI_GO_LIVE = '2026-12-01T00:00:00+05:30';
 /** While Bhiwandi is being built only BHIWANDI_VIEW_EMAILS see it; set to true when ready and EVERY logged-in user sees it. */
 export const BHIWANDI_OPEN_TO_ALL = false;
 /** Who sees the Bhiwandi item in the sidebar and can open /bhiwandi (while BHIWANDI_OPEN_TO_ALL is false). */
-export const BHIWANDI_VIEW_EMAILS = ['mis@himalayaterpene.com'];
+/** 2026-12-01: opened to every website login (user's list) + Kiran's bhiwandi@. */
+export const BHIWANDI_VIEW_EMAILS = [
+  'mis@himalayaterpene.com', 'shishir@himalayaterpene.com', 'sales@himalayaterpene.com',
+  'accounts@himalayaterpene.com', 'mum@himalayaterpene.com', 'pc@himalayaterpene.com',
+  'anil@himalayaterpene.com', 'bhiwandi@himalayaterpene.com',
+];
 /** Who can click step buttons and Undo. Everyone else only views. */
 export const BHIWANDI_ACT_EMAILS = [
   'bhiwandi@himalayaterpene.com', 'mis@himalayaterpene.com', 'shishir@himalayaterpene.com',

@@ -19,7 +19,11 @@ export function Layout() {
   // login. That page locks down everything else about itself internally
   // instead (see NewDispatchEntry.tsx), so it's excluded from this blanket
   // lock rather than being doubly-locked.
-  const lockThisRoute = isReadOnlyUser && location.pathname !== '/dispatch/new';
+  // 2026-12-01: also the Bhiwandi page — it is this login's (Kiran's) own
+  // module. Who can act there comes only from canActBhiwandi /
+  // canDeleteBhiwandi in lib/bhiwandiFlow.ts (no Delete for bhiwandi@).
+  const onBhiwandiPage = location.pathname === '/bhiwandi' || location.pathname.startsWith('/bhiwandi/');
+  const lockThisRoute = isReadOnlyUser && location.pathname !== '/dispatch/new' && !onBhiwandiPage;
   const blockedEnqQuote = !canSeeEnqQuote && ENQ_QUOTE_PATHS.some(
     p => location.pathname === p || location.pathname.startsWith(p + '/')
   );
@@ -30,9 +34,9 @@ export function Layout() {
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-cream relative">
         <Topbar />
-        {isReadOnlyUser && (
+        {isReadOnlyUser && !onBhiwandiPage && (
           <div className="shrink-0 bg-amber-50 border-b border-amber-200 text-amber-800 text-[11px] font-semibold px-4 py-1.5 text-center">
-            View-only access — changes can't be saved here (except the LR document in Dispatch → Sent)
+            View-only access — changes can't be saved here (except the LR document in Dispatch → Sent and the Bhiwandi steps)
           </div>
         )}
         <main className="flex-1 overflow-y-auto">
