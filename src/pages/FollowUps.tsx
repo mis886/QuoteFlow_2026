@@ -533,6 +533,10 @@ export default function FollowUps() {
   };
 
   const isClosedTab = queueTab === 'closed';
+  // Phones (< md): the queue fills the screen; tapping a quote opens its detail +
+  // Log Activity full screen (with "Back to queue"). Desktop's auto-selection of
+  // the first quote doesn't open it — only a real tap (selectedQuoteId) does.
+  const phoneDetailOpen = !!selectedQuoteId && selectedItem?.quote.id === selectedQuoteId;
 
   // On-time / TAT helpers live in lib/kpi.ts (shared with the Doer KPI page).
   // These thin wrappers bind the current settings so call sites stay unchanged.
@@ -582,7 +586,8 @@ export default function FollowUps() {
   return (
     <div className="flex flex-col h-full bg-cream overflow-hidden">
       {/* ── SCORE BAR ── */}
-      <div className="bg-white border-b border-g200 flex items-stretch shrink-0 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+      {/* Phones: the score tiles are one sideways-scrolling row; hidden while a quote is open. */}
+      <div className={cn("bg-white border-b border-g200 flex items-stretch shrink-0 shadow-[0_1px_3px_rgba(0,0,0,0.04)] max-md:overflow-x-auto max-md:[&>button]:shrink-0 max-md:[&>button]:px-3 max-md:[&>button]:py-3", phoneDetailOpen && "max-md:hidden")}>
         {/* Overdue + No Next Step merged */}
         <button
           type="button"
@@ -660,7 +665,7 @@ export default function FollowUps() {
         </button>
 
         {/* On-time rate — right side */}
-        <div className="ml-auto flex items-center gap-4 px-6">
+        <div className="ml-auto flex items-center gap-4 px-6 max-md:shrink-0 max-md:px-4">
           {ontimeAllPct !== null && (
             <div className="flex flex-col items-end gap-1.5">
               <span className="font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500">On-Time Rate</span>
@@ -683,8 +688,8 @@ export default function FollowUps() {
         </div>
       </div>
 
-      {/* ── MAIN BODY ── */}
-      <div className="flex flex-1 overflow-hidden">
+      {/* ── MAIN BODY ── (phones: an open quote stacks detail + Log Activity and scrolls) */}
+      <div className={cn("flex flex-1 overflow-hidden", phoneDetailOpen && "max-md:flex-col max-md:overflow-y-auto")}>
 
       {/* Board view — full width, no left panel */}
       {viewTab === 'board' && (
@@ -693,7 +698,7 @@ export default function FollowUps() {
 
       {/* Left Panel: Queue / Calendar */}
       {viewTab !== 'board' && (
-      <div className="w-[340px] border-r border-g200 flex flex-col bg-white shrink-0">
+      <div className={cn("w-[340px] border-r border-g200 flex flex-col bg-white shrink-0 max-md:w-full max-md:border-r-0", phoneDetailOpen && "max-md:hidden")}>
         {/* Left panel header — slim */}
         <div className="px-3 py-2.5 border-b border-g150 space-y-2">
           {/* View tabs + Cal */}
@@ -705,7 +710,7 @@ export default function FollowUps() {
                   type="button"
                   onClick={() => setViewTab(tab)}
                   className={cn(
-                    "flex-1 py-1 text-[10px] font-mono font-bold uppercase tracking-wider rounded-[2px] transition-colors",
+                    "flex-1 py-1 text-[10px] font-mono font-bold uppercase tracking-wider rounded-[2px] transition-colors max-md:py-2.5 max-md:text-[12px]",
                     viewTab === tab ? "bg-white text-blk shadow-sm" : "text-g500 hover:text-blk"
                   )}
                 >
@@ -718,7 +723,7 @@ export default function FollowUps() {
               onClick={() => setViewTab(v => v === 'calendar' ? 'queue' : 'calendar')}
               title="Calendar view"
               className={cn(
-                "flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider rounded-[3px] border transition-colors shrink-0",
+                "flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider rounded-[3px] border transition-colors shrink-0 max-md:px-3.5 max-md:text-[12px]",
                 viewTab === 'calendar'
                   ? "bg-red-mrt text-white border-red-mrt"
                   : "bg-g100 text-g500 border-transparent hover:text-blk hover:bg-g200"
@@ -736,7 +741,7 @@ export default function FollowUps() {
                 type="button"
                 onClick={() => { setQueueTab('open'); setSelectedQuoteId(null); }}
                 className={cn(
-                  "flex-1 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-[2px] transition-colors",
+                  "flex-1 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-[2px] transition-colors max-md:py-2.5 max-md:text-[12px]",
                   queueTab === 'open' ? "bg-white text-blk shadow-sm" : "text-g500 hover:text-blk"
                 )}
               >
@@ -746,7 +751,7 @@ export default function FollowUps() {
                 type="button"
                 onClick={() => { setQueueTab('closed'); setSelectedQuoteId(null); }}
                 className={cn(
-                  "flex-1 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-[2px] transition-colors",
+                  "flex-1 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded-[2px] transition-colors max-md:py-2.5 max-md:text-[12px]",
                   queueTab === 'closed' ? "bg-white text-blk shadow-sm" : "text-g500 hover:text-blk"
                 )}
               >
@@ -757,12 +762,12 @@ export default function FollowUps() {
 
           {/* Search + Owner */}
           <div className="flex gap-1.5 flex-wrap">
-            <div className="relative flex-1">
+            <div className="relative flex-1 max-md:basis-full">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-g400" size={13} />
               <input
                 type="text"
                 placeholder="Search quotes or customers…"
-                className="w-full pl-7 pr-2 py-1.5 bg-g50 border border-g200 rounded-[3px] text-[11.5px] focus:outline-none focus:border-red-mrt/40"
+                className="w-full pl-7 pr-2 py-1.5 bg-g50 border border-g200 rounded-[3px] text-[11.5px] focus:outline-none focus:border-red-mrt/40 max-md:h-10 max-md:text-[16px]"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
               />
@@ -773,7 +778,7 @@ export default function FollowUps() {
                   no separate toggle button needed. */}
               <select
                 title="Filter by owner"
-                className="bg-g50 border border-g200 rounded-[3px] px-2 py-1 text-[11px] font-medium appearance-none pr-5"
+                className="bg-g50 border border-g200 rounded-[3px] px-2 py-1 text-[11px] font-medium appearance-none pr-5 max-md:h-10 max-md:text-[16px] max-md:max-w-[170px]"
                 value={filterOwner}
                 onChange={e => setFilterOwner(e.target.value)}
               >
@@ -931,7 +936,7 @@ export default function FollowUps() {
 
       {/* Center Panel: Detail — hidden in board view */}
       {viewTab !== 'board' && (
-      <div className="flex-1 flex flex-col min-w-0 h-full">
+      <div className={cn("flex-1 flex flex-col min-w-0 h-full", phoneDetailOpen ? "max-md:h-auto max-md:flex-none" : "max-md:hidden")}>
         {!selectedItem ? (
           <div className="flex-1 flex flex-col items-center justify-center p-12 text-center">
             <div className="w-20 h-20 bg-g100 rounded-full flex items-center justify-center mb-6 animate-bounce duration-[3s]">
@@ -946,8 +951,13 @@ export default function FollowUps() {
           <>
             {/* ── DETAIL HEADER ── */}
             <div className="bg-white border-b border-g200 shrink-0">
+              {/* Phones: back to the queue (the detail is full screen there). */}
+              <button type="button" onClick={() => setSelectedQuoteId(null)}
+                className="md:hidden w-full flex items-center gap-1.5 px-4 h-11 text-[13px] font-semibold text-red-mrt border-b border-g150">
+                <ChevronLeft size={16} /> Back to queue
+              </button>
               {/* Top row: customer name + city · ref + badges · action buttons */}
-              <div className="flex items-center gap-4 px-6 pt-2.5 pb-2 border-b border-g150">
+              <div className="flex items-center gap-4 px-6 pt-2.5 pb-2 border-b border-g150 max-md:px-4 max-md:flex-wrap">
                 {/* Customer identity block */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
@@ -1012,7 +1022,7 @@ export default function FollowUps() {
 
               {/* KPI strip — ultra-compact single inline row (label: value · …) so
                   the header is minimal and the Log Activity panel reaches the top. */}
-              <div className="flex items-center flex-wrap gap-x-4 gap-y-0.5 border-t border-g150 px-6 py-1.5">
+              <div className="flex items-center flex-wrap gap-x-4 gap-y-0.5 border-t border-g150 px-6 py-1.5 max-md:px-4 max-md:gap-y-1">
                 {[
                   { label: 'Quote Value', value: `₹${selectedItem.quote.items.reduce((a, i) => a + i.total, 0).toLocaleString('en-IN')}`, mono: true },
                   { label: 'Valid Till', value: fmtIST(parseISO(selectedItem.quote.validity), 'dd-MMM-yyyy'), mono: false,
@@ -1029,7 +1039,7 @@ export default function FollowUps() {
                   { label: 'Follow-Ups', value: String((selectedItem.followUp?.logs ?? []).filter(l => !isQuoteSentLog(l.note)).length), mono: true },
                 ].map((kpi, i) => (
                   <div key={i} className="flex items-baseline gap-1 min-w-0">
-                    <span className="font-mono text-[8.5px] font-bold tracking-[1px] uppercase text-g400 shrink-0">{kpi.label}</span>
+                    <span className="font-mono text-[8.5px] font-bold tracking-[1px] uppercase text-g400 shrink-0 max-md:text-[10.5px]">{kpi.label}</span>
                     <span className={cn("text-[12px] font-semibold text-blk truncate", kpi.mono && "font-mono text-[11.5px]", kpi.color)}>{kpi.value}</span>
                   </div>
                 ))}
@@ -1038,7 +1048,7 @@ export default function FollowUps() {
             </div>
 
             {/* Content: Timeline */}
-            <div className="flex-1 overflow-hidden flex flex-col min-w-0 bg-g50">
+            <div className="flex-1 overflow-hidden flex flex-col min-w-0 bg-g50 max-md:overflow-visible max-md:flex-none">
                 {/* Contacts bar — lives in the timeline column (left) so it doesn't
                     push the Log Activity panel down; panel starts right below the KPIs. */}
                 {(() => {
@@ -1047,30 +1057,31 @@ export default function FollowUps() {
                   const contacts = site?.contacts ?? [];
                   if (contacts.length === 0) return null;
                   return (
-                    <div className="shrink-0 flex items-center gap-2 px-6 py-1.5 border-b border-g150 bg-g50 flex-wrap">
+                    <div className="shrink-0 flex items-center gap-2 px-6 py-1.5 border-b border-g150 bg-g50 flex-wrap max-md:px-4 max-md:py-2">
                       {contacts.map(ct => (
-                        <div key={ct.id} className="flex items-center gap-2 bg-white border border-g200 rounded-[3px] px-3 py-1.5 hover:border-g300 hover:shadow-sm transition-all">
+                        <div key={ct.id} className="flex items-center gap-2 bg-white border border-g200 rounded-[3px] px-3 py-1.5 hover:border-g300 hover:shadow-sm transition-all max-md:w-full max-md:justify-between">
                           <div>
-                            <div className="text-[11.5px] font-semibold text-blk leading-none">{ct.name}</div>
-                            {ct.role && <div className="text-[9px] text-g400 uppercase tracking-wide font-bold mt-0.5">{ct.role}</div>}
+                            <div className="text-[11.5px] font-semibold text-blk leading-none max-md:text-[14px]">{ct.name}</div>
+                            {ct.role && <div className="text-[9px] text-g400 uppercase tracking-wide font-bold mt-0.5 max-md:text-[11px]">{ct.role}</div>}
                           </div>
-                          {(ct.phone || ct.email) && <div className="w-px h-5 bg-g200 mx-1" />}
-                          <div className="flex items-center gap-1.5">
+                          {(ct.phone || ct.email) && <div className="w-px h-5 bg-g200 mx-1 max-md:hidden" />}
+                          {/* Phones: 40px call / WhatsApp / email buttons. */}
+                          <div className="flex items-center gap-1.5 max-md:gap-2">
                             {ct.phone && (
                               <a href={`tel:${ct.phone}`} title={ct.phone}
-                                className="w-6 h-6 flex items-center justify-center rounded-[3px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors">
+                                className="w-6 h-6 flex items-center justify-center rounded-[3px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors max-md:w-10 max-md:h-10 max-md:[&>svg]:w-[18px] max-md:[&>svg]:h-[18px]">
                                 <Phone size={11} />
                               </a>
                             )}
                             {ct.phone && (
                               <a href={`https://wa.me/91${ct.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" title="WhatsApp"
-                                className="w-6 h-6 flex items-center justify-center rounded-[3px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors">
+                                className="w-6 h-6 flex items-center justify-center rounded-[3px] bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors max-md:w-10 max-md:h-10 max-md:[&>svg]:w-[18px] max-md:[&>svg]:h-[18px]">
                                 <MessageCircle size={11} />
                               </a>
                             )}
                             {ct.email && (
                               <a href={`mailto:${ct.email}`} title={ct.email}
-                                className="w-6 h-6 flex items-center justify-center rounded-[3px] bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">
+                                className="w-6 h-6 flex items-center justify-center rounded-[3px] bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors max-md:w-10 max-md:h-10 max-md:[&>svg]:w-[18px] max-md:[&>svg]:h-[18px]">
                                 <Mail size={11} />
                               </a>
                             )}
@@ -1092,7 +1103,7 @@ export default function FollowUps() {
                   </div>
                 )}
                 {/* Chat-bubble activity log */}
-                <div className="flex-1 overflow-y-auto p-3 pb-4">
+                <div className="flex-1 overflow-y-auto p-3 pb-4 max-md:overflow-visible">
                   {/* Activity History header + inline suggestion chips */}
                   {(() => {
                     if (isClosedTab) return (
@@ -1246,7 +1257,7 @@ export default function FollowUps() {
 
       {/* Right Log Activity panel — sibling at main body level, hidden in board/closed views */}
       {viewTab !== 'board' && selectedItem && !isClosedTab && (
-        <form onSubmit={handleLogActivity} className="w-[420px] shrink-0 bg-white flex flex-col h-full overflow-hidden border-l border-g200">
+        <form onSubmit={handleLogActivity} className={cn("w-[420px] shrink-0 bg-white flex flex-col h-full overflow-hidden border-l border-g200", phoneDetailOpen ? "max-md:w-full max-md:h-auto max-md:overflow-visible max-md:border-l-0 max-md:border-t-4 max-md:border-g150 max-md:[&_button]:min-h-10" : "max-md:hidden")}>
           {/* Panel header */}
           <div className="flex items-center justify-between px-5 py-1.5 border-b border-g150 shrink-0">
             <span className="font-mono text-[9.5px] font-bold tracking-[2px] uppercase text-g600">Log Activity</span>
@@ -1258,7 +1269,7 @@ export default function FollowUps() {
           </div>
 
           {/* Scrollable form body */}
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2">
+          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2 max-md:overflow-visible max-md:px-4">
 
             {/* Also log for sibling quotes — same customer, other open quotes */}
             {(() => {
