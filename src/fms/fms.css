@@ -337,3 +337,62 @@
 .fms-root .side-actions a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 /* EnqBoss's Tailwind base makes every svg display:block; FMS icons sit inline with text. */
 .fms-root svg { display: inline-block; vertical-align: -0.15em; flex: none; }
+
+/* ── Phone layout (< 768px), on top of the 900px rule above. Laptop/desktop never match. ── */
+.fms-root .pop-close { display: none; }
+@media (max-width: 767.98px) {
+  /* Nav: the sidebar is hidden; the same Nav (FmsLayout .fms-phone-nav) is a dark sideways-scrolling strip. */
+  .fms-root.fms-sidebar { display: none; }
+  .fms-root .fms-phone-nav { background: var(--side); position: sticky; top: 0; z-index: 20; }
+  .fms-root .fms-phone-nav .nav { display: flex; overflow-x: auto; gap: 4px; padding: 8px 12px; flex: none; }
+  .fms-root .fms-phone-nav .nav > div { display: contents; }
+  .fms-root .fms-phone-nav .nav-group { display: none; }
+  .fms-root .fms-phone-nav .nav a { flex: none; white-space: nowrap; min-height: 40px; margin: 0; }
+  .fms-root .fms-phone-nav .nav a[aria-current='page']::before { display: none; }
+  .fms-root .topbar { display: none; }
+  .fms-root .content { padding: 16px 16px 56px; }
+  .fms-root h1 { font-size: 20px; }
+
+  /* Number tiles 2 per row; task rows are cards with full-width actions. */
+  .fms-root .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .fms-root .task-row { padding: 14px 16px; gap: 10px; }
+  .fms-root .task-side { flex-wrap: wrap; }
+  .fms-root .task-row .btn { justify-self: stretch; }
+  .fms-root .tabs { overflow-x: auto; max-width: 100%; }
+
+  /* Tap targets and form fields: 44px, 16px text (no iOS zoom). */
+  .fms-root .btn { min-height: 44px; }
+  .fms-root .btn.sm { height: auto; min-height: 40px; }
+  .fms-root .input, .fms-root .select { min-height: 44px; font-size: 16px; }
+  .fms-root .textarea { font-size: 16px; }
+  .fms-root .form-actions { flex-wrap: wrap; }
+  .fms-root .form-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .fms-root .page-head > :last-child { width: 100%; }
+
+  /* Popovers: full screen with a close button. */
+  .fms-root .pop {
+    top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important;
+    width: 100% !important; max-width: none; height: 100%; border-radius: 0; overflow-y: auto; padding: 56px 16px 24px;
+  }
+  .fms-root .pop-close {
+    display: flex; align-items: center; justify-content: center; position: absolute; top: 6px; right: 6px;
+    width: 44px; height: 44px; border: 0; background: transparent; font-size: 20px; color: var(--ink-2); cursor: pointer;
+  }
+
+  /* Tables marked `fms-cards`: one card per row, cells labelled from data-label. */
+  .fms-root table.tbl.fms-cards, .fms-root table.tbl.fms-cards tbody { display: block; }
+  .fms-root table.tbl.fms-cards thead { display: none; }
+  .fms-root table.tbl.fms-cards tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .fms-root table.tbl.fms-cards td { display: block; padding: 0; border: 0; text-align: left; }
+  .fms-root table.tbl.fms-cards td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px; }
+  .fms-root table.tbl.fms-cards td.fms-card-wide, .fms-root table.tbl.fms-cards td.fms-card-action { grid-column: 1 / -1; }
+  .fms-root table.tbl.fms-cards td.fms-card-action .btn { width: 100%; justify-content: center; }
+}
+@media (max-width: 767.98px) {
+  .fms-root table.tbl.fms-cards td[style] { min-width: 0 !important; }
+  .fms-root table.tbl.fms-cards td.fms-card-action { display: flex; gap: 8px; }
+  .fms-root table.tbl.fms-cards td.fms-card-action .btn { flex: 1; }
+  .fms-root table.tbl.fms-cards tr.row-bad { box-shadow: inset 3px 0 0 var(--bad); }
+  .fms-root table.tbl.fms-cards tr.row-bad td:first-child, .fms-root table.tbl.fms-cards tr.row-warn td:first-child { box-shadow: none; }
+  .fms-root table.tbl.fms-cards tr.row-warn { box-shadow: inset 3px 0 0 #e0a100; }
+}

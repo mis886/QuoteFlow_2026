@@ -61,6 +61,8 @@ export function Popover({ trigger, className = 'btn sm', children }: { trigger: 
       </button>
       {open && (
         <div ref={box} className="pop" style={pos} role="dialog">
+          {/* Phones only (fms.css): the panel is full screen, so it gets a close button. */}
+          <button type="button" className="pop-close" aria-label="Close" onClick={() => setOpen(false)}>✕</button>
           {children(() => setOpen(false))}
         </div>
       )}

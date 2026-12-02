@@ -124,6 +124,7 @@ export function FmsLayout() {
   return (
     <FmsCtx.Provider value={{ me, reloadMe: load }}>
       <div className="flex w-full h-screen overflow-hidden">
+        {/* Phones (< 768px): the sidebar is hidden and the same Nav shows as a sideways-scrolling strip on top of the content. */}
         <aside className="fms-root fms-sidebar">
           <div className="brand">
             <div className="brand-mark">F</div>
@@ -154,6 +155,7 @@ export function FmsLayout() {
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           <Topbar />
           <main className="fms-root fms-main flex-1 overflow-y-auto">
+            <div className="fms-phone-nav md:hidden"><Nav items={items} /></div>
             <div className="topbar">
               <span>{fmtDate(Date.now())}</span>
               <span>India Standard Time</span>

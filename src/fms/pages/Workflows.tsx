@@ -45,7 +45,7 @@ export function WorkflowsPage() {
           </Empty>
         ) : (
           <div className="tbl-wrap">
-            <table className="tbl">
+            <table className="tbl fms-cards">
               <thead>
                 <tr>
                   <th>Workflow</th>
@@ -59,15 +59,15 @@ export function WorkflowsPage() {
               <tbody>
                 {list.map((w) => (
                   <tr key={w.id}>
-                    <td>
+                    <td className="fms-card-wide">
                       <Link className="cell-title" to={`/fms/workflows/${w.id}`} style={{ color: 'var(--ink)' }}>{w.name}</Link>
                       <div className="cell-sub">{w.description || `Created by ${w.createdByName ?? 'unknown'}`}</div>
                     </td>
-                    <td className="num">{w.stepCount}</td>
-                    <td className="num nowrap">{fmtWorking(w.totalTatMinutes, settings.work)}</td>
-                    <td className="num">{w.runningCount}</td>
-                    <td><span className="badge">{ACCESS_SHORT[w.startAccess]}</span></td>
-                    <td className="right nowrap">
+                    <td className="num" data-label="Steps">{w.stepCount}</td>
+                    <td className="num nowrap" data-label="Time allowed">{fmtWorking(w.totalTatMinutes, settings.work)}</td>
+                    <td className="num" data-label="Running">{w.runningCount}</td>
+                    <td data-label="Who can start"><span className="badge">{ACCESS_SHORT[w.startAccess]}</span></td>
+                    <td className="right nowrap fms-card-action">
                       {w.canStart && <Link className="btn sm primary" to={`/fms/workflows/${w.id}#start`}>Start</Link>} <Link className="btn sm" to={`/fms/workflows/${w.id}`}>Open</Link>
                     </td>
                   </tr>

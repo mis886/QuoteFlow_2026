@@ -40,7 +40,7 @@ export function RunsPage() {
             <Empty icon="play" title={`No ${status} runs`}>{status === 'running' ? 'Start a workflow from the Workflows page and it will show here.' : 'Nothing to show yet.'}</Empty>
           ) : (
             <div className="tbl-wrap">
-              <table className="tbl">
+              <table className="tbl fms-cards">
                 <thead>
                   <tr>
                     <th>Reference</th>
@@ -54,16 +54,16 @@ export function RunsPage() {
                     const late = r.currentDueAt !== null && r.currentDueAt < now;
                     return (
                       <tr key={r.id} className={status === 'running' && late ? 'row-bad' : ''}>
-                        <td>
+                        <td className="fms-card-wide">
                           <Link className="cell-title" to={`/fms/runs/${r.id}`} style={{ color: 'var(--ink)' }}>{r.reference}</Link>
                           <div className="cell-sub">{r.workflowName}</div>
                         </td>
-                        <td style={{ minWidth: 140 }}>
+                        <td style={{ minWidth: 140 }} data-label="Progress">
                           <div className="progress"><i style={{ width: `${r.totalSteps ? (r.doneSteps / r.totalSteps) * 100 : 0}%` }} /></div>
                           <div className="cell-sub">{r.doneSteps} of {r.totalSteps} steps</div>
                         </td>
                         {status === 'running' && (
-                          <td>
+                          <td className="fms-card-wide" data-label="Current step">
                             <div>{r.currentTitle ?? '–'}</div>
                             <div className="cell-sub">
                               {r.currentOwner}
@@ -71,7 +71,7 @@ export function RunsPage() {
                             </div>
                           </td>
                         )}
-                        <td className="nowrap">{fmtDateTime(r.startedAt)}<div className="cell-sub">{r.startedByName}</div></td>
+                        <td className="nowrap" data-label="Started">{fmtDateTime(r.startedAt)}<div className="cell-sub">{r.startedByName}</div></td>
                       </tr>
                     );
                   })}

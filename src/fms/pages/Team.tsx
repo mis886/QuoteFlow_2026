@@ -38,7 +38,7 @@ export function TeamPage() {
             <Empty icon="users" title="No one reports to you yet">Ask an admin to set the reporting manager for your team members.</Empty>
           ) : (
             <div className="tbl-wrap">
-              <table className="tbl">
+              <table className="tbl fms-cards">
                 <thead>
                   <tr>
                     <th>Person</th>
@@ -52,7 +52,7 @@ export function TeamPage() {
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.userId}>
-                      <td>
+                      <td className="fms-card-wide">
                         <div className="row">
                           <div className="avatar" style={{ background: 'var(--brand-50)', color: 'var(--brand)' }}>{initials(r.name)}</div>
                           <div>
@@ -61,11 +61,11 @@ export function TeamPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="num"><MisBadge score={r.week} band={band(r.week)} /></td>
-                      <td className="num"><MisBadge score={r.lastWeek} band={band(r.lastWeek)} /></td>
-                      <td className="num">{r.open}</td>
-                      <td className="num">{r.overdue ? <span className="badge bad">{r.overdue}</span> : 0}</td>
-                      <td className="right"><Link className="btn sm" to={`/fms/team/${r.userId}`}>View</Link></td>
+                      <td className="num" data-label="MIS this week"><MisBadge score={r.week} band={band(r.week)} /></td>
+                      <td className="num" data-label="MIS last week"><MisBadge score={r.lastWeek} band={band(r.lastWeek)} /></td>
+                      <td className="num" data-label="Open">{r.open}</td>
+                      <td className="num" data-label="Overdue">{r.overdue ? <span className="badge bad">{r.overdue}</span> : 0}</td>
+                      <td className="right fms-card-action"><Link className="btn sm" to={`/fms/team/${r.userId}`}>View</Link></td>
                     </tr>
                   ))}
                 </tbody>
@@ -95,7 +95,7 @@ export function RecurringPage() {
             <Empty icon="repeat" title="No recurring tasks yet">Add one on the right and it starts appearing from the next working day.</Empty>
           ) : (
             <div className="tbl-wrap">
-              <table className="tbl">
+              <table className="tbl fms-cards">
                 <thead><tr><th>Task</th><th>Who</th><th>Repeats</th><th>Due</th><th /></tr></thead>
                 <tbody>
                   {list.map((r) => (
