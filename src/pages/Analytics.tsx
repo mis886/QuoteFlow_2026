@@ -93,29 +93,29 @@ export function Analytics() {
   const totalDocs = donutData.reduce((a, b) => a + b.value, 0);
 
   const KpiCard = ({ title, value, delta, deltaColor }: { title: string, value: React.ReactNode, delta: React.ReactNode, deltaColor?: 'up'|'dn'|'neutral' }) => (
-    <div className="bg-white border border-g200 p-[20px] relative overflow-hidden transition-all duration-300 hover:border-red-mrt hover:shadow-sm group flex flex-col justify-between">
-      <div className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500 mb-4">{title}</div>
-      <div className="font-serif text-[34px] text-blk leading-none mb-3 tracking-tight">{value}</div>
-      <div className={cn("text-[12px] font-mono tracking-tight", deltaColor === 'up' ? "text-[#059669]" : deltaColor === 'dn' ? "text-[#059669]" : "text-g500")}>
+    <div className="bg-white border border-g200 p-[20px] relative overflow-hidden transition-all duration-300 hover:border-red-mrt hover:shadow-sm group flex flex-col justify-between max-md:p-3.5 max-md:min-w-0">
+      <div className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500 mb-4 max-md:mb-2 max-md:tracking-[1px] max-md:leading-tight">{title}</div>
+      <div className="font-serif text-[34px] text-blk leading-none mb-3 tracking-tight max-md:text-[24px] max-md:mb-2 max-md:break-all">{value}</div>
+      <div className={cn("text-[12px] font-mono tracking-tight max-md:text-[11.5px]", deltaColor === 'up' ? "text-[#059669]" : deltaColor === 'dn' ? "text-[#059669]" : "text-g500")}>
         {delta}
       </div>
     </div>
   );
 
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300 overflow-y-auto bg-g50">
-      <div className="pt-6 px-[30px] shrink-0">
+    <div className="flex flex-col h-full animate-in fade-in duration-300 overflow-y-auto bg-g50 phone-readable">
+      <div className="pt-6 px-[30px] shrink-0 max-md:px-4 max-md:pt-5">
         <div className="flex items-start justify-between gap-3 border-b border-g200 pb-5 mb-5">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1.5">Module 05</div>
-            <h1 className="font-serif text-[32px] text-blk tracking-tight leading-tight">Analytics — <em className="italic text-red-h">E2Q Intelligence</em></h1>
+            <h1 className="font-serif text-[32px] text-blk tracking-tight leading-tight max-md:text-[24px]">Analytics — <em className="italic text-red-h">E2Q Intelligence</em></h1>
             <p className="text-[13px] text-g600 mt-2 font-medium">Enquiry-to-Quotation time, pipeline health, conversion funnel, SLA compliance. All live from your data.</p>
           </div>
         </div>
       </div>
 
-      <div className="px-[30px] pb-8">
-        <div className="grid grid-cols-5 gap-4 mb-5">
+      <div className="px-[30px] pb-8 max-md:px-4">
+        <div className="grid grid-cols-5 gap-4 mb-5 max-md:grid-cols-2 max-md:gap-2.5">
           <KpiCard
             title="Avg E2Q Time"
             value={<>{avgE2Q}<span className="text-[18px] text-red-mrt ml-1">h</span></>}
@@ -143,15 +143,15 @@ export function Analytics() {
           />
         </div>
 
-        <div className="grid grid-cols-[1.1fr_1fr] gap-4 mb-4">
-          <div className="bg-white border border-g200 p-[20px]">
+        <div className="grid grid-cols-[1.1fr_1fr] gap-4 mb-4 max-md:grid-cols-1">
+          <div className="bg-white border border-g200 p-[20px] max-md:p-4">
             <div className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500 mb-6">E2Q Time by Customer (Hours)</div>
             <div className="space-y-[15px]">
               {custBarData.map(c => {
                 const color = c.avg > 24 ? 'bg-red-mrt' : (c.avg > 12 ? 'bg-[#d97706]' : 'bg-[#059669]');
                 return (
-                  <div key={c.cust} className="flex items-center gap-4">
-                    <div className="w-[130px] text-[12px] font-semibold text-blk truncate shrink-0">{c.cust}</div>
+                  <div key={c.cust} className="flex items-center gap-4 max-md:gap-2">
+                    <div className="w-[130px] max-md:w-[110px] text-[12px] font-semibold text-blk truncate shrink-0">{c.cust}</div>
                     <div className="flex-1 h-[8px] bg-g100 rounded-full overflow-hidden">
                       <div className={`h-full ${color} rounded-full transition-all duration-1000`} style={{ width: `${(c.avg / maxE2Q) * 100}%` }}></div>
                     </div>
@@ -162,21 +162,21 @@ export function Analytics() {
               {custBarData.length === 0 && <div className="text-[12px] text-g400 italic">Not enough data.</div>}
             </div>
             
-            <div className="mt-8 flex items-center gap-4 text-[10.5px] font-medium text-g500">
+            <div className="mt-8 flex items-center gap-4 text-[10.5px] font-medium text-g500 max-md:mt-5 max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-1">
                <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded-full bg-[#059669]"></div> &lt;12h (SLA met)</div>
                <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded-full bg-[#d97706]"></div> 12-24h</div>
                <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded-full bg-red-mrt"></div> &gt;24h breach</div>
             </div>
           </div>
           
-          <div className="bg-white border border-g200 p-[20px]">
-            <div className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500 mb-8">Conversion Funnel</div>
+          <div className="bg-white border border-g200 p-[20px] max-md:p-4">
+            <div className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500 mb-8 max-md:mb-4">Conversion Funnel</div>
             <div className="flex flex-col items-center w-full">
               {funnel.map((f, i) => (
                 <div key={f.label} className="relative w-full flex flex-col items-center">
                   <div
                     className={cn(
-                      "h-[44px] rounded-[3px] flex items-center justify-between px-5 font-mono text-[13px] font-bold text-white transition-all duration-700 shadow-sm",
+                      "h-[44px] rounded-[3px] flex items-center justify-between px-5 max-md:px-3 max-md:text-[12px] font-mono text-[13px] font-bold text-white transition-all duration-700 shadow-sm",
                       f.count === 0 ? "bg-g200 text-g400" : f.color
                     )}
                     style={{ width: f.count === 0 ? '40%' : `${Math.max(40, f.w)}%` }}
@@ -195,14 +195,14 @@ export function Analytics() {
           </div>
         </div>
         
-        <div className="grid grid-cols-[1fr_1.5fr] gap-4 mt-4">
+        <div className="grid grid-cols-[1fr_1.5fr] gap-4 mt-4 max-md:grid-cols-1">
           
           {/* Pie Chart Panel */}
-          <div className="bg-white border border-g200 p-[20px]">
+          <div className="bg-white border border-g200 p-[20px] max-md:p-4">
             <div className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500 mb-6">Enquiry Sources</div>
             {donutData.length > 0 ? (
-              <div className="flex items-center gap-6">
-                <div className="w-[140px] h-[140px] relative">
+              <div className="flex items-center gap-6 max-md:flex-col max-md:items-stretch max-md:gap-4">
+                <div className="w-[140px] h-[140px] relative max-md:mx-auto">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -245,7 +245,7 @@ export function Analytics() {
             )}
           </div>
 
-          <div className="bg-white border border-g200 p-[20px] pb-6 flex flex-col justify-between">
+          <div className="bg-white border border-g200 p-[20px] pb-6 flex flex-col justify-between max-md:p-4">
             <div className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500 mb-6">SLA Compliance by Urgency</div>
             <div className="space-y-4">
               {['Hot', 'Urgent', 'Normal', 'Low'].map(u => {
@@ -255,7 +255,7 @@ export function Analytics() {
                 const uCls = uPct === null ? 'bg-g300' : (uPct >= 80 ? 'bg-[#059669]' : (uPct >= 50 ? 'bg-[#d97706]' : 'bg-red-mrt'));
                 
                 return (
-                  <div key={u} className="flex items-center gap-4">
+                  <div key={u} className="flex items-center gap-4 max-md:gap-2">
                     <div className="min-w-[70px]">
                       <Badge status={u as any} />
                     </div>
