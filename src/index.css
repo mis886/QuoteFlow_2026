@@ -503,3 +503,18 @@ body {
   40%, 60% { transform: translateX(4px); }
 }
 .animate-shake-x { animation: shake-x 0.4s cubic-bezier(.36,.07,.19,.97) both; }
+
+/* Phones only (< 768px): put `phone-readable` on a panel/page wrapper to lift
+   the tiny fixed sizes inside it to readable ones. Laptop/desktop never match
+   this media query, so they are unchanged. Two-class selectors beat the
+   single Tailwind class they override. */
+@media (max-width: 767.98px) {
+  .phone-readable .text-\[7px\], .phone-readable .text-\[7\.5px\], .phone-readable .text-\[8px\],
+  .phone-readable .text-\[8\.5px\], .phone-readable .text-\[9px\] { font-size: 10.5px; }
+  .phone-readable .text-\[9\.5px\], .phone-readable .text-\[10px\], .phone-readable .text-\[10\.5px\] { font-size: 12px; }
+  .phone-readable .text-\[11px\], .phone-readable .text-\[11\.5px\], .phone-readable .text-xs { font-size: 12.5px; }
+  /* `phone-inputs` (separate, for forms): 16px so iOS doesn't zoom on focus, 44px tall to tap. */
+  .phone-inputs input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]),
+  .phone-inputs select { font-size: 16px; min-height: 44px; }
+  .phone-inputs textarea { font-size: 16px; }
+}

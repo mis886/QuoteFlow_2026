@@ -324,10 +324,10 @@ export function CustomerPanel({ customer, onClose }: { customer: Customer; onClo
   return (
     <div className="fixed inset-0 z-40 flex">
       {/* Backdrop */}
-      <div className="flex-1 bg-blk/30" onClick={onClose} />
+      <div className="flex-1 bg-blk/30 max-md:hidden" onClick={onClose} />
 
-      {/* Panel */}
-      <div className="w-[440px] bg-white shadow-2xl flex flex-col overflow-hidden border-l border-g200 animate-in slide-in-from-right duration-200">
+      {/* Panel — phones: full screen, readable text, 16px/44px inputs, 40px contact buttons */}
+      <div className="w-[440px] bg-white shadow-2xl flex flex-col overflow-hidden border-l border-g200 animate-in slide-in-from-right duration-200 max-md:w-full max-md:border-l-0 phone-readable phone-inputs max-md:[&_a.rounded]:p-[13px]">
         {/* Header */}
         <div className="flex items-start justify-between p-5 border-b border-g200 bg-g50/50">
           <div className="flex items-start gap-3">
@@ -508,7 +508,7 @@ export function CustomerPanel({ customer, onClose }: { customer: Customer; onClo
               <div className="font-mono text-[8px] font-bold uppercase tracking-[1.5px] text-g400 flex items-center gap-1.5">
                 <Star size={10} /> Customer Rating
               </div>
-              <button type="button" onClick={() => setEditRating(v => !v)} className="text-[10px] font-bold text-red-mrt uppercase hover:underline">
+              <button type="button" onClick={() => setEditRating(v => !v)} className="text-[10px] font-bold text-red-mrt uppercase hover:underline max-md:h-10 max-md:px-3 max-md:-mr-3">
                 {editRating ? 'Cancel' : 'Edit'}
               </button>
             </div>
@@ -647,7 +647,7 @@ export function CustomerPanel({ customer, onClose }: { customer: Customer; onClo
         </div>
 
         {/* Footer actions */}
-        <div className="p-4 border-t border-g200 flex gap-2">
+        <div className="p-4 border-t border-g200 flex gap-2 max-md:[&>button]:h-11 max-md:[&>button]:justify-center">
 {canSeeEnqQuote && (<>
           <Button variant="primary" size="sm" onClick={() => navigate(`/quotes/new?cust=${encodeURIComponent(customer.name)}`)} className="flex-1">
             New Quote
@@ -1099,12 +1099,79 @@ export function Customers() {
 
   const segments = Array.from(new Set(masters.map(c => c.seg).filter(Boolean))).sort();
 
+  // Row actions and the expanded Main Office block — shared by the desktop
+  // table and the phone cards (same buttons, same handlers).
+  const custActions = (c: typeof masters[number]) => (
+    <div className="flex flex-col gap-1">
+      <div className="flex gap-1.5">
+        <Button size="sm" variant="secondary" onClick={() => setSelectedCustomer(c)}>Profile</Button>
+        <Button size="sm" variant="secondary" onClick={() => navigate(`/customers/new?id=${c.id}`)}>
+          <svg viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" strokeWidth="2.5" fill="none"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        </Button>
+      </div>
+      <div className="flex gap-1.5">
+        {canSeeEnqQuote && (
+        <Button size="sm" variant="primary" onClick={() => navigate(`/quotes/new?cust=${encodeURIComponent(c.name)}`)}>Quote</Button>
+        )}
+        {canDelete && (
+          <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={(ev) => { ev.stopPropagation(); handleDeleteCustomer(c); }}>Delete</Button>
+        )}
+      </div>
+      {(c.modifiedBy || c.createdBy) && (
+        <span className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5">{c.modifiedBy || c.createdBy}</span>
+      )}
+    </div>
+  );
+  const custSites = (c: typeof masters[number]) => (
+    <div className="p-[10px_16px]">
+      <div className="text-[9px] font-mono font-bold uppercase tracking-[1.5px] text-red-mrt mb-2 flex items-center gap-1.5">
+        <MapPin size={10} /> Main Office
+      </div>
+      {c.sites.length === 0 ? (
+        <div className="text-[12px] text-g400 py-2">No sites linked to this customer.</div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+          {c.sites.map(s => (
+            <div key={s.id} className="bg-white border border-g200 rounded-[3px] px-3 py-2.5 text-[11.5px] space-y-1">
+              <div className="flex items-center gap-1.5 font-semibold text-blk">
+                <MapPin size={9} className="text-red-mrt shrink-0" />
+                {s.name}
+                {s.isPrimary && (
+                  <span className="px-1 py-0.5 bg-red-50 border border-red-200 text-[8px] font-bold uppercase text-red-700 rounded">Primary</span>
+                )}
+              </div>
+              {(s.city || s.state) && (
+                <div className="text-g500">{[s.city, s.state].filter(Boolean).join(', ')}</div>
+              )}
+              {s.gstin && (
+                <div className="font-mono text-[10.5px] text-g600">GSTIN: {s.gstin}</div>
+              )}
+              {s.transporter && (
+                <div className="text-g500">Transport: {s.transporter}</div>
+              )}
+              {s.leadTimeNote && (
+                <div className="text-g500">Lead time: {s.leadTimeNote}</div>
+              )}
+              {s.contacts.length > 0 && (
+                <div className="text-[10.5px] text-g400 pt-0.5 border-t border-g100">
+                  {s.contacts.length} contact{s.contacts.length > 1 ? 's' : ''}
+                  {s.contacts.find(ct => ct.isPrimary)?.name ? ` · ${s.contacts.find(ct => ct.isPrimary)!.name}` : ''}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
+    // Phones (max-md): the whole page scrolls in <main>; cards instead of the table.
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
 
       {/* Page header */}
-      <div className="pt-5 px-6">
-        <div className="flex items-start justify-between gap-3">
+      <div className="pt-5 px-6 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Customer Relation Management</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">
@@ -1112,7 +1179,7 @@ export function Customers() {
             </h1>
             <p className="text-xs text-g500 mt-1 font-light">{masters.length} customers · Click a row to view profile & history</p>
           </div>
-          <div className="flex items-center gap-2 mt-1 shrink-0">
+          <div className="flex items-center gap-2 mt-1 shrink-0 max-md:flex-wrap max-md:[&>button]:h-10 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>button]:whitespace-nowrap">
             <Button variant="secondary" className="gap-2 border-lead bg-lead-bg text-lead-text hover:border-lead hover:bg-lead/15" onClick={() => navigate('/customers/leads')}>
               Customer Lead
               <span className="min-w-[18px] h-[16px] px-1 rounded-full bg-lead text-white text-[9px] leading-none inline-flex items-center justify-center tracking-normal">{leadCount}</span>
@@ -1128,7 +1195,7 @@ export function Customers() {
               {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} className="stroke-2" />}
               Import CSV
             </Button>
-            <Button onClick={() => navigate('/customers/new')} variant="primary" className="gap-2">
+            <Button onClick={() => navigate('/customers/new')} variant="primary" className="gap-2 max-md:order-first max-md:basis-full max-md:h-11!">
               <Plus size={14} className="stroke-2" /> Add Customer
             </Button>
           </div>
@@ -1136,14 +1203,15 @@ export function Customers() {
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-2">
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[220px] focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+      {/* Phones: search full width, filters 40px and wrap. */}
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-2 max-md:px-4 max-md:[&>select]:h-10 max-md:[&>select]:flex-1 max-md:[&>select]:text-[16px] max-md:[&>button]:h-10 max-md:[&>button]:text-[12px] max-md:[&>label]:text-[13px] max-md:[&>label]:h-10">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[220px] focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:basis-full max-md:h-10 max-md:min-w-0">
           <Search size={11} className="text-g400 shrink-0" />
           <input type="text" placeholder="Company name…" value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400" />
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]" />
           {searchQuery && (
-            <button type="button" title="Clear search" onClick={() => setSearchQuery('')} className="text-g400 hover:text-blk transition-colors shrink-0">
+            <button type="button" title="Clear search" onClick={() => setSearchQuery('')} className="text-g400 hover:text-blk transition-colors shrink-0 max-md:w-9 max-md:h-9 max-md:flex max-md:items-center max-md:justify-center">
               <X size={11} />
             </button>
           )}
@@ -1182,12 +1250,60 @@ export function Customers() {
           </button>
         )}
 
-        <div className="ml-auto font-mono text-[10px] text-g500">{filteredCustomers.length} records</div>
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">{filteredCustomers.length} records</div>
       </div>
 
       {/* Table */}
-      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 flex flex-col">
-        <div className="bg-white border border-g200 overflow-auto flex-1 min-h-0">
+      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 flex flex-col max-md:px-4 max-md:flex-none">
+        {/* Phones: one card per customer. Tap = expand Main Office + actions, like tapping the row. */}
+        <div className="md:hidden space-y-2">
+          {filteredCustomers.length === 0 ? (
+            <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">No customers match</div>
+          ) : filteredCustomers.map((c, idx) => {
+            const contact = getPrimaryContact(c);
+            const isExpanded = expandedRow === c.id;
+            const city = c.sites?.[0]?.city;
+            return (
+              <div key={`${c.id}-${idx}`} className={`bg-white border rounded-[4px] ${isExpanded ? 'border-red-mrt' : 'border-g200'}`}>
+                <div className="flex items-start gap-2 p-3">
+                  {reviewOn && (
+                    <label className="w-10 h-10 -m-2 mr-0 flex items-center justify-center shrink-0">
+                      <input type="checkbox" title="Select" className="w-[18px] h-[18px]" checked={selectedIds.has(c.id)} onChange={() => toggleSelected(c.id)} />
+                    </label>
+                  )}
+                  <button type="button" onClick={() => setExpandedRow(isExpanded ? null : c.id)} className="flex-1 min-w-0 text-left flex items-start gap-2.5">
+                    <InitialAvatar name={c.name} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[14px] font-semibold text-blk leading-snug break-words">{c.name}</div>
+                      <div className="flex items-center flex-wrap gap-1.5 mt-1">
+                        <TierBadge tier={c.tier} />
+                        {reviewOn && isKept(c) && <span className="px-1.5 py-[1px] rounded-[3px] border border-g300 bg-g100 text-g500 font-mono text-[10px] font-bold uppercase">Kept</span>}
+                        {c.fulfilmentType && <span className="text-[11px] font-semibold text-g600 bg-g100 border border-g200 rounded-full px-2 py-[1px]">{c.fulfilmentType}</span>}
+                        {c.seg && <span className="text-[12px] text-g500">{c.seg}</span>}
+                      </div>
+                      <div className="text-[13px] text-g600 mt-1.5 break-words">
+                        {city && <span className="inline-flex items-center gap-1 mr-2"><MapPin size={11} className="text-g400" />{city}</span>}
+                        {contact?.name && <span className="text-blk font-medium">{contact.name}</span>}
+                      </div>
+                    </div>
+                  </button>
+                  {contact?.phone && (
+                    <a href={`tel:${contact.phone}`} className="shrink-0 h-10 px-2.5 -mr-1 flex items-center gap-1.5 rounded bg-g100 text-[12px] font-mono text-g700" title="Call">
+                      <Phone size={13} className="text-blk" />{contact.phone}
+                    </a>
+                  )}
+                </div>
+                {isExpanded && (
+                  <div className="border-t border-g100">
+                    <div className="px-3 pt-3 [&_button]:h-10 [&_button]:px-3 [&_.font-mono]:text-[11px] [&>div]:flex-row [&>div]:flex-wrap [&>div]:items-center [&>div]:gap-2">{custActions(c)}</div>
+                    <div className="phone-readable">{custSites(c)}</div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="bg-white border border-g200 overflow-auto flex-1 min-h-0 max-md:hidden">
           <table className="min-w-full border-collapse text-[12.5px]">
             <thead>
               <tr>
@@ -1326,71 +1442,14 @@ export function Customers() {
 
                     {/* Actions */}
                     <td className="px-[13px] py-[11px] align-middle" onClick={e => e.stopPropagation()}>
-                      <div className="flex flex-col gap-1">
-                        <div className="flex gap-1.5">
-                          <Button size="sm" variant="secondary" onClick={() => setSelectedCustomer(c)}>Profile</Button>
-                          <Button size="sm" variant="secondary" onClick={() => navigate(`/customers/new?id=${c.id}`)}>
-                            <svg viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" strokeWidth="2.5" fill="none"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                          </Button>
-                        </div>
-                        <div className="flex gap-1.5">
-                          {canSeeEnqQuote && (
-                          <Button size="sm" variant="primary" onClick={() => navigate(`/quotes/new?cust=${encodeURIComponent(c.name)}`)}>Quote</Button>
-                          )}
-                          {canDelete && (
-                            <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={(ev) => { ev.stopPropagation(); handleDeleteCustomer(c); }}>Delete</Button>
-                          )}
-                        </div>
-                        {(c.modifiedBy || c.createdBy) && (
-                          <span className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5">{c.modifiedBy || c.createdBy}</span>
-                        )}
-                      </div>
+                      {custActions(c)}
                     </td>
                   </tr>
 
                   {isExpanded && (
                     <tr className="bg-red-mrt/[0.02] border-b-2 border-red-mrt">
                       <td colSpan={reviewOn ? 12 : 9} className="p-0">
-                        <div className="p-[10px_16px]">
-                          <div className="text-[9px] font-mono font-bold uppercase tracking-[1.5px] text-red-mrt mb-2 flex items-center gap-1.5">
-                            <MapPin size={10} /> Main Office
-                          </div>
-                          {c.sites.length === 0 ? (
-                            <div className="text-[12px] text-g400 py-2">No sites linked to this customer.</div>
-                          ) : (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                              {c.sites.map(s => (
-                                <div key={s.id} className="bg-white border border-g200 rounded-[3px] px-3 py-2.5 text-[11.5px] space-y-1">
-                                  <div className="flex items-center gap-1.5 font-semibold text-blk">
-                                    <MapPin size={9} className="text-red-mrt shrink-0" />
-                                    {s.name}
-                                    {s.isPrimary && (
-                                      <span className="px-1 py-0.5 bg-red-50 border border-red-200 text-[8px] font-bold uppercase text-red-700 rounded">Primary</span>
-                                    )}
-                                  </div>
-                                  {(s.city || s.state) && (
-                                    <div className="text-g500">{[s.city, s.state].filter(Boolean).join(', ')}</div>
-                                  )}
-                                  {s.gstin && (
-                                    <div className="font-mono text-[10.5px] text-g600">GSTIN: {s.gstin}</div>
-                                  )}
-                                  {s.transporter && (
-                                    <div className="text-g500">Transport: {s.transporter}</div>
-                                  )}
-                                  {s.leadTimeNote && (
-                                    <div className="text-g500">Lead time: {s.leadTimeNote}</div>
-                                  )}
-                                  {s.contacts.length > 0 && (
-                                    <div className="text-[10.5px] text-g400 pt-0.5 border-t border-g100">
-                                      {s.contacts.length} contact{s.contacts.length > 1 ? 's' : ''}
-                                      {s.contacts.find(ct => ct.isPrimary)?.name ? ` · ${s.contacts.find(ct => ct.isPrimary)!.name}` : ''}
-                                    </div>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
+                        {custSites(c)}
                       </td>
                     </tr>
                   )}
@@ -1403,14 +1462,14 @@ export function Customers() {
       </div>
 
       {arrivalToast && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-[4px] shadow-lg text-[12.5px] font-medium text-white bg-sW animate-in slide-in-from-bottom-2">
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-[4px] shadow-lg text-[12.5px] font-medium text-white bg-sW animate-in slide-in-from-bottom-2 max-md:left-4 max-md:right-4">
           <CheckCircle2 size={14} />
           {arrivalToast}
         </div>
       )}
 
       {toast && (
-        <div className={`fixed bottom-5 right-5 z-50 max-w-[560px] flex items-start gap-2 px-4 py-2.5 rounded-[4px] shadow-lg text-[12.5px] font-medium text-white animate-in slide-in-from-bottom-2 ${toast.type === 'ok' ? 'bg-sW' : 'bg-red-mrt'}`}>
+        <div className={`fixed bottom-5 right-5 z-50 max-w-[560px] max-md:left-4 max-md:right-4 flex items-start gap-2 px-4 py-2.5 rounded-[4px] shadow-lg text-[12.5px] font-medium text-white animate-in slide-in-from-bottom-2 ${toast.type === 'ok' ? 'bg-sW' : 'bg-red-mrt'}`}>
           {toast.type === 'ok' && <CheckCircle2 size={14} />}
           {toast.msg}
         </div>
@@ -1418,7 +1477,8 @@ export function Customers() {
 
       {/* Review mode: bar for the ticked rows */}
       {reviewOn && selectedCustomers.length > 0 && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 bg-blk text-white rounded-[4px] shadow-2xl px-4 py-2.5 animate-in slide-in-from-bottom-2">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 bg-blk text-white rounded-[4px] shadow-2xl px-4 py-2.5 animate-in slide-in-from-bottom-2 max-md:left-4 max-md:right-4 max-md:translate-x-0 max-md:flex-wrap max-md:[&_button]:h-10 max-md:[&_button]:px-3">
+
           <span className="text-[12.5px] font-medium whitespace-nowrap">{selectedCustomers.length} selected —</span>
           {selectedCustomers.some(c => !isKept(c)) && (
             <Button size="sm" variant="secondary" title="Reviewed — leave in Customer Master and hide from Review" disabled={keeping} onClick={() => handleKeep(true)}>{keeping ? "Saving…" : "Keep"}</Button>
@@ -1450,10 +1510,11 @@ export function Customers() {
 
       {/* Bulk Fix All Addresses modal */}
       {bulkFixes !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-[8px] shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col">
+        // Phones: full screen, 44px close, readable text.
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 max-md:p-0">
+          <div className="bg-white rounded-[8px] shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col max-md:max-w-none max-md:max-h-none max-md:h-full max-md:rounded-none phone-readable">
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-g200 shrink-0">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-g200 shrink-0 max-md:px-4">
               <div>
                 <div className="flex items-center gap-2">
                   <Wand2 size={16} className="text-sW" />
@@ -1465,7 +1526,7 @@ export function Customers() {
                     : `${bulkFixes.length} site${bulkFixes.length > 1 ? 's' : ''} with mixed address content detected`}
                 </p>
               </div>
-              <button type="button" title="Close" onClick={() => setBulkFixes(null)} className="text-g400 hover:text-blk p-1">
+              <button type="button" title="Close" aria-label="Close" onClick={() => setBulkFixes(null)} className="text-g400 hover:text-blk p-1 max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center max-md:-mr-2 max-md:text-g700">
                 <X size={16} />
               </button>
             </div>
