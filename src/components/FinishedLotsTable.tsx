@@ -132,15 +132,15 @@ export function FinishedLotsTable() {
 
   return (
     <>
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap">
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap max-md:px-4">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:min-w-0 max-md:flex-1">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Lot no., product..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
@@ -148,16 +148,59 @@ export function FinishedLotsTable() {
           type="button"
           onClick={load}
           title="Refresh"
-          className="inline-flex items-center justify-center h-7 w-7 rounded-[3px] text-g500 hover:bg-g100 hover:text-blk transition-colors"
+          className="inline-flex items-center justify-center h-7 w-7 rounded-[3px] text-g500 hover:bg-g100 hover:text-blk transition-colors max-md:h-10 max-md:w-10"
         >
           <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
         </button>
 
-        <div className="ml-auto font-mono text-[10px] text-g500">{filtered.length} lots</div>
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px] max-md:basis-full max-md:ml-0">{filtered.length} lots</div>
       </div>
 
-      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0">
-        <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0">
+      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 max-md:px-4 max-md:flex-none">
+        {/* Phones: one card per finished lot — same card style as the Stock Register lot cards. */}
+        <div className="md:hidden flex flex-col gap-2">
+          {loading ? (
+            <div className="bg-white border border-g200 rounded-[6px] p-6 text-center text-g400 text-[13px]">Loading…</div>
+          ) : filtered.length === 0 ? (
+            <div className="bg-white border border-g200 rounded-[6px] p-6 text-center text-g400 text-[13px]">No finished lots yet.</div>
+          ) : filtered.map(l => {
+            const wh = ([['Hariom', l.qtyHariom], ['Reliable', l.qtyReliable], ['Swastik', l.qtySwastik], ['BALAJI', l.qtyBalaji]] as const)
+              .filter(([, q]) => (Number(q) || 0) !== 0);
+            const cell = (label: string, value: React.ReactNode) => (
+              <div className="min-w-0"><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">{label}</div><div className="text-[12.5px] text-g700 break-words">{value}</div></div>
+            );
+            return (
+              <div key={l.id} className="bg-white border border-g200 rounded-[6px] p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[13px] font-bold text-red-mrt">{l.whLotNo || '—'}</div>
+                    <div className="text-[14px] font-semibold text-blk leading-snug break-words">{l.productName}</div>
+                    <div className="text-[12.5px] text-g600 mt-0.5">{wh.length ? wh.map(([k, q]) => `${k} ${num(q as number | undefined)}`).join(' · ') : 'No barrels in any warehouse'}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-[22px] font-bold leading-none text-blk font-mono">{num(l.quantity)}</div>
+                    <div className="text-[12px] text-g500 mt-0.5">{l.mou || 'qty'}</div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-2.5 pt-2.5 border-t border-g100">
+                  {cell('Finished on', l.finishedAt ? new Date(l.finishedAt).toLocaleDateString('en-IN') : '—')}
+                  {cell('Inward date', fmtDate(l.inwardDate))}
+                  {cell('Opening stock', l.noOfBarrels && l.noOfBarrels !== '0' ? l.noOfBarrels : '—')}
+                  {cell('Packing', l.packing != null ? num(l.packing) : (l.packingDetail || '—'))}
+                  {cell('Packing type', l.packingType || '—')}
+                  {cell('Factory lot', l.factLotNo || '—')}
+                  {cell('Product code', l.productCode || '—')}
+                  {cell('Sample off', l.sampleOff ? 'Yes' : 'No')}
+                  {cell('COA', l.coaUrl
+                    ? <a href={l.coaUrl} target="_blank" rel="noopener noreferrer" className="text-red-mrt underline inline-flex items-center min-h-[32px]">{l.coaFile || 'View PDF'}</a>
+                    : (l.coaFile || '—'))}
+                  {cell('Updated by', (l.updated_by || l.created_by) ? doerLabel(l.updated_by || l.created_by, data.roster) : '—')}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0 max-md:hidden">
           <table className="w-full border-collapse text-[12px]">
             <thead className="bg-g100">
               <tr>

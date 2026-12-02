@@ -25,6 +25,8 @@ export function NewEnquiry() {
   const packingTypeOptions = usePackingTypes();
   const { names: productNames, hintMap: productHintMap, withProduct, withBilling, allowedName } = useLineItemProducts();
   const [isSaving, setIsSaving] = useState(false);
+  // Phones only: the "⋯" menu in the bottom bar (holds Save & Create Quote).
+  const [phoneMoreOpen, setPhoneMoreOpen] = useState(false);
   const [contactSyncMsg, setContactSyncMsg] = useState<string | null>(null);
   const contactSync = useContactSyncPrompt();
   // "Save as new lead anyway?" — shown on save when a new company looks like
@@ -673,17 +675,28 @@ export function NewEnquiry() {
         </div>
       </div>
 
-      {/* Phones: Save / Cancel stay pinned at the bottom, 44px, wrapping two per row. */}
-      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0 max-md:flex-wrap max-md:p-3 max-md:[&>button]:h-11 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>div]:basis-full max-md:[&>div]:ml-0 max-md:[&>div]:text-[12px]">
-        <Button variant="primary" onClick={() => handleSave(false)} disabled={isSaving}>
+      {/* Phones: ONE pinned row — Cancel left, Save Enquiry (wide) right, and a "⋯" menu holding
+          Save & Create Quote. 44px tall. Laptop: unchanged (same buttons, same order). */}
+      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0 max-md:p-3 max-md:[&>button]:h-11 max-md:[&>button]:justify-center">
+        <Button variant="primary" onClick={() => handleSave(false)} disabled={isSaving} className="max-md:order-2 max-md:flex-1">
           {isSaving ? 'Saving...' : 'Save Enquiry'}
         </Button>
-        <Button variant="dark" onClick={() => handleSave(true)} disabled={isSaving}>
+        <Button variant="dark" onClick={() => handleSave(true)} disabled={isSaving} className="max-md:hidden">
           {isSaving ? 'Saving...' : 'Save & Create Quote'}
         </Button>
-        <Button variant="secondary" onClick={() => { if (confirmLeave()) navigate('/enquiries'); }} disabled={isSaving}>Cancel</Button>
-        <div className="ml-auto text-[11px] text-g500">Fields marked <span className="text-red-mrt">*</span> required</div>
-        {errors.global && <div className="ml-4 text-red-mrt text-[11px] font-bold">{errors.global}</div>}
+        <Button variant="secondary" onClick={() => { if (confirmLeave()) navigate('/enquiries'); }} disabled={isSaving} className="max-md:order-1 max-md:px-4">Cancel</Button>
+        <button type="button" onClick={() => setPhoneMoreOpen(o => !o)} disabled={isSaving} aria-label="More save options" aria-expanded={phoneMoreOpen}
+          className="md:hidden order-3 w-11 shrink-0 rounded-[3px] border border-g300 bg-white text-[18px] leading-none text-g700 disabled:opacity-50">⋯</button>
+        {phoneMoreOpen && (
+          <div className="md:hidden absolute bottom-full right-3 mb-2 z-20 bg-white border border-g200 rounded-[6px] shadow-lg p-1.5 min-w-[220px]">
+            <button type="button" disabled={isSaving} onClick={() => { setPhoneMoreOpen(false); handleSave(true); }}
+              className="w-full h-11 px-3 text-left text-[14px] font-semibold text-blk rounded-[4px] hover:bg-g100 disabled:opacity-50">
+              Save &amp; Create Quote
+            </button>
+          </div>
+        )}
+        <div className="ml-auto text-[11px] text-g500 max-md:hidden">Fields marked <span className="text-red-mrt">*</span> required</div>
+        {errors.global && <div className="ml-4 text-red-mrt text-[11px] font-bold max-md:absolute max-md:bottom-full max-md:inset-x-0 max-md:ml-0 max-md:bg-red-50 max-md:border-t max-md:border-red-200 max-md:px-3 max-md:py-2 max-md:text-[12.5px]">{errors.global}</div>}
       </div>
 
       {contactSync.dialog}
