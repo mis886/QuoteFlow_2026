@@ -540,7 +540,7 @@ export function NewStockInward() {
 
   return (
     <div className="flex flex-col h-full animate-in fade-in duration-300">
-      <div className="pt-5 px-6">
+      <div className="pt-5 px-6 max-md:px-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Stock Movements Module</div>
@@ -555,7 +555,8 @@ export function NewStockInward() {
         </div>
       </div>
 
-      <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto">
+      {/* Phones (max-md): one column, readable labels, 16px / 44px inputs, 44px buttons. */}
+      <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4 phone-readable phone-inputs max-md:[&_.grid]:grid-cols-1 max-md:[&_button]:min-h-11">
         <div className="flex flex-col gap-[14px]">
           <div className={cardCls}>
             <div className={sectionHeaderCls}>Lot Details</div>
@@ -732,7 +733,8 @@ export function NewStockInward() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0">
+      {/* Phones: Save / Cancel pinned at the bottom, 44px. */}
+      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0 max-md:flex-wrap max-md:p-3 max-md:[&>button]:h-11 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>div]:basis-full max-md:[&>div]:ml-0 max-md:[&>div]:text-[12px]">
         <Button variant="primary" onClick={save} disabled={!isValid || saving}>
           {saving ? 'Saving…' : isEditing ? 'Save Changes' : 'Save Inward Entry'}
         </Button>

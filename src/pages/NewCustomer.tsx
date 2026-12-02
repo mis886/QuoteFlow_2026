@@ -719,7 +719,7 @@ export function NewCustomer({ mode = 'customer' }: { mode?: 'customer' | 'lead' 
     <div className="flex flex-col h-full animate-in fade-in duration-300">
 
       {/* Sticky header */}
-      <div className="bg-white border-b border-g200 sticky top-0 z-10 pt-5 px-6 pb-4">
+      <div className="bg-white border-b border-g200 sticky top-0 z-10 pt-5 px-6 pb-4 max-md:px-4 max-md:pt-4 max-md:pb-3">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-serif text-2xl text-blk tracking-tight leading-tight">
@@ -751,7 +751,8 @@ export function NewCustomer({ mode = 'customer' }: { mode?: 'customer' | 'lead' 
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          {/* Phones: Cancel / Save move to a bar pinned to the bottom of the screen (44px). */}
+          <div className="flex items-center gap-2 max-md:fixed max-md:bottom-0 max-md:inset-x-0 max-md:z-30 max-md:flex-wrap max-md:bg-g100 max-md:border-t max-md:border-g200 max-md:p-3 max-md:[&>button]:flex-1 max-md:[&>button]:h-11 max-md:[&>button]:justify-center max-md:[&>span]:basis-full max-md:[&>span]:max-w-none max-md:[&>span]:text-[12.5px]">
             {errors.save && <span className="text-red-mrt text-[11px] max-w-[260px]">{errors.save}</span>}
             <Button variant="secondary" onClick={goBack}>Cancel</Button>
             {isLeadMode
@@ -764,7 +765,8 @@ export function NewCustomer({ mode = 'customer' }: { mode?: 'customer' | 'lead' 
       </div>
 
       {/* Scrollable body */}
-      <div className="p-6 flex-1 overflow-y-auto pb-20 space-y-[14px]">
+      {/* Phones (max-md): one column, readable labels, 16px / 44px inputs, room for the bottom Save bar. */}
+      <div className="p-6 flex-1 overflow-y-auto pb-20 space-y-[14px] max-md:p-4 max-md:pb-28 phone-readable phone-inputs max-md:[&_.grid:not(.phone-keep-cols)]:grid-cols-1 max-md:[&_[class*=col-span-]]:col-span-full">
 
         {/* Row 1: Company Profile (left 8) + Commercial Terms (right 4) */}
         <div className="grid grid-cols-12 gap-[14px] items-start">
@@ -996,7 +998,7 @@ export function NewCustomer({ mode = 'customer' }: { mode?: 'customer' | 'lead' 
           <div className="space-y-4">
             {sites.map((site, sIdx) => (
               <div key={site.id} className="bg-white border border-g200 rounded-[3px] shadow-sm overflow-hidden animate-in slide-in-from-bottom-2 duration-300">
-                <div className="bg-g50 p-4 border-b border-g200 flex items-center gap-3">
+                <div className="bg-g50 p-4 border-b border-g200 flex items-center gap-3 max-md:flex-wrap max-md:gap-2 max-md:[&>input]:w-auto max-md:[&>input]:flex-1 max-md:[&>input]:min-w-[90px] max-md:[&>input:first-of-type]:basis-[calc(100%-28px)]">
                   <MapPin size={15} className="text-red-mrt shrink-0" />
                   <input
                     type="text" value={site.name}
@@ -1148,8 +1150,9 @@ export function NewCustomer({ mode = 'customer' }: { mode?: 'customer' | 'lead' 
                     </div>
                     <div className="space-y-2">
                       {site.contacts.map((ct, cIdx) => (
-                        <div key={ct.id} className="p-3 bg-g50 border border-g200 rounded-[3px] space-y-2 group">
-                          <div className="flex items-center gap-2">
+                        // Phones: name full width, then role + Primary + delete; email and phone stacked.
+                        <div key={ct.id} className="p-3 bg-g50 border border-g200 rounded-[3px] space-y-2 group max-md:[&_svg.absolute]:top-[16px]">
+                          <div className="flex items-center gap-2 max-md:flex-wrap max-md:[&>input:first-child]:basis-full max-md:[&>input:nth-child(2)]:w-auto max-md:[&>input:nth-child(2)]:flex-1 max-md:[&>label]:h-11 max-md:[&>button]:w-11 max-md:[&>button]:h-11 max-md:[&>button]:flex max-md:[&>button]:items-center max-md:[&>button]:justify-center max-md:[&>button]:text-g400">
                             <input
                               type="text" value={ct.name}
                               onChange={e => updateContact(sIdx, cIdx, 'name', e.target.value)}
@@ -1178,7 +1181,7 @@ export function NewCustomer({ mode = 'customer' }: { mode?: 'customer' | 'lead' 
                               <Trash2 size={13} />
                             </button>
                           </div>
-                          <div className="flex gap-2">
+                          <div className="flex gap-2 max-md:flex-col max-md:gap-3 max-md:[&_button]:min-h-10 max-md:[&_button]:px-1">
                             <div className="relative flex-1">
                               <Mail size={11} className="absolute left-2.5 top-[7px] text-g400" />
                               <input
@@ -1309,7 +1312,7 @@ export function NewCustomer({ mode = 'customer' }: { mode?: 'customer' | 'lead' 
 
       {/* Promote-mode save error (the record stays a lead). */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-[420px] px-4 py-2.5 rounded-[4px] shadow-lg text-[12.5px] font-medium text-white bg-red-mrt animate-in slide-in-from-bottom-2">
+        <div className="fixed bottom-5 right-5 z-50 max-w-[420px] max-md:left-4 max-md:right-4 max-md:bottom-24 px-4 py-2.5 rounded-[4px] shadow-lg text-[12.5px] font-medium text-white bg-red-mrt animate-in slide-in-from-bottom-2">
           {toast}
         </div>
       )}

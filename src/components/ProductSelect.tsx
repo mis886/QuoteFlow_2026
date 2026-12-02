@@ -35,6 +35,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 import { normName } from '../lib/lineItemProducts';
+import { fitDropdownToPhone } from '../lib/phoneDropdown';
 
 interface Props {
   value: string;
@@ -147,7 +148,7 @@ export function ProductSelect({ value, onChange, names, hsnMap, error, placehold
 
   const calcPos = () => {
     const r = containerRef.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 2, left: r.left, width: Math.max(r.width, 240) });
+    if (r) setPos(fitDropdownToPhone({ top: r.bottom + 2, left: r.left, width: Math.max(r.width, 240) }));
   };
 
   // Save a name: a list name (any capitals) becomes that list name + its HSN;
@@ -223,7 +224,7 @@ export function ProductSelect({ value, onChange, names, hsnMap, error, placehold
           role="listbox"
           onMouseDown={e => e.preventDefault()}  // keeps focus in the input (incl. the scrollbar)
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
-          className="bg-white border border-g200 rounded-[3px] shadow-lg max-h-52 overflow-y-auto"
+          className="bg-white border border-g200 rounded-[3px] shadow-lg max-h-52 overflow-y-auto max-md:max-h-[50vh] max-md:[&>div]:py-3 max-md:[&>div]:text-[14px]"
         >
           {options.map((opt, i) => (
             <div

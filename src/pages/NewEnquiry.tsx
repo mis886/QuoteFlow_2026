@@ -334,7 +334,7 @@ export function NewEnquiry() {
 
   return (
     <div className="flex flex-col h-full animate-in fade-in duration-300">
-      <div className="pt-5 px-6">
+      <div className="pt-5 px-6 max-md:px-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Enquiry Module</div>
@@ -345,8 +345,9 @@ export function NewEnquiry() {
         </div>
       </div>
 
-      <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto" onChange={markDirty}>
-        <div className="bg-blk p-[9px_14px] rounded-[3px] inline-flex items-center gap-[12px] mb-[18px]">
+      {/* Phones (max-md): one column, 16px gutters, readable labels, 16px / 44px inputs, line items as cards. */}
+      <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4 phone-readable phone-inputs max-md:[&_.grid:not(.phone-keep-cols)]:grid-cols-1 max-md:[&_.col-span-2]:col-span-1" onChange={markDirty}>
+        <div className="bg-blk p-[9px_14px] rounded-[3px] inline-flex items-center gap-[12px] mb-[18px] max-md:flex-wrap max-md:gap-y-0.5">
           <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-white/30">Auto ENQ No.</div>
           <div className="font-mono text-[14px] font-bold text-white">{enqId}</div>
           <div className="font-mono text-[9px] text-white/20">{editId ? 'Existing Record' : 'Generated on save'}</div>
@@ -508,7 +509,7 @@ export function NewEnquiry() {
           <div className="flex flex-col gap-[14px]">
             <div className="bg-white border border-g200 p-[16px_18px]">
               <div className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt mb-[12px] pb-[7px] border-b border-g200">Urgency Level <span className="text-red-mrt">*</span></div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2 phone-keep-cols">
                 {[
                   { id: 'Hot', color: 'border-red-mrt text-red-mrt', bg: 'bg-red-mrt', hover: 'hover:border-red-mrt hover:bg-red-mrt/5', active: 'border-red-mrt bg-red-mrt/5', label: 'Same day', sla: '4h SLA' },
                   { id: 'Urgent', color: 'border-sP text-sP', bg: 'bg-sP', hover: 'hover:border-sP hover:bg-sP/5', active: 'border-sP bg-sP/5', label: '< 24h', sla: '24h SLA' },
@@ -547,7 +548,7 @@ export function NewEnquiry() {
             <div className="p-[10px_12px]">
               <div className="overflow-x-auto">
                 {errors.items && <div className="text-red-mrt text-[11px] font-medium mb-2">{errors.items}</div>}
-                <table className="w-full border-collapse border border-g400 text-[12px]">
+                <table className="w-full border-collapse border border-g400 text-[12px] phone-card-table">
                   <thead className="bg-g100">
                     <tr>
                       <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2 py-1.5 text-left border border-g400 w-8">#</th>
@@ -568,8 +569,8 @@ export function NewEnquiry() {
                       const totalQty = item.qty > 0 && packingNum > 0 ? item.qty * packingNum : null;
                       return (
                         <tr key={item.seq} className="hover:bg-g50/50">
-                          <td className="px-2 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px]">{item.seq}</td>
-                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px] pc-seq">{item.seq}</td>
+                          <td className="px-2 py-[5px] border border-g400 align-middle pc-wide" data-label="Product Name *">
                             <ProductSelect
                               value={item.desc}
                               names={productNames}
@@ -584,35 +585,35 @@ export function NewEnquiry() {
                               error={errors.itemsField === 'product' && errors.itemsRow === String(idx)}
                             />
                           </td>
-                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle pc-wide" data-label="Description">
                             <input type="text" value={item.productDetail || ''} title={item.productDetail || undefined} onChange={e => updateItem(idx, 'productDetail', e.target.value)} placeholder="Details (optional)" className="w-full bg-transparent outline-none text-[12px] font-sans text-blk" />
                           </td>
-                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle pc-wide" data-label="Billing Name">
                             <BillingNameInput value={item.billingName} onChange={v => setItems(prev => prev.map((it, i) => i === idx ? withBilling(it, v) : it))} />
                           </td>
-                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100">
+                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100" data-label="HSN Code">
                             <input type="text" title="HSN Code (from the Billing Name)" value={item.hsn || ''} readOnly tabIndex={-1} className="w-full bg-transparent outline-none font-mono text-[11px] text-g500 cursor-default" />
                           </td>
-                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle" data-label="No of Barrels">
                             <input type="number" min="0" value={item.qty || ''} onChange={e => { updateItem(idx, 'qty', Number(e.target.value)); if (errors.itemsField === 'qty') setErrors({ ...errors, items: '', itemsRow: '', itemsField: '' }); }}
                               className={`w-0 min-w-full bg-transparent outline-none font-mono text-[12px] text-center ${errors.itemsField === 'qty' && errors.itemsRow === String(idx) ? 'text-red-mrt ring-1 ring-red-mrt rounded-[2px]' : 'text-blk'}`} placeholder="0" />
                           </td>
-                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle" data-label="Packing">
                             <input type="text" value={item.packing || ''} onChange={e => updateItem(idx, 'packing', e.target.value)} className="w-full bg-transparent outline-none text-[12px] font-sans text-blk text-center" />
                           </td>
-                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100 text-center">
+                          <td className="px-2 py-[5px] border border-g400 align-middle bg-g100 text-center" data-label="Total Qty">
                             {totalQty !== null
                               ? <span className="font-mono text-[11px] text-g500">{totalQty}</span>
                               : <span className="text-g300 text-[11px]">—</span>}
                           </td>
-                          <td className="px-2 py-[5px] border border-g400 align-middle">
+                          <td className="px-2 py-[5px] border border-g400 align-middle pc-wide" data-label="Packing Type">
                             <PackingTypeSelect
                               options={packingTypeOptions}
                               value={item.packingType || ''}
                               onChange={val => updateItem(idx, 'packingType', val)}
                             />
                           </td>
-                          <td className="px-1 py-[5px] border border-g400 align-middle">
+                          <td className="px-1 py-[5px] border border-g400 align-middle pc-remove">
                             <button type="button" onClick={() => removeItem(idx)} disabled={items.length === 1} className="text-g400 hover:text-red-mrt p-1 transition-colors disabled:opacity-30" title="Remove">
                               <svg viewBox="0 0 16 16" width="13" height="13" className="fill-current"><path d="M5.5 1h5v1h-5V1zM3 3v1h10V3H3zm1 2v9h8V5H4zm2 1h1v7H6V6zm3 0h1v7H9V6z"/></svg>
                             </button>
@@ -624,7 +625,7 @@ export function NewEnquiry() {
                 </table>
               </div>
 
-              <div className="inline-flex items-center gap-[6px] p-[7px_9px] text-red-mrt cursor-pointer text-[12px] font-semibold border border-dashed border-red-mrt/25 rounded-[3px] transition-colors hover:bg-red-lt" onClick={addItem}>
+              <div className="inline-flex items-center gap-[6px] p-[7px_9px] text-red-mrt cursor-pointer text-[12px] font-semibold border border-dashed border-red-mrt/25 rounded-[3px] transition-colors hover:bg-red-lt max-md:flex max-md:justify-center max-md:h-11 max-md:text-[14px]" onClick={addItem}>
                 <svg viewBox="0 0 16 16" className="w-[13px] h-[13px] stroke-red-mrt fill-none stroke-2"><path d="M8 3v10M3 8h10"/></svg>
                 Add Another Line Item
               </div>
@@ -672,7 +673,8 @@ export function NewEnquiry() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0">
+      {/* Phones: Save / Cancel stay pinned at the bottom, 44px, wrapping two per row. */}
+      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0 max-md:flex-wrap max-md:p-3 max-md:[&>button]:h-11 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>div]:basis-full max-md:[&>div]:ml-0 max-md:[&>div]:text-[12px]">
         <Button variant="primary" onClick={() => handleSave(false)} disabled={isSaving}>
           {isSaving ? 'Saving...' : 'Save Enquiry'}
         </Button>
@@ -711,7 +713,7 @@ export function NewEnquiry() {
 
       {/* Contact sync — Case 3 toast (all slots full) */}
       {contactSyncMsg && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-[360px] bg-amber-50 border border-amber-300 rounded-[4px] shadow-lg p-[12px_14px] flex items-start gap-2.5 animate-in slide-in-from-bottom-2 duration-300">
+        <div className="fixed bottom-5 right-5 z-50 max-w-[360px] max-md:left-4 max-md:right-4 max-md:max-w-none bg-amber-50 border border-amber-300 rounded-[4px] shadow-lg p-[12px_14px] flex items-start gap-2.5 animate-in slide-in-from-bottom-2 duration-300">
           <svg viewBox="0 0 20 20" fill="none" className="w-4 h-4 text-amber-500 shrink-0 mt-0.5"><path d="M10 2L2 17h16L10 2z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/><path d="M10 8v4M10 14.5v.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
           <p className="text-[11.5px] text-amber-800 leading-relaxed flex-1">{contactSyncMsg}</p>
           <button type="button" onClick={() => setContactSyncMsg(null)} className="shrink-0 text-amber-400 hover:text-amber-700 ml-1 font-bold text-[16px] leading-none">×</button>

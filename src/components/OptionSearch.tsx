@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
+import { fitDropdownToPhone } from '../lib/phoneDropdown';
 
 interface Props {
   options: string[];
@@ -35,7 +36,7 @@ export function OptionSearch({ options, value, onChange, placeholder = 'Searchâ€
   const calcPos = () => {
     if (containerRef.current) {
       const r = containerRef.current.getBoundingClientRect();
-      setPos({ top: r.bottom + 2, left: r.left, width: Math.max(r.width, 220) });
+      setPos(fitDropdownToPhone({ top: r.bottom + 2, left: r.left, width: Math.max(r.width, 220) }));
     }
   };
 
@@ -94,7 +95,7 @@ export function OptionSearch({ options, value, onChange, placeholder = 'Searchâ€
       {open && pos && ReactDOM.createPortal(
         <div
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
-          className="bg-white border border-g200 rounded-[3px] shadow-lg max-h-52 overflow-y-auto"
+          className="bg-white border border-g200 rounded-[3px] shadow-lg max-h-52 overflow-y-auto max-md:max-h-[50vh] max-md:[&>div]:py-3 max-md:[&>div]:text-[14px]"
         >
           {filtered.length === 0 ? (
             <div className="px-3 py-2 text-[12px] text-g400 italic">No options match</div>

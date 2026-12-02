@@ -110,7 +110,7 @@ export function CustomerSearch({ customers, value, onChange, error, placeholder 
           onChange={e => { setQuery(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
-          className="flex-1 font-sans text-[13px] text-blk bg-transparent px-2 py-[8px] outline-none placeholder:text-g400"
+          className="flex-1 font-sans text-[13px] text-blk bg-transparent px-2 py-[8px] outline-none placeholder:text-g400 max-md:text-[16px] max-md:py-[10px] max-md:min-w-0"
         />
         {query && (
           <button type="button" onClick={clear} className="mr-[6px] text-g400 hover:text-blk transition-colors" title="Clear">
@@ -120,7 +120,8 @@ export function CustomerSearch({ customers, value, onChange, error, placeholder 
       </div>
 
       {open && (
-        <div className="absolute z-50 top-full left-0 right-0 mt-0.5 bg-white border border-g200 rounded-[3px] shadow-lg max-h-56 overflow-y-auto">
+        <div className="absolute z-50 top-full left-0 right-0 mt-0.5 bg-white border border-g200 rounded-[3px] shadow-lg max-h-56 overflow-y-auto max-md:max-h-[50vh] max-md:[&>div]:py-3 phone-readable">
+
           {filtered.length === 0 ? (
             !canCreate && <div className="px-3 py-3 text-[12px] text-g400">No customers match "{query}"</div>
           ) : (

@@ -7,6 +7,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
+import { fitDropdownToPhone } from '../lib/phoneDropdown';
 
 interface Props {
   value: string;
@@ -32,7 +33,7 @@ export function SearchableCombobox({ value, onChange, options, className, placeh
   const calcPos = () => {
     if (containerRef.current) {
       const r = containerRef.current.getBoundingClientRect();
-      setPos({ top: r.bottom + 2, left: r.left, width: r.width });
+      setPos(fitDropdownToPhone({ top: r.bottom + 2, left: r.left, width: r.width }));
     }
   };
 
@@ -65,7 +66,7 @@ export function SearchableCombobox({ value, onChange, options, className, placeh
       {open && filtered.length > 0 && pos && ReactDOM.createPortal(
         <div
           style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
-          className="bg-white border border-g200 rounded-[3px] shadow-lg max-h-[220px] overflow-y-auto"
+          className="bg-white border border-g200 rounded-[3px] shadow-lg max-h-[220px] overflow-y-auto max-md:max-h-[50vh] max-md:[&>div]:py-3 max-md:[&>div]:text-[14px]"
         >
           {filtered.map(name => (
             <div
