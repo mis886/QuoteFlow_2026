@@ -46,7 +46,8 @@ import FloatingVerticalScrollbar from '../components/FloatingVerticalScrollbar';
 type RegisterTab = 'summary' | 'book';
 
 // Same pill look as the Dispatch page's "Table | Board" toggle.
-const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
+// max-md: ≈40px pills on phones; desktop unchanged.
+const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 max-md:flex-1 max-md:justify-center ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
 
 const lotKey = (s?: string | null) => (s || '').trim().toLowerCase();
 const isInward = (m: StockMovement) => String(m.type || '').trim().toLowerCase() === 'inward';
@@ -201,10 +202,10 @@ export function StockRegister() {
       {label}
     </th>
   );
-  const dateInputCls = 'h-7 bg-white border border-g200 rounded px-2 font-sans text-xs text-blk outline-none focus:border-red-mrt focus:ring-2 focus:ring-red-lt';
+  const dateInputCls = 'h-7 bg-white border border-g200 rounded px-2 font-sans text-xs text-blk outline-none focus:border-red-mrt focus:ring-2 focus:ring-red-lt max-md:h-10 max-md:text-[16px] max-md:flex-1 max-md:min-w-0';
 
   const tabs = (
-    <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+    <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full">
       <div onClick={() => openTab('summary')} className={`flex items-center gap-1.5 ${pillCls(tab === 'summary')}`}>
         <List size={12} /> Stock Summary
       </div>
@@ -215,9 +216,10 @@ export function StockRegister() {
   );
 
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
-      <div className="pt-5 px-6">
-        <div className="flex items-start justify-between gap-3">
+    // Phones (max-md): the whole page scrolls in <main>; stat boxes scroll sideways; cards instead of tables.
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
+      <div className="pt-5 px-6 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Inventory</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight flex items-center gap-2">
@@ -227,14 +229,14 @@ export function StockRegister() {
             <p className="text-xs text-g500 mt-1 font-light">Lot-wise raw-material stock, with inward and outward history, by party / godown.</p>
           </div>
           {/* Same box styling as the Dispatch board's header counters. */}
-          <div className="flex items-stretch gap-2 shrink-0">
+          <div className="flex items-stretch gap-2 shrink-0 max-md:overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-1">
             {([
               ['Active lots', activeLots.length, 'bg-white text-blk'],
               [`Outward · ${fmtIST(new Date(), 'MMM')}`, outwardThisMonth, 'bg-[#E8F5E9] text-[#0B5C2A]'],
               ['Zero balance', zeroBalanceLots, 'bg-[#FFEBEE] text-[#9A0000]'],
             ] as const).map(([label, count, cls]) => (
-              <div key={label} className={`border border-g200 rounded-[6px] px-3 py-1.5 min-w-[92px] ${cls}`}>
-                <div className="font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase opacity-80">{label}</div>
+              <div key={label} className={`border border-g200 rounded-[6px] px-3 py-1.5 min-w-[92px] max-md:shrink-0 ${cls}`}>
+                <div className="font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase opacity-80 max-md:text-[10px] max-md:whitespace-nowrap">{label}</div>
                 <div className="text-[22px] font-bold leading-tight">{loading ? '…' : count}</div>
               </div>
             ))}
@@ -245,24 +247,24 @@ export function StockRegister() {
       {tab === 'summary' ? (
         <StockSummary tabs={tabs} onOpenLot={lot => openTab('book', lot)} onLotsChanged={load} />
       ) : (
-        <div className="flex flex-col flex-1 min-h-0">
-          <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-4">
+        <div className="flex flex-col flex-1 min-h-0 max-md:flex-none">
+          <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-4 max-md:px-4 max-md:[&>button]:h-10 max-md:[&>button]:min-w-10 max-md:[&>button]:text-[13px]">
             {tabs}
-            <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>
-            <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+            <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
+            <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:basis-full max-md:min-w-0 max-md:h-10">
               <Search size={11} className="text-g400 shrink-0" />
               <input
                 type="text"
                 placeholder="Lot no., DO no., party name..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+                className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
               />
             </div>
-            <label className="flex items-center gap-1.5 font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500">
+            <label className="flex items-center gap-1.5 font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500 max-md:text-[10.5px] max-md:flex-1 max-md:min-w-[140px]">
               From <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className={dateInputCls} />
             </label>
-            <label className="flex items-center gap-1.5 font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500">
+            <label className="flex items-center gap-1.5 font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500 max-md:text-[10.5px] max-md:flex-1 max-md:min-w-[140px]">
               To <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className={dateInputCls} />
             </label>
             {lotFilter && (
@@ -279,7 +281,7 @@ export function StockRegister() {
               className="inline-flex items-center justify-center h-7 w-7 rounded-[3px] text-g500 hover:bg-g100 hover:text-blk transition-colors">
               <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
             </button>
-            <div className="ml-auto font-mono text-[10px] text-g500">
+            <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">
               {shownRows.length} entries · {shownLotCount} lots
               {mismatchLotCount > 0 && <span className="text-amber-700" title="Lots whose last Balance doesn't match Stock Summary"> · {mismatchLotCount} mismatch</span>}
             </div>
@@ -290,8 +292,43 @@ export function StockRegister() {
             </div>
           )}
 
-          <div className="px-6 pt-[14px] flex-1 min-h-0">
-            <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0">
+          <div className="px-6 pt-[14px] flex-1 min-h-0 max-md:px-4 max-md:flex-none">
+            {/* Phones: one card per Stock Book entry (lot, date, DO no, party, in / out / balance). */}
+            <div className="md:hidden flex flex-col gap-2">
+              {loading ? (
+                <div className="bg-white border border-g200 rounded-[6px] p-6 text-center text-g400 text-[13px]">Loading…</div>
+              ) : shownRows.length === 0 ? (
+                <div className="bg-white border border-g200 rounded-[6px] p-6 text-center text-g400 text-[13px]">No entries match this filter</div>
+              ) : shownRows.map((r, idx) => {
+                const prev = shownRows[idx - 1];
+                const firstOfLot = !prev || lotKey(prev.lotNo) !== lotKey(r.lotNo);
+                return (
+                  <div key={r.m.id} className={`bg-white border border-g200 rounded-[6px] p-3 ${firstOfLot && idx > 0 ? 'mt-2' : ''}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-[13px] font-bold text-red-mrt">{r.lotNo || '—'}</div>
+                        <div className="text-[14px] font-semibold text-blk break-words">{r.party || '—'}</div>
+                        <div className="text-[12.5px] text-g600">{fmtDate(r.date)}</div>
+                      </div>
+                      {r.outward !== null ? (
+                        <button type="button" title="Open this outward entry"
+                          onClick={() => navigate(`/stock-movements/new-outward?movementId=${encodeURIComponent(r.m.id)}`)}
+                          className="shrink-0 h-10 px-3 rounded-[4px] border border-g200 font-mono text-[12.5px] font-bold text-[#2563EB] underline underline-offset-2">
+                          {r.m.doNumber || 'Open'}
+                        </button>
+                      ) : <span className="shrink-0 font-mono text-[11px] font-bold uppercase tracking-[1px] text-[#0B5C2A] bg-[#E8F5E9] rounded-[3px] px-2 py-1">Inward</span>}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-g100 text-center">
+                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Inward</div><div className={`font-mono text-[13px] ${r.inward !== null ? 'font-bold text-[#0B5C2A]' : 'text-g400'}`}>{r.inward !== null ? `+${brl(r.inward)}` : '—'}</div></div>
+                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Outward</div><div className={`font-mono text-[13px] ${r.outward !== null ? 'text-g700' : 'text-g400'}`}>{r.outward !== null ? brl(r.outward) : '—'}</div></div>
+                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Balance</div><div className={`font-mono text-[13px] font-bold ${r.balance === null ? 'text-g400' : r.balance <= 0 ? 'text-red-mrt' : 'text-blk'}`}>{r.balance === null ? '—' : brl(r.balance)}</div>
+                        {r.mismatch !== null && <div className="text-[10.5px] font-bold uppercase text-amber-800">mismatch · {brl(r.mismatch)}</div>}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0 max-md:hidden">
               {/* 2026-10-06: fixed layout + explicit widths so headers and cells line
                   up and the columns don't spread out. Party Name takes the rest
                   (at least 260px — the table's min-width is the sum of the columns). */}
@@ -363,9 +400,9 @@ export function StockRegister() {
               </table>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-4 px-6 pt-2 pb-5 text-[11px] text-g500 flex-wrap">
+          <div className="flex items-center justify-between gap-4 px-6 pt-2 pb-5 text-[11px] text-g500 flex-wrap max-md:px-4 max-md:text-[12px] max-md:gap-2">
             <span>Click a Lot No on Stock Summary to open its Stock Book · inward and outward entries in date order · DO No opens the outward entry</span>
-            <span className="font-mono text-[10.5px] text-blk font-bold whitespace-nowrap">Total inward (filtered): {brl(shownInwardTotal)} · Total outward (filtered): {brl(shownOutwardTotal)}</span>
+            <span className="font-mono text-[10.5px] text-blk font-bold whitespace-nowrap max-md:whitespace-normal max-md:text-[12px]">Total inward (filtered): {brl(shownInwardTotal)} · Total outward (filtered): {brl(shownOutwardTotal)}</span>
           </div>
           <FloatingHorizontalScrollbar containerRef={tableScrollRef} />
           <FloatingVerticalScrollbar containerRef={tableScrollRef} horizontalContainerRef={tableScrollRef} />

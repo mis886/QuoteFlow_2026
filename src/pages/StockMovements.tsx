@@ -144,7 +144,8 @@ const outwardTypeOf = (m: StockMovement): OutwardType =>
     : 'not_set';
 const OUTWARD_TYPE_LABEL: Record<OutwardType, string> = { delivery: 'Delivery', self_pickup: 'Self Pickup', direct_transporter: 'Direct Transporter', warehouse_transfer: 'Warehouse Transfer', not_set: 'Not Set' };
 
-const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
+// max-md: ≈40px pills that keep their width in a sideways-scrolling row (phones only).
+const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
 
 const num = (v?: number) => (v === undefined || v === null ? '—' : v.toLocaleString('en-IN'));
 
@@ -425,9 +426,41 @@ export function StockMovements() {
   }, [activeOutward, search, outwardSub, outwardType, data.orders]);
   const shownCount = tab === 'outward' ? filteredDos.length : filtered.length;
 
+  // Phone cards (the tables are hidden under 768px). Same Edit / Delete as the rows.
+  const OUT_DOT: Record<OutwardType, string> = { delivery: 'bg-sN', self_pickup: 'bg-[#7C3AED]', direct_transporter: 'bg-[#0E7490]', warehouse_transfer: 'bg-[#B45309]', not_set: 'bg-g400' };
+  const phoneEmpty = (text: string) => <div className="bg-white border border-g200 rounded-[6px] p-6 text-center text-g400 text-[13px]">{text}</div>;
+  const phoneCard = (o: {
+    key: string; no: string; date: string; inward: boolean; party: string; product: string; lot: string; qty: string;
+    warehouse?: string; type?: OutwardType; editPath: string; m: StockMovement; extra?: string;
+  }) => (
+    <div key={o.key} className="bg-white border border-g200 rounded-[6px] p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-mono text-[13px] font-bold text-red-mrt break-words">{o.no}</div>
+          <div className="text-[12.5px] text-g600">{o.date}</div>
+        </div>
+        <span className={`shrink-0 font-mono text-[10.5px] font-bold uppercase tracking-[1px] rounded-[3px] px-2 py-1 ${o.inward ? 'bg-[#E8F5E9] text-[#0B5C2A]' : 'bg-[#EAF2FF] text-[#1E4FA8]'}`}>{o.inward ? 'Inward' : 'Outward'}</span>
+      </div>
+      <div className="text-[14px] font-semibold text-blk leading-snug break-words mt-1">{o.party || '—'}</div>
+      <div className="text-[13px] text-g700 break-words">{o.product}{o.lot ? <span className="font-mono text-g500"> · {o.lot}</span> : null}</div>
+      {o.extra && <div className="text-[12px] text-g500">{o.extra}</div>}
+      <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12.5px] text-g600">
+        <span className="font-mono font-bold text-blk">{o.qty}</span>
+        {o.warehouse && <span>{o.warehouse}</span>}
+        {o.type && <span className="inline-flex items-center gap-1.5 bg-g100 border border-g200 rounded-full px-2 py-[1px] text-[12px]"><span className={`w-[7px] h-[7px] rounded-full ${OUT_DOT[o.type]}`} />{OUTWARD_TYPE_LABEL[o.type]}</span>}
+      </div>
+      <div className="flex items-center gap-2 mt-2.5 [&_button]:h-10 [&_button]:px-4">
+        <Button size="sm" variant="secondary" onClick={() => navigate(o.editPath)}>Edit</Button>
+        {canDelete && <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteTarget(o.m)}>Delete</Button>}
+        {(o.m.updated_by || o.m.created_by) && <span className="ml-auto text-[11px] font-mono text-g400 truncate">{doerLabel(o.m.updated_by || o.m.created_by, data.roster)}</span>}
+      </div>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
-      <div className="pt-5 px-6">
+    // Phones (max-md): the whole page scrolls in <main>; tabs/pills scroll sideways; cards instead of tables.
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
+      <div className="pt-5 px-6 max-md:px-4">
         <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Inventory</div>
         <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight flex items-center gap-2">
           <ArrowLeftRight size={20} className="text-red-mrt shrink-0" />
@@ -436,8 +469,8 @@ export function StockMovements() {
         <p className="text-xs text-g500 mt-1 font-light">Inward &amp; outward stock entries, replacing the Stock Inward and Delivery Order Sale Google Forms.</p>
       </div>
 
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-4">
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-4 max-md:px-4 max-md:[&>button]:h-10 max-md:[&>button]:min-w-10 max-md:[&>button]:text-[13px]">
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto max-md:[&>div]:py-[9px] max-md:[&>div]:text-[13px] max-md:[&>div]:shrink-0">
           <div
             onClick={() => switchTab('inward')}
             className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${tab === 'inward' ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
@@ -460,16 +493,16 @@ export function StockMovements() {
 
         {tab !== 'finished' && (
           <>
-            <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>
+            <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
 
-            <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+            <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:basis-full max-md:min-w-0 max-md:h-10">
               <Search size={11} className="text-g400 shrink-0" />
               <input
                 type="text"
                 placeholder="Lot no., product, warehouse..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+                className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
               />
             </div>
 
@@ -502,13 +535,13 @@ export function StockMovements() {
               <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
             </button>
 
-            <div className="ml-auto font-mono text-[10px] text-g500">{shownCount} {tab === 'outward' ? `DO${shownCount === 1 ? '' : 's'}` : `entr${shownCount === 1 ? 'y' : 'ies'}`}</div>
+            <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">{shownCount} {tab === 'outward' ? `DO${shownCount === 1 ? '' : 's'}` : `entr${shownCount === 1 ? 'y' : 'ies'}`}</div>
           </>
         )}
       </div>
 
       {tab === 'outward' && (
-        <div className="flex items-center gap-2 px-6 py-2 bg-white border-b border-g200 flex-wrap">
+        <div className="flex items-center gap-2 px-6 py-2 bg-white border-b border-g200 flex-wrap max-md:px-4 max-md:[&>div]:w-full max-md:[&>div]:overflow-x-auto">
           <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
             <div onClick={() => switchOutwardSub('saved')} className={pillCls(outwardSub === 'saved')}>
               Saved ({savedCount})
@@ -517,7 +550,7 @@ export function StockMovements() {
               Email Sent ({emailSentCount})
             </div>
           </div>
-          <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>
+          <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
           <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
             <div onClick={() => switchOutwardType('delivery')} className={`flex items-center gap-1.5 ${pillCls(outwardType === 'delivery')}`}>
               <span className="w-[7px] h-[7px] rounded-full bg-sN shrink-0" /> Delivery ({deliveryCount})
@@ -543,8 +576,18 @@ export function StockMovements() {
       {tab === 'finished' ? (
         <FinishedLotsTable />
       ) : tab === 'outward' ? (
-        <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0">
-          <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0">
+        <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 max-md:px-4 max-md:flex-none">
+          <div className="md:hidden flex flex-col gap-2">
+            {loading ? phoneEmpty('Loading…')
+              : filteredDos.length === 0 ? phoneEmpty(search.trim() ? 'No outward entries match this filter' : `No ${OUTWARD_TYPE_LABEL[outwardType]} outward entries ${isEmailSentSub ? 'emailed yet' : 'saved'}`)
+              : filteredDos.map(g => { const m = g.head; const multi = g.lines.length > 1; return phoneCard({
+                key: m.id, no: `DO ${m.doNumber || '—'}`, date: fmtDate(m.doDate), inward: false, party: doPartyName(m),
+                product: doProducts(g), lot: doField(g, l => l.whLotNo), m, editPath: `/stock-movements/new-outward?movementId=${m.id}`,
+                qty: `${multi ? doBarrels(g) : (m.numArticles || '—')} brl · ${num(multi ? doQty(g) : m.totalQty)} ${multi ? '' : (m.weightType || '')}`.trim(),
+                warehouse: m.warehouse, type: outwardTypeOf(m), extra: multi ? `${g.lines.length} products` : undefined,
+              }); })}
+          </div>
+          <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0 max-md:hidden">
             <table className="w-full border-collapse text-[12px]">
               <thead className="bg-g100">
                 <tr>
@@ -633,8 +676,19 @@ export function StockMovements() {
           <FloatingVerticalScrollbar containerRef={tableScrollRef} horizontalContainerRef={tableScrollRef} />
         </div>
       ) : (
-        <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0">
-          <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0">
+        <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 max-md:px-4 max-md:flex-none">
+          <div className="md:hidden flex flex-col gap-2">
+            {loading ? phoneEmpty('Loading…')
+              : filtered.length === 0 ? phoneEmpty('No inward entries match this filter')
+              : filtered.map(m => phoneCard({
+                key: m.id, no: m.whLotNo ? `Lot ${m.whLotNo}` : 'Inward', date: fmtDate(m.inwardDate), inward: true,
+                party: m.make || '', product: m.productName || '—', lot: m.factLotNo ? `Factory ${m.factLotNo}` : '', m,
+                editPath: `/stock-movements/new?movementId=${m.id}`,
+                qty: `${m.noOfBarrels || '—'} brl · ${num(m.totalQty)} ${m.mou || ''}`.trim(), warehouse: m.warehouse,
+                extra: [m.packingDetail && `Packing ${m.packingDetail}`, m.packingType, m.remark].filter(Boolean).join(' · ') || undefined,
+              }))}
+          </div>
+          <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0 max-md:hidden">
             <table className="w-full border-collapse text-[12px]">
               <thead className="bg-g100">
                 <tr>

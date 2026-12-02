@@ -161,7 +161,8 @@ const packingOf = (l: StockLot): number | null => {
 };
 const hasPacking = (l: StockLot) => packingOf(l) !== null;
 // Same pill look as Stock Register's [Stock Summary] [Stock Book] toggle.
-const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
+// max-md: ≈40px pills that keep their width in a sideways-scrolling row (phones only).
+const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
 // Indian commas, up to 1 decimal.
 const fmt1 = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 1 });
 // MOU groups: Kg and Ltr spellings merge; anything else stays as written.
@@ -384,44 +385,46 @@ export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
   );
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
-      <div className="px-6 mt-3 shrink-0">
-        <div className="flex items-baseline gap-2 mb-1.5">
-          <span className="font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500">COA missing</span>
-          <span className="text-[10.5px] text-g400">pending since inward date · click a card to see those lots</span>
+    // Phones (max-md only — the laptop table below is unchanged): flows with the page,
+    // COA cards + pills scroll sideways, one card per lot instead of the wide table.
+    <div className="flex flex-col flex-1 min-h-0 max-md:flex-none">
+      <div className="px-6 mt-3 shrink-0 max-md:px-4">
+        <div className="flex items-baseline gap-2 mb-1.5 max-md:flex-wrap max-md:gap-y-0">
+          <span className="font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500 max-md:text-[10.5px]">COA missing</span>
+          <span className="text-[10.5px] text-g400 max-md:text-[12px]">pending since inward date · click a card to see those lots</span>
         </div>
-        <div className="grid grid-cols-6 gap-2">
+        <div className="grid grid-cols-6 gap-2 max-md:flex max-md:overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-1">
           {coaCards.map(c => (
             <button
               key={c.key}
               type="button"
               aria-pressed={coaFilter === c.key}
               onClick={() => pickCoaFilter(coaFilter === c.key ? null : c.key)}
-              className={`text-left border border-g200 rounded-[6px] px-3 py-1.5 min-w-0 transition-opacity hover:opacity-85 ${c.cls} ${coaFilter === c.key ? 'outline-2 outline-current' : ''}`}
+              className={`text-left border border-g200 rounded-[6px] px-3 py-1.5 min-w-0 transition-opacity hover:opacity-85 max-md:w-[124px] max-md:shrink-0 max-md:py-2 ${c.cls} ${coaFilter === c.key ? 'outline-2 outline-current' : ''}`}
             >
-              <div className="font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase opacity-80 truncate">{c.label}</div>
+              <div className="font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase opacity-80 truncate max-md:text-[10px]">{c.label}</div>
               <div className="text-[22px] font-bold leading-tight">{loading ? '…' : c.count}</div>
-              <div className="text-[10px] opacity-75 truncate">{c.sub}</div>
+              <div className="text-[10px] opacity-75 truncate max-md:text-[12px]">{c.sub}</div>
             </button>
           ))}
         </div>
       </div>
 
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-3">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-3 max-md:px-4 max-md:[&>button]:h-10 max-md:[&>button]:min-w-10 max-md:[&>button]:text-[12.5px]">
         {tabs}
-        {tabs && <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>}
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        {tabs && <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>}
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:basis-full max-md:min-w-0 max-md:h-10">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Lot no., product, make..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]" role="group" aria-label="Warehouse">
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto" role="group" aria-label="Warehouse">
           <div role="button" aria-pressed={!wh} onClick={() => pickWh(null)} className={pillCls(!wh)}>All</div>
           {WAREHOUSES.map(w => (
             <div key={w.key} role="button" aria-pressed={wh === w.key} onClick={() => pickWh(w.key)} className={pillCls(wh === w.key)}>{w.key}</div>
@@ -454,11 +457,93 @@ export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
           <Download size={12} /> Download CSV
         </button>
 
-        <div className="ml-auto font-mono text-[10px] text-g500">{filtered.length} lots</div>
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">{filtered.length} lots</div>
       </div>
 
-      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0">
-        <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0">
+      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 max-md:px-4 max-md:flex-none">
+        {/* Phones: one card per lot — available quantity big, the other columns in a small 2-column grid. */}
+        <div className="md:hidden flex flex-col gap-2">
+          {loading ? (
+            <div className="bg-white border border-g200 rounded-[6px] p-6 text-center text-g400 text-[13px]">Loading…</div>
+          ) : filtered.length === 0 ? (
+            <div className="bg-white border border-g200 rounded-[6px] p-6 text-center text-g400 text-[13px]">No stock lots match this filter</div>
+          ) : (
+            <>
+              <div className="bg-g100 border border-g200 rounded-[6px] px-3 py-2 text-[12.5px] text-blk">
+                <span className="font-mono text-[10.5px] font-bold uppercase tracking-[1px] text-g500 mr-1.5">Total{wh ? ` · ${wh}` : ''}</span>
+                <span className="font-semibold">{filtered.length.toLocaleString('en-IN')} lots · {fmt1(totals.barrels)} barrels</span>
+                {totals.qtyText && <span className="font-mono font-bold"> · {totals.qtyText}</span>}
+                {totals.noPacking.length > 0 && <div className="text-[12px] font-semibold text-amber-700 mt-0.5">{totals.noPacking.length} lot{totals.noPacking.length === 1 ? ' has' : 's have'} no Packing — quantity not counted</div>}
+              </div>
+              {filtered.map(l => {
+                const isDepleted = l.quantity === 0;
+                const stocked = WAREHOUSES.filter(w => (Number(l[w.field]) || 0) !== 0);
+                const coaMissing = !isCoaNotRequired(l.productName) && isCoaMissing(l);
+                const lbl = 'font-mono text-[10px] uppercase tracking-[1px] text-g400';
+                const cell = (label: string, value: React.ReactNode) => (
+                  <div className="min-w-0"><div className={lbl}>{label}</div><div className="text-[12.5px] text-g700 break-words">{value}</div></div>
+                );
+                return (
+                  <div key={l.id} className="bg-white border border-g200 rounded-[6px] p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        {l.whLotNo && onOpenLot ? (
+                          <button type="button" onClick={() => onOpenLot(l.whLotNo!)} title="Open this lot's Stock Book"
+                            className="font-mono text-[13px] font-bold text-red-mrt underline underline-offset-2 min-h-[32px]">{l.whLotNo}</button>
+                        ) : <span className="font-mono text-[13px] font-bold text-red-mrt">{l.whLotNo || '—'}</span>}
+                        <div className="text-[14px] font-semibold text-blk leading-snug break-words">{l.productName}</div>
+                        <div className="text-[12.5px] text-g600 mt-0.5">
+                          {stocked.length ? stocked.map(w => `${w.key} ${num(l[w.field] as number | undefined)}`).join(' · ') : 'No barrels in any warehouse'}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-[22px] font-bold leading-none text-blk font-mono">{num(rowQty(l))}</div>
+                        <div className="text-[12px] text-g500 mt-0.5">{l.mou || 'qty'} · {fmt1(rowBarrels(l))} brl</div>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 mt-2.5 pt-2.5 border-t border-g100">
+                      {cell('Opening stock', l.noOfBarrels && l.noOfBarrels !== '0' ? l.noOfBarrels : '—')}
+                      {cell('Inward date', fmtDate(l.inwardDate))}
+                      {cell('Packing', l.packing != null ? num(l.packing) : (l.packingDetail || '—'))}
+                      {cell('Packing type', l.packingType || '—')}
+                      {cell('Factory lot', l.factLotNo || '—')}
+                      {cell('Product code', l.productCode || '—')}
+                      {cell('Make', l.make || '—')}
+                      {cell('Sample off', l.sampleOff ? 'Yes' : 'No')}
+                      {cell('COA', isCoaNotRequired(l.productName) ? 'N/A' : coaMissing ? (() => {
+                        const days = coaAgeDays(l);
+                        const bucket = COA_BUCKETS.find(b => b.key === coaAgeBucket(l))!;
+                        return (
+                          <button type="button" onClick={() => setCoaLot(l)}
+                            className={`inline-flex items-center h-8 px-2.5 rounded-full border text-[11px] font-bold ${bucket.pill}`}>
+                            MISSING · {days === null ? 'no date' : `${days} day${days === 1 ? '' : 's'}`}
+                          </button>
+                        );
+                      })() : (
+                        <span className="inline-flex items-center gap-1 max-w-full">
+                          {l.coaUrl?.trim()
+                            ? <a href={l.coaUrl} target="_blank" rel="noopener noreferrer" className="text-red-mrt underline truncate">{l.coaFile || 'View PDF'}</a>
+                            : <span className="truncate">{l.coaFile}</span>}
+                          {isAdmin && (
+                            <button type="button" title="Change COA" onClick={() => setCoaLot(l)} className="shrink-0 w-9 h-9 -my-2 flex items-center justify-center text-g400"><Pencil size={13} /></button>
+                          )}
+                        </span>
+                      ))}
+                      {l.remark && cell('Remark', l.remark)}
+                    </div>
+                    {isDepleted && (
+                      <button type="button" onClick={() => handleFinish(l)} title="Move this fully depleted lot to Finished Lots"
+                        className="mt-2.5 w-full h-11 inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-blk text-white text-[13px] font-bold">
+                        <PackageCheck size={14} /> Finished Lot
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </div>
+        <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0 max-md:hidden">
           <table className="w-full border-collapse text-[12px]">
             <thead className="bg-g100">
               <tr>
