@@ -5,6 +5,7 @@ import { cn } from '../lib/utils';
 import { useAppStore } from '../store';
 import { supabase } from '../lib/supabase';
 import { canViewBhiwandi, countLateSteps } from '../lib/bhiwandiFlow';
+import { useIsPhone } from '../hooks/useIsPhone';
 
 export function useSidebarCollapse() {
   const location = useLocation();
@@ -15,8 +16,15 @@ export function useSidebarCollapse() {
   return { collapsed, setCollapsed };
 }
 
-export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+export function Sidebar({ collapsed: collapsedSetting, onToggle, mobileOpen = false, onMobileClose }: {
+  collapsed: boolean; onToggle: () => void;
+  // Phones (< md): slide-in drawer state, owned by Layout (☰ in the Topbar opens it).
+  mobileOpen?: boolean; onMobileClose?: () => void;
+}) {
   const location = useLocation();
+  // On a phone the drawer always shows full labels (never the 48px icon rail).
+  const isPhone = useIsPhone();
+  const collapsed = isPhone ? false : collapsedSetting;
   const { data, user, logout, isAdmin, canSeeEnqQuote } = useAppStore();
   const [logoError, setLogoError] = useState(false);
 
@@ -68,9 +76,18 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
   const userName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'User';
 
   return (
-    <aside className={cn(
+    <>
+    {/* Phones: dark see-through backdrop behind the open drawer; a tap closes it. */}
+    {mobileOpen && <div className="md:hidden fixed inset-0 z-[90] bg-black/45" onClick={onMobileClose} aria-hidden="true" />}
+    <aside
+      // Phones: tapping any menu item closes the drawer (also on the page you're already on).
+      onClick={e => { if (isPhone && (e.target as HTMLElement).closest('a')) onMobileClose?.(); }}
+      className={cn(
       "bg-dark flex flex-col border-r border-white/5 transition-all duration-300 shrink-0 overflow-hidden h-full",
-      collapsed ? "w-[48px] min-w-[48px]" : "w-[220px] min-w-[220px]"
+      collapsed ? "w-[48px] min-w-[48px]" : "w-[220px] min-w-[220px]",
+      // Phones only (max-md): fixed slide-in drawer from the left, hidden until ☰ is tapped.
+      "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-[95] max-md:w-[272px] max-md:min-w-[272px] max-md:max-w-[85vw] max-md:shadow-2xl",
+      mobileOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full max-md:invisible"
     )}>
       {/* Header */}
       <div className={cn(
@@ -183,16 +200,17 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
           </>
         )}
 
-        {/* Collapse toggle at bottom of rail */}
+        {/* Collapse toggle at bottom of rail (desktop only — phones use the drawer) */}
         <button
           onClick={onToggle}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="w-8 h-8 flex items-center justify-center rounded-[5px] text-white/30 hover:bg-white/5 hover:text-white/70 transition-colors"
+          className="w-8 h-8 flex items-center justify-center rounded-[5px] text-white/30 hover:bg-white/5 hover:text-white/70 transition-colors max-md:hidden"
         >
           {collapsed ? <ChevronRight size={13} /> : <ChevronLeft size={13} />}
         </button>
       </div>
     </aside>
+    </>
   );
 }
 
@@ -213,7 +231,7 @@ function NavItem({
       data-tour={dataTour}
       title={collapsed ? label : undefined}
       className={cn(
-        "flex items-center gap-2.5 py-2 rounded-[5px] text-[13px] transition-colors relative mb-px group overflow-hidden",
+        "flex items-center gap-2.5 py-2 rounded-[5px] text-[13px] transition-colors relative mb-px group overflow-hidden max-md:py-[11px] max-md:text-[14px]",
         collapsed ? "justify-center px-0 mx-2" : "px-2.5 mx-0",
         active ? "bg-red-mrt/15 text-white" : "text-white/40 hover:bg-white/5 hover:text-white/80"
       )}

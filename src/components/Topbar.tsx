@@ -1,6 +1,6 @@
 import { fmtIST } from '../lib/utils';
 import React, { useState } from 'react';
-import { Search, RefreshCw, UserCircle2, X, LogOut } from 'lucide-react';
+import { Search, RefreshCw, UserCircle2, X, LogOut, Menu } from 'lucide-react';
 import { SlaNotificationBell } from './SlaNotificationBell';
 import { GlobalSearchResults } from './GlobalSearchResults';
 import { useLocation } from 'react-router-dom';
@@ -19,12 +19,23 @@ const PATH_TITLES: Record<string, string> = {
   '/settings': 'Settings',
   '/fms': 'FMS',
 };
+// Phones only: the title is the only "where am I" on the small Topbar, so pages
+// missing from PATH_TITLES get their real name there (desktop breadcrumb unchanged).
+const PHONE_TITLES: Record<string, string> = {
+  ...PATH_TITLES,
+  '/bhiwandi': 'Bhiwandi', '/dispatch': 'Dispatch', '/followups': 'Follow-Ups', '/sampling': 'Sampling',
+  '/tickets': 'Tickets', '/history': 'History', '/stock-register': 'Stock Register', '/stock-movements': 'Stock Movements',
+  '/doer-kpi': 'Doer KPI', '/intelligence': 'Customer Intel',
+};
 
-export function Topbar() {
+export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const location = useLocation();
   const { globalSearchQuery, setGlobalSearchQuery, syncGmailEnquiries, data, activeDoer, user, salesIdentity, setSalesIdentity, canSeeEnqQuote } = useAppStore();
   const [isSyncing, setIsSyncing] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  // Phones: the search box is a 🔍 button that opens a full-width search row.
+  const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
+  const closePhoneSearch = () => { setPhoneSearchOpen(false); setSearchFocused(false); };
 
   const basePath = '/' + location.pathname.split('/')[1];
   const title = PATH_TITLES[basePath] || 'Dashboard';
@@ -43,12 +54,47 @@ export function Topbar() {
     : null;
 
   return (
-    <header className="h-[50px] bg-white border-b border-g200 flex items-center px-5 gap-2.5 shrink-0">
-      <div className="text-[13px] text-g500">
-        Himalaya TerpenesEQ <span className="text-g300 mx-1">/</span> <strong className="text-blk font-semibold">{title}</strong>
+    <header className="h-[50px] bg-white border-b border-g200 flex items-center px-5 gap-2.5 shrink-0 max-md:px-2 max-md:gap-1.5 max-md:relative">
+      {/* Phones: ☰ opens the sidebar drawer. */}
+      <button type="button" onClick={onOpenMenu} aria-label="Open menu" title="Menu"
+        className="md:hidden w-10 h-10 -ml-0.5 flex items-center justify-center rounded-[5px] text-blk hover:bg-g100 shrink-0">
+        <Menu size={20} />
+      </button>
+      <div className="text-[13px] text-g500 max-md:min-w-0 max-md:truncate max-md:text-[15px]">
+        <span className="max-md:hidden">Himalaya TerpenesEQ <span className="text-g300 mx-1">/</span> </span><strong className="text-blk font-semibold max-md:hidden">{title}</strong>
+        <strong className="text-blk font-semibold md:hidden">{PHONE_TITLES[basePath] || title}</strong>
       </div>
 
-      <div className="relative ml-auto flex items-center gap-2 bg-g100 border border-g200 rounded-[5px] px-2.5 h-[30px] w-[200px] transition-all focus-within:bg-white focus-within:border-g400 focus-within:ring-[3px] focus-within:ring-red-lt">
+      {/* Phones: 🔍 button instead of the search box. */}
+      <button type="button" onClick={() => setPhoneSearchOpen(true)} aria-label="Search" title="Search everywhere"
+        className="md:hidden ml-auto w-10 h-10 flex items-center justify-center rounded-[5px] text-g600 hover:bg-g100 shrink-0">
+        <Search size={18} />
+      </button>
+      {phoneSearchOpen && (
+        <div className="md:hidden absolute inset-0 z-[80] bg-white flex items-center gap-1.5 px-2">
+          <div className="relative flex-1 flex items-center gap-2 bg-g100 border border-g200 rounded-[5px] px-2.5 h-[40px] focus-within:bg-white focus-within:border-g400">
+            <Search size={14} className="text-g400 shrink-0" />
+            <input
+              type="text"
+              autoFocus
+              placeholder="Search everywhere..."
+              value={globalSearchQuery}
+              onChange={(e) => setGlobalSearchQuery(e.target.value)}
+              onFocus={() => setSearchFocused(true)}
+              className="bg-transparent border-none outline-none font-sans text-[15px] text-blk w-full placeholder:text-g400"
+            />
+            {searchFocused && globalSearchQuery.trim() && (
+              <GlobalSearchResults query={globalSearchQuery} onNavigate={() => { setGlobalSearchQuery(''); closePhoneSearch(); }} />
+            )}
+          </div>
+          <button type="button" onClick={() => { setGlobalSearchQuery(''); closePhoneSearch(); }} aria-label="Close search"
+            className="w-10 h-10 flex items-center justify-center rounded-[5px] text-g600 hover:bg-g100 shrink-0">
+            <X size={20} />
+          </button>
+        </div>
+      )}
+
+      <div className="relative ml-auto flex items-center gap-2 bg-g100 border border-g200 rounded-[5px] px-2.5 h-[30px] w-[200px] transition-all focus-within:bg-white focus-within:border-g400 focus-within:ring-[3px] focus-within:ring-red-lt max-md:hidden">
         <Search size={12} className="text-g400 shrink-0" />
         <input
           type="text"
@@ -80,7 +126,7 @@ export function Topbar() {
           onClick={handleSync}
           disabled={isSyncing}
           title={lastSync ? `Last synced ${lastSync}` : 'Sync Gmail enquiries'}
-          className={`h-[30px] flex items-center gap-1.5 px-2.5 rounded-[5px] border text-[11px] font-medium transition-colors disabled:opacity-60 ${
+          className={`h-[30px] flex items-center gap-1.5 px-2.5 rounded-[5px] border text-[11px] font-medium transition-colors disabled:opacity-60 max-md:hidden ${
             hasActiveToken()
               ? 'bg-green-50 border-green-200 text-green-700 hover:bg-green-100'
               : 'bg-g100 border-g200 text-g500 hover:bg-g200'
@@ -95,7 +141,7 @@ export function Topbar() {
       {activeDoer && (
         <div
           title={`Signed in as ${activeDoer.display_name} (${activeDoer.role})`}
-          className="h-[30px] flex items-center gap-1.5 px-2.5 rounded-[5px] border border-g200 bg-g100 text-[11px] font-medium text-g600"
+          className="h-[30px] flex items-center gap-1.5 px-2.5 rounded-[5px] border border-g200 bg-g100 text-[11px] font-medium text-g600 max-md:hidden"
         >
           <UserCircle2 size={13} className="text-red-mrt shrink-0" />
           <span className="hidden md:inline max-w-[120px] truncate">{activeDoer.display_name}</span>
@@ -111,7 +157,7 @@ export function Topbar() {
       {!activeDoer && salesIdentity && user?.email?.toLowerCase() === SALES_EMAIL && (
         <div
           title={`Signed in as ${salesIdentity}`}
-          className="h-[30px] flex items-center gap-1 pl-2.5 pr-1.5 rounded-[5px] border border-g200 bg-g100 text-[11px] font-medium text-g600"
+          className="h-[30px] flex items-center gap-1 pl-2.5 pr-1.5 rounded-[5px] border border-g200 bg-g100 text-[11px] font-medium text-g600 max-md:hidden"
         >
           <UserCircle2 size={13} className="text-red-mrt shrink-0" />
           <span className="hidden md:inline max-w-[120px] truncate">{salesIdentity}</span>

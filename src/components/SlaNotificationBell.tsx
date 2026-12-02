@@ -82,7 +82,7 @@ export function SlaNotificationBell() {
       <button
         type="button"
         title="Notifications"
-        className="w-[30px] h-[30px] rounded-[5px] border border-g200 bg-transparent flex items-center justify-center cursor-pointer transition-colors hover:bg-g100 relative"
+        className="w-[30px] h-[30px] rounded-[5px] border border-g200 bg-transparent flex items-center justify-center cursor-pointer transition-colors hover:bg-g100 relative max-md:w-10 max-md:h-10"
       >
         <Bell size={14} className="text-g500" />
       </button>
@@ -96,7 +96,7 @@ export function SlaNotificationBell() {
         title={`${total} SLA alerts`}
         onClick={() => setOpen(o => !o)}
         className={cn(
-          "w-[30px] h-[30px] rounded-[5px] border flex items-center justify-center cursor-pointer transition-colors relative",
+          "w-[30px] h-[30px] rounded-[5px] border flex items-center justify-center cursor-pointer transition-colors relative max-md:w-10 max-md:h-10",
           open ? "bg-red-lt border-red-mrt/30" : "border-g200 bg-transparent hover:bg-g100"
         )}
       >
@@ -109,7 +109,7 @@ export function SlaNotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-[calc(100%+6px)] w-[380px] bg-white border border-g200 rounded-[6px] shadow-[0_8px_32px_rgba(0,0,0,0.12)] z-[200] overflow-hidden">
+        <div className="absolute right-0 top-[calc(100%+6px)] w-[380px] bg-white border border-g200 rounded-[6px] shadow-[0_8px_32px_rgba(0,0,0,0.12)] z-[200] overflow-hidden max-md:fixed max-md:left-2 max-md:right-2 max-md:top-[56px] max-md:w-auto max-md:max-h-[calc(100vh-72px)] max-md:overflow-y-auto">
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-g150 bg-g50">
             <div>

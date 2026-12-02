@@ -91,7 +91,7 @@ export function GlobalSearchResults({ query, onNavigate }: { query: string; onNa
   return (
     <div
       onMouseDown={(e) => e.preventDefault()}
-      className="absolute top-[36px] left-0 w-[360px] max-h-[420px] overflow-y-auto bg-white border border-g200 rounded-[6px] shadow-lg z-50"
+      className="absolute top-[36px] left-0 w-[360px] max-h-[420px] overflow-y-auto bg-white border border-g200 rounded-[6px] shadow-lg z-50 max-md:fixed max-md:left-2 max-md:right-2 max-md:top-[54px] max-md:w-auto max-md:max-h-[70vh]"
     >
       {groups.length === 0 ? (
         <div className="px-3 py-4 text-[12px] text-g400 text-center">No results for "{trimmed}"</div>

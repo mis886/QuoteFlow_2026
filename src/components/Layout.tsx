@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Sidebar, useSidebarCollapse } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -13,6 +14,10 @@ export function Layout() {
   const { loading, attachmentModal, closeAttachmentModal, isReadOnlyUser, canSeeEnqQuote } = useAppStore();
   const { collapsed, setCollapsed } = useSidebarCollapse();
   const location = useLocation();
+  // Phones (< md): the sidebar is a slide-in drawer opened from the Topbar's ☰,
+  // closed again on any page change. Desktop never uses this state.
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => { setMobileNavOpen(false); }, [location.pathname, location.search]);
   // Whole-app view-only mode is enforced here for every routed page in one
   // place — except New Dispatch Entry, which contains the one field
   // (LR, in Dispatch → Sent) that stays editable for this same read-only
@@ -31,11 +36,11 @@ export function Layout() {
 
   return (
     <div className="flex w-full h-screen overflow-hidden">
-      <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} />
+      <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(c => !c)} mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-cream relative">
-        <Topbar />
+        <Topbar onOpenMenu={() => setMobileNavOpen(true)} />
         {isReadOnlyUser && !onBhiwandiPage && (
-          <div className="shrink-0 bg-amber-50 border-b border-amber-200 text-amber-800 text-[11px] font-semibold px-4 py-1.5 text-center">
+          <div className="shrink-0 bg-amber-50 border-b border-amber-200 text-amber-800 text-[11px] font-semibold px-4 py-1.5 text-center max-md:text-[12px] max-md:px-3 max-md:leading-snug max-md:break-words">
             View-only access — changes can't be saved here (except the LR document in Dispatch → Sent and the Bhiwandi steps)
           </div>
         )}
