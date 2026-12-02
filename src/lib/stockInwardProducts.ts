@@ -181,6 +181,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01876', name: 'PINE OIL 85 (CST)', billingName: 'PINE OIL 85' },
   { code: 'HT01877', name: 'PINE OIL Super 85', billingName: 'PINE OIL 85' },
   { code: 'HT01880', name: 'PINE OIL 80(OTHPTerpi)', billingName: 'PINE OIL 80' },
+  { code: 'HT01890', name: 'Pine Oil', billingName: 'Pine Oil' }, // 2026-12-02 user: plain Pine Oil in line items
   { code: 'HT01899', name: 'Pine Oil Special', billingName: 'Pine Oil' },
   { code: 'HT01900', name: 'PINE OIL 90 (HP Terpi)', billingName: 'PINE OIL 90' },
   { code: 'HT01910', name: 'Pine Tar 100 (GTO)', billingName: 'Pine Tar' },
