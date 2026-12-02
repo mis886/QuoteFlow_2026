@@ -22,7 +22,7 @@ const COLUMNS = ['Company', 'Source', 'Contact', 'Mobile', 'City / State', 'Enq 
 // so the table never needs a sideways scroll bar.
 const WRAPPABLE_HEADERS = new Set(['Enq / Orders', 'Order Value (Total)']);
 
-const selectCls = 'select-filter font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none';
+const selectCls = 'select-filter font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none max-md:h-10 max-md:grow max-md:basis-[calc(50%-4px)] max-md:min-w-0 max-md:text-[16px]';
 
 // orders = every order (Enq / Orders column); countedOrders + orderValue skip
 // Lost orders (LEAD_EXCLUDED_ORDER_STATUSES) — they drive the Order Value
@@ -167,16 +167,44 @@ export function CustomerLeads() {
     }
   };
 
+  // Row actions — shared by the desktop table and the phone cards (same buttons, same handlers).
+  const leadActions = (c: Customer) => (
+    <>
+      {/* Same on every lead — any lead can be promoted at any time.
+          Opens the customer form in promote mode — nothing
+          changes until Save & Promote. */}
+      <Button size="sm" variant="secondary"
+        className="h-[26px] gap-1 border-sW hover:border-sW bg-white text-sW hover:bg-sW/10"
+        title="Move to Customer Master"
+        onClick={() => navigate(`/customers/new?id=${encodeURIComponent(c.id)}&promote=1`)}>
+        <ArrowUp size={10} className="stroke-[2.5]" /> Promote
+      </Button>
+      <Button size="sm" variant="secondary" className="h-[26px] gap-1" title="Edit lead" onClick={() => navigate(`/customers/leads/new?id=${c.id}`)}>
+        <svg viewBox="0 0 24 24" width="10" height="10" stroke="currentColor" strokeWidth="2.5" fill="none"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        Edit
+      </Button>
+      {/* Same Delete as Enquiries / Quotes / Orders (canDeleteRecords). */}
+      {canDelete && (
+        <Button size="sm" variant="ghost" className="h-[26px] text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteTarget(c)}>Delete</Button>
+      )}
+      {/* MIS only — not rendered at all for anyone else. */}
+      {mayMerge && (
+        <Button size="sm" variant="secondary" className="h-[26px] border-lead text-lead-text bg-white hover:bg-lead/10" title="Merge this lead into a Customer Master record" onClick={() => setMergeLead(c)}>Merge into customer…</Button>
+      )}
+    </>
+  );
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
+    // Phones (max-md): the whole page scrolls in <main> (no small inner table scroller).
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
 
       {/* Page header */}
-      <div className="pt-5 px-6">
+      <div className="pt-5 px-6 max-md:px-4">
         <button type="button" onClick={() => navigate('/customers')}
-          className="inline-flex items-center gap-1.5 font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g600 border border-g200 bg-white rounded-[3px] px-2.5 py-1 mb-3 hover:border-lead hover:text-lead-text transition-colors">
+          className="inline-flex items-center gap-1.5 font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g600 border border-g200 bg-white rounded-[3px] px-2.5 py-1 mb-3 hover:border-lead hover:text-lead-text transition-colors max-md:h-10 max-md:text-[11px] max-md:px-3">
           <ArrowLeft size={11} /> Back to Customer Master
         </button>
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-lead-text mb-1">Customer Relation Management</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">
@@ -184,7 +212,7 @@ export function CustomerLeads() {
             </h1>
             <p className="text-xs text-g500 mt-1 font-light">Small-order &amp; IndiaMART buyers · Promote to Customer Master at any time</p>
           </div>
-          <div className="flex items-center gap-2 mt-1 shrink-0">
+          <div className="flex items-center gap-2 mt-1 shrink-0 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>button]:h-11">
             <Button variant="dark" className="gap-2 relative" disabled={importing}>
               <input type="file" accept=".csv" className="absolute inset-0 opacity-0 cursor-pointer w-full" onChange={handleImport} title="Import CSV" />
               {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} className="stroke-2" />}
@@ -203,7 +231,7 @@ export function CustomerLeads() {
             ['Ordered at least once', stats.ordered, 'text-blk'],
           ] as const).map(([label, value, cls]) => (
             <div key={label} className="bg-white border border-g200 rounded-[3px] px-4 py-3">
-              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400">{label}</div>
+              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 max-md:text-[10.5px] max-md:tracking-[0.5px]">{label}</div>
               <div className={`text-[22px] font-bold leading-tight mt-0.5 ${cls}`}>{value}</div>
             </div>
           ))}
@@ -211,12 +239,12 @@ export function CustomerLeads() {
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-3">
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] focus-within:border-lead focus-within:ring-2 focus-within:ring-lead/20">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-3 max-md:px-4">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] focus-within:border-lead focus-within:ring-2 focus-within:ring-lead/20 max-md:h-10 max-md:basis-full max-md:min-w-0">
           <Search size={11} className="text-g400 shrink-0" />
           <input type="text" placeholder="Company, contact, mobile…" value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400" />
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]" />
           {searchQuery && (
             <button type="button" title="Clear search" onClick={() => setSearchQuery('')} className="text-g400 hover:text-blk transition-colors shrink-0">
               <X size={11} />
@@ -238,19 +266,55 @@ export function CustomerLeads() {
         </select>
         {hasFilters && (
           <button type="button" onClick={() => { setSearchQuery(''); setStateFilter(''); setCrmFilter(''); setSourceFilter(''); }}
-            className="flex items-center gap-1 font-mono text-[10px] text-g500 hover:text-lead-text border border-g200 hover:border-lead rounded px-2 h-7 transition-colors whitespace-nowrap">
+            className="flex items-center gap-1 font-mono text-[10px] text-g500 hover:text-lead-text border border-g200 hover:border-lead rounded px-2 h-7 transition-colors whitespace-nowrap max-md:h-10 max-md:text-[12px]">
             <X size={10} /> Clear filters
           </button>
         )}
-        <div className="ml-auto font-mono text-[10px] text-g500">{filtered.length} records</div>
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px] max-md:basis-full max-md:text-right">{filtered.length} records</div>
       </div>
 
       {/* Table — laid out like Quotes (auto column widths, same header and
           cell padding), so columns sit close to their content. Contact is
           capped and truncates; the two longest headers may wrap to a second
           line on narrow screens so nothing scrolls sideways at 1366px. */}
-      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 flex flex-col">
-        <div className="bg-white border border-g200 overflow-auto flex-1 min-h-0">
+      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 flex flex-col max-md:px-4 max-md:flex-none">
+        {/* Phones: one card per lead (tap = open the profile, like the row); buttons below. */}
+        <div className="md:hidden space-y-2">
+          {filtered.length === 0 ? (
+            <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">{leads.length === 0 ? 'No leads yet — click "+ Add Lead" or import a CSV' : 'No leads match'}</div>
+          ) : filtered.map(c => {
+            const contact = getPrimaryContact(c);
+            const st = statsFor(c);
+            const site = c.sites?.[0];
+            return (
+              <div key={c.id} className="bg-white border border-g200 rounded-[4px]">
+                <button type="button" onClick={() => setSelectedLead(c)} className="w-full text-left p-3 flex gap-2.5">
+                  <InitialAvatar name={c.name} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="text-[14px] font-semibold text-blk leading-snug [overflow-wrap:anywhere]">{c.name}</div>
+                      {c.leadSource && (
+                        <span className={`shrink-0 inline-block px-1.5 py-0.5 rounded-full border text-[11px] font-bold ${c.leadSource === DEFAULT_LEAD_SOURCE ? 'bg-lead-bg text-lead-text border-lead/50' : 'bg-g100 text-g600 border-g200'}`}>{c.leadSource}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 mt-0.5"><TierBadge tier={c.tier} />{c.firstEnquiryDate && <span className="text-[12px] text-g500">Since {c.firstEnquiryDate}</span>}</div>
+                    <div className="text-[13px] text-g700 mt-1 break-words">
+                      {contact?.name || '—'}{contact?.phone ? <span className="font-mono text-[12.5px] text-g600"> · {contact.phone}</span> : null}
+                    </div>
+                    <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1 text-[12px] text-g600">
+                      {[site?.city, site?.state].filter(Boolean).join(', ') && <span>{[site?.city, site?.state].filter(Boolean).join(', ')}</span>}
+                      <span className="font-mono">{canSeeEnqQuote ? `Enq ${st.enquiries} / Ord ${st.orders}` : `Orders ${st.orders}`}</span>
+                      <span className="font-mono font-bold text-blk">{formatINR(Math.round(st.orderValue))}</span>
+                      {c.crm && <span>CRM {c.crm}</span>}
+                    </div>
+                  </div>
+                </button>
+                <div className="flex gap-2 flex-wrap px-3 pb-3 [&_button]:h-10 [&_button]:px-3 [&_button]:text-[11px]">{leadActions(c)}</div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="bg-white border border-g200 overflow-auto flex-1 min-h-0 max-md:hidden">
           <table className="w-full border-collapse text-[12.5px]">
             <thead className="bg-g100">
               <tr>
@@ -320,27 +384,7 @@ export function CustomerLeads() {
                       {/* One line: Promote, Edit, Delete (admins), Merge (MIS) — all 26px tall.
                           (The profile still opens by clicking the row.) */}
                       <div className="flex items-center gap-[6px] flex-nowrap whitespace-nowrap">
-                        {/* Same on every lead — any lead can be promoted at any time.
-                            Opens the customer form in promote mode — nothing
-                            changes until Save & Promote. */}
-                        <Button size="sm" variant="secondary"
-                          className="h-[26px] gap-1 border-sW hover:border-sW bg-white text-sW hover:bg-sW/10"
-                          title="Move to Customer Master"
-                          onClick={() => navigate(`/customers/new?id=${encodeURIComponent(c.id)}&promote=1`)}>
-                          <ArrowUp size={10} className="stroke-[2.5]" /> Promote
-                        </Button>
-                        <Button size="sm" variant="secondary" className="h-[26px] gap-1" title="Edit lead" onClick={() => navigate(`/customers/leads/new?id=${c.id}`)}>
-                          <svg viewBox="0 0 24 24" width="10" height="10" stroke="currentColor" strokeWidth="2.5" fill="none"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                          Edit
-                        </Button>
-                        {/* Same Delete as Enquiries / Quotes / Orders (canDeleteRecords). */}
-                        {canDelete && (
-                          <Button size="sm" variant="ghost" className="h-[26px] text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteTarget(c)}>Delete</Button>
-                        )}
-                        {/* MIS only — not rendered at all for anyone else. */}
-                        {mayMerge && (
-                          <Button size="sm" variant="secondary" className="h-[26px] border-lead text-lead-text bg-white hover:bg-lead/10" title="Merge this lead into a Customer Master record" onClick={() => setMergeLead(c)}>Merge into customer…</Button>
-                        )}
+                        {leadActions(c)}
                       </div>
                     </td>
                   </tr>
