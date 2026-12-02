@@ -19,7 +19,8 @@ import { logActivity } from '../lib/activityLog';
 type SubType = DispatchFulfillmentType | 'not_set';
 const STEP11_UNDO_ORDER_TEXT = 'The order is Delivered in Orders — it goes back to Order Confirmed.';
 
-const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
+// max-md: ≈40px-tall pills that keep their width inside a sideways-scrolling row (phones only).
+const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
 
 
 // 'active' / 'delayed' / 'pending' pills were removed — an old ?pill= value falls back to All.
@@ -859,9 +860,10 @@ export function Dispatch() {
   };
 
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
-      <div className="pt-5 px-6">
-        <div className="flex items-start justify-between gap-3">
+    // Phones (max-md): the whole page scrolls in <main>; count boxes, pills and tiles scroll sideways in their own rows.
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
+      <div className="pt-5 px-6 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Module 04</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">
@@ -869,15 +871,15 @@ export function Dispatch() {
             </h1>
             <p className="text-xs text-g500 mt-1 font-light">Every confirmed order, stage by stage — split by how it leaves the warehouse.</p>
           </div>
-          <div className="flex items-stretch gap-2 shrink-0">
+          <div className="flex items-stretch gap-2 shrink-0 max-md:overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-1">
             {([
               ['In progress', headerCounts.inProgress, 'bg-white text-blk'],
               ['Delayed', headerCounts.delayed, 'bg-[#FFEBEE] text-[#9A0000]'],
               ['On hold', headerCounts.onHold, 'bg-white text-blk'],
               ['Email sent', headerCounts.emailSent, 'bg-[#E8F5E9] text-[#0B5C2A]'],
             ] as const).map(([label, count, cls]) => (
-              <div key={label} className={`border border-g200 rounded-[6px] px-3 py-1.5 min-w-[92px] ${cls}`}>
-                <div className="font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase opacity-80">{label}</div>
+              <div key={label} className={`border border-g200 rounded-[6px] px-3 py-1.5 min-w-[92px] max-md:shrink-0 ${cls}`}>
+                <div className="font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase opacity-80 max-md:text-[10px] max-md:whitespace-nowrap">{label}</div>
                 <div className="text-[22px] font-bold leading-tight">{count}</div>
               </div>
             ))}
@@ -885,15 +887,15 @@ export function Dispatch() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap">
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+      <div className="flex items-center gap-2 px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap max-md:px-4">
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
           <div onClick={() => switchBoardFilter('all')} className={pillCls(boardFilter === 'all')}>All ({boardAllCount})</div>
           <div onClick={() => switchBoardFilter('hold')} className={pillCls(boardFilter === 'hold')}>On hold ({boardHoldCount})</div>
           <div onClick={() => switchBoardFilter('partial')} className={pillCls(boardFilter === 'partial')}>Partially Dispatched ({boardPartialCount})</div>
           <div onClick={() => switchBoardFilter('delivered')} className={pillCls(boardFilter === 'delivered')}>Delivered ({boardDeliveredCount})</div>
         </div>
-        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
           <div onClick={() => setBoardType('both')} className={pillCls(boardType === 'both')}>Both</div>
           <div onClick={() => setBoardType('delivery')} className={`flex items-center gap-1.5 ${pillCls(boardType === 'delivery')}`}>
             <span className="w-[7px] h-[7px] rounded-full bg-[#2563EB] shrink-0" /> Delivery
@@ -908,18 +910,18 @@ export function Dispatch() {
             <span className="w-[7px] h-[7px] rounded-full bg-[#B45309] shrink-0" /> Warehouse Transfer
           </div>
         </div>
-        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[280px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[280px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:min-w-0 max-md:basis-full max-md:h-10">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="SO No, Order Ref, company, PO No, item, invoice…"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
-        <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap">
+        <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap max-md:ml-0 max-md:flex-wrap max-md:text-[12px] max-md:gap-y-1">
           <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#107E3E]" />On time</span>
           <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#E9730C]" />Due within 1h</span>
           <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#BB0000]" />Delayed</span>
@@ -1046,7 +1048,7 @@ export function Dispatch() {
       )}
 
       {toast && (
-        <div className={`fixed bottom-5 right-5 z-[60] max-w-[440px] flex items-center gap-2 px-4 py-2.5 rounded-[4px] shadow-lg text-[12.5px] font-medium text-white animate-in slide-in-from-bottom-2 ${toast.type === 'ok' ? 'bg-sW' : 'bg-red-mrt'}`}>
+        <div className={`fixed bottom-5 right-5 z-[60] max-w-[440px] max-md:left-4 max-md:right-4 max-md:bottom-4 flex items-center gap-2 px-4 py-2.5 rounded-[4px] shadow-lg text-[12.5px] font-medium text-white animate-in slide-in-from-bottom-2 ${toast.type === 'ok' ? 'bg-sW' : 'bg-red-mrt'}`}>
           {toast.type === 'ok' && <CheckCircle2 size={14} className="shrink-0" />}
           {toast.msg}
         </div>

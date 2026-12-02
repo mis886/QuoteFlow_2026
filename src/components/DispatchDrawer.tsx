@@ -34,7 +34,7 @@ export interface StepEditPatch { status: StepRecordStatus; doneAt: string | null
 const fmtDate = (d?: string) => d ? fmtIST(new Date(d), 'dd-MMM-yyyy') : '--';
 const Field = ({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) => (
   <div className={wide ? 'col-span-2 sm:col-span-3' : undefined}>
-    <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-0.5">{label}</div>
+    <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-0.5 max-md:text-[10.5px]">{label}</div>
     <div className="text-blk break-words">{children}</div>
   </div>
 );
@@ -88,43 +88,43 @@ function StepRow({ step, now, roster, onEdit, doLines, rowAction, secondaryActio
       <div className="pt-[2px]"><StepIcon step={step} late={isLate} /></div>
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt">STEP {String(step.stepNo).padStart(2, '0')}</span>
-          <span className={`text-[12.5px] font-semibold truncate ${step.state === 'skipped' || step.state === 'upcoming' || step.state === 'not_recorded' ? 'text-g500' : 'text-blk'}`}>{def.title}</span>
-          {stateLabel && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${step.state === 'current' ? 'text-red-mrt' : 'text-g400'}`}>{stateLabel}</span>}
+          <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt max-md:text-[10.5px] max-md:shrink-0">STEP {String(step.stepNo).padStart(2, '0')}</span>
+          <span className={`text-[12.5px] font-semibold truncate max-md:text-[13.5px] ${step.state === 'skipped' || step.state === 'upcoming' || step.state === 'not_recorded' ? 'text-g500' : 'text-blk'}`}>{def.title}</span>
+          {stateLabel && <span className={`ml-auto text-[10px] font-semibold shrink-0 max-md:text-[12px] ${step.state === 'current' ? 'text-red-mrt' : 'text-g400'}`}>{stateLabel}</span>}
           {/* ✎ — only on steps backed by a saved row (done / skipped / hold);
               never on auto-skips or steps nobody has clicked yet. */}
           {onEdit && step.record && (
             <button type="button" onClick={onEdit} title="Edit this step"
-              className={`${stateLabel ? '' : 'ml-auto'} shrink-0 p-0.5 text-g400 hover:text-red-mrt transition-colors`}>
+              className={`${stateLabel ? '' : 'ml-auto'} shrink-0 p-0.5 text-g400 hover:text-red-mrt transition-colors max-md:w-10 max-md:h-10 max-md:-my-2 max-md:-mr-2 max-md:flex max-md:items-center max-md:justify-center`}>
               <Pencil size={12} />
             </button>
           )}
         </div>
         {(step.state === 'done' || step.state === 'current') && (
-          <div className="grid grid-cols-3 gap-2 mt-1 text-[11px]">
-            <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Planned</div><div className="text-g700">{fmtWhen(step.plannedAt)}</div></div>
-            <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Actual</div><div className="text-g700">{fmtWhen(step.doneAt)}</div></div>
-            <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Delay</div><div>{delay}</div></div>
+          <div className="grid grid-cols-3 gap-2 mt-1 text-[11px] max-md:text-[12px]">
+            <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400 max-md:text-[10px]">Planned</div><div className="text-g700">{fmtWhen(step.plannedAt)}</div></div>
+            <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400 max-md:text-[10px]">Actual</div><div className="text-g700">{fmtWhen(step.doneAt)}</div></div>
+            <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400 max-md:text-[10px]">Delay</div><div>{delay}</div></div>
           </div>
         )}
         {step.doneBy && step.state === 'done' && (
-          <div className="text-[10.5px] text-g500 mt-0.5">by {doerLabel(step.doneBy, roster)}</div>
+          <div className="text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">by {doerLabel(step.doneBy, roster)}</div>
         )}
         {step.remark && (
-          <div className={`text-[11px] mt-0.5 ${step.remark === 'Invoice no. missing' ? 'text-[#9A0000] font-semibold' : 'text-g600'}`}>{step.remark}</div>
+          <div className={`text-[11px] mt-0.5 max-md:text-[12.5px] ${step.remark === 'Invoice no. missing' ? 'text-[#9A0000] font-semibold' : 'text-g600'}`}>{step.remark}</div>
         )}
         {doLines?.map(l => (
-          <div key={l.text} className={`text-[11px] mt-0.5 ${l.pending ? 'text-amber-700 font-semibold' : 'text-g600'}`}>{l.text}</div>
+          <div key={l.text} className={`text-[11px] mt-0.5 max-md:text-[12.5px] ${l.pending ? 'text-amber-700 font-semibold' : 'text-g600'}`}>{l.text}</div>
         ))}
         {rowAction && (
           <button type="button" onClick={rowAction.onClick} disabled={rowAction.busy}
-            className="mt-1.5 text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[5px] bg-blk text-white hover:bg-dark transition-colors disabled:opacity-50 disabled:cursor-wait">
+            className="mt-1.5 text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[5px] bg-blk text-white hover:bg-dark transition-colors disabled:opacity-50 disabled:cursor-wait max-md:w-full max-md:py-[12px] max-md:text-[13.5px]">
             {rowAction.label}
           </button>
         )}
         {secondaryAction && (
           <button type="button" onClick={secondaryAction.onClick} disabled={secondaryAction.busy}
-            className="mt-1.5 block text-left text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[5px] border border-g300 bg-white text-blk hover:bg-g100 transition-colors disabled:opacity-50 disabled:cursor-wait">
+            className="mt-1.5 block text-left text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[5px] border border-g300 bg-white text-blk hover:bg-g100 transition-colors disabled:opacity-50 disabled:cursor-wait max-md:w-full max-md:py-[12px] max-md:text-[13.5px]">
             {secondaryAction.label}
           </button>
         )}
@@ -315,25 +315,26 @@ export function DispatchDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/20" onClick={onClose} />
-      <div className="relative w-full max-w-[460px] lg:max-w-[640px] h-full bg-white border-l border-g200 shadow-[-8px_0_24px_rgba(0,0,0,0.08)] flex flex-col animate-in slide-in-from-right duration-200">
+      {/* Phones: full screen (no side border), 44px close button. */}
+      <div className="relative w-full max-w-[460px] lg:max-w-[640px] h-full bg-white border-l border-g200 shadow-[-8px_0_24px_rgba(0,0,0,0.08)] flex flex-col animate-in slide-in-from-right duration-200 max-md:max-w-none max-md:border-l-0">
         {/* Header */}
         <div className="px-4 pt-4 pb-3 border-b border-g200">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[13px] font-bold text-red-mrt">{order.soNumber || '—'}</span>
-                <span className="font-mono text-[10.5px] text-g500">{order.id}</span>
+                <span className="font-mono text-[10.5px] text-g500 max-md:text-[12px]">{order.id}</span>
               </div>
-              <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 truncate">{order.cust}</div>
+              <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 truncate max-md:whitespace-normal max-md:break-words">{order.cust}</div>
             </div>
-            <button type="button" onClick={onClose} title="Close" className="p-1 text-g400 hover:text-blk shrink-0"><X size={18} /></button>
+            <button type="button" onClick={onClose} title="Close" aria-label="Close" className="p-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:-mt-2 max-md:-mr-2 max-md:flex max-md:items-center max-md:justify-center max-md:text-g700"><X size={18} className="max-md:w-5 max-md:h-5" /></button>
           </div>
           {orderCard && <div className="mt-2.5"><TimeBar card={orderCard} now={now} /></div>}
         </div>
 
         <div className="thick-scroll flex-1 overflow-y-auto">
           {/* Order info */}
-          <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-[12px]">
+          <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 text-[12px] max-md:text-[13px]">
             <Field label="SO No."><span className="font-mono text-[11px] font-bold text-sW">{order.soNumber || '—'}</span></Field>
             <Field label="Order Ref"><span className="font-mono text-[11px] font-bold text-sQ">{order.id}</span></Field>
             <Field label="Status"><Badge status={order.status} /></Field>
@@ -359,7 +360,7 @@ export function DispatchDrawer({
                 readOnly={!canEditNotes}
                 title={canEditNotes ? 'Saved when you click outside the box' : ORDER_VIEW_ONLY_MSG}
                 placeholder={canEditNotes ? 'Any notes from management about this order...' : '—'}
-                className={`w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none ${canEditNotes ? 'bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt' : 'bg-g50 text-g700 cursor-default'}`} />
+                className={`w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none max-md:text-[16px] ${canEditNotes ? 'bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt' : 'bg-g50 text-g700 cursor-default'}`} />
               {notesState !== 'idle' && (
                 <div className={`text-[10.5px] mt-0.5 ${notesState === 'error' ? 'text-red-mrt font-semibold' : 'text-g500'}`}>
                   {notesState === 'saving' ? 'Saving…' : notesState === 'saved' ? 'Saved' : 'Could not save — note not changed.'}
@@ -381,9 +382,9 @@ export function DispatchDrawer({
 
           {/* Steps 1–11 */}
           <div className="px-4 py-3 border-b border-g200">
-            <div className="flex items-center justify-between gap-2 mb-1">
-              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt">Steps</div>
-              <div className="flex items-center gap-1.5 flex-nowrap">
+            <div className="flex items-center justify-between gap-2 mb-1 max-md:flex-wrap max-md:mb-2">
+              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt max-md:text-[10.5px]">Steps</div>
+              <div className="flex items-center gap-1.5 flex-nowrap max-md:gap-2 max-md:[&>button]:h-10 max-md:[&>button]:px-3 max-md:[&>button]:text-[13px]">
                 {canUndo && (lastClick || openedFrom.kind === 'order') && (
                   <button type="button" onClick={() => lastClick && onUndo(lastClick)} disabled={undoBusy || !lastClick}
                     title={lastClick ? `Takes back: ${describeStepClick(lastClick)}` : 'Nothing to undo in this dispatch'}
@@ -415,7 +416,7 @@ export function DispatchDrawer({
               dispatch: it gets its own entry at Step 8, nothing from earlier ones. */}
           {openedFrom.kind === 'entry' && (
             <div className="px-4 py-3">
-              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt mb-2">Dispatch entries</div>
+              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt mb-2 max-md:text-[10.5px]">Dispatch entries</div>
               {shownEntries.length === 0 ? (
                 <div className="text-[12px] text-g400">No dispatch entry yet.</div>
               ) : (
@@ -424,11 +425,11 @@ export function DispatchDrawer({
                     const pos = entryPosition(e, records, { skipStep9: openedFrom.kind === 'entry' && !!openedFrom.wadaDo });
                     const where = pos.column === DONE_COLUMN ? 'Done' : `Step ${pos.column} · ${stepDef(pos.column).title}`;
                     return (
-                      <div key={e.id} className="flex items-center gap-2 border border-g200 rounded-[4px] px-2.5 py-2">
-                        <span className="font-mono text-[10px] font-bold bg-[#F3EEFF] text-[#5B21B6] rounded-[3px] px-1.5 py-[1px] shrink-0">INV {e.invoiceNumber || '—'}</span>
+                      <div key={e.id} className="flex items-center gap-2 border border-g200 rounded-[4px] px-2.5 py-2 max-md:flex-wrap">
+                        <span className="font-mono text-[10px] font-bold bg-[#F3EEFF] text-[#5B21B6] rounded-[3px] px-1.5 py-[1px] shrink-0 max-md:text-[11.5px]">INV {e.invoiceNumber || '—'}</span>
                         <div className="min-w-0 flex-1">
-                          <div className="text-[11.5px] text-blk truncate">{where}</div>
-                          <div className="text-[10.5px] text-g500">
+                          <div className="text-[11.5px] text-blk truncate max-md:text-[13px]">{where}</div>
+                          <div className="text-[10.5px] text-g500 max-md:text-[12px]">
                             {e.emailSentAt
                               ? <>{e.docsSentVia === 'whatsapp' ? 'Sent' : 'Email sent'} {fmtWhen(e.emailSentAt)} <SentViaTag via={e.docsSentVia} /></>
                               : `Dispatched ${fmtWhen(e.created_at)}`}
@@ -436,7 +437,7 @@ export function DispatchDrawer({
                           </div>
                         </div>
                         <button type="button" onClick={() => navigate(entryPagePath(e.id))}
-                          className="text-[11px] font-semibold text-red-mrt hover:underline shrink-0">{entryActionLabel(pos.column)}</button>
+                          className="text-[11px] font-semibold text-red-mrt hover:underline shrink-0 max-md:basis-full max-md:h-10 max-md:text-[13px] max-md:text-left">{entryActionLabel(pos.column)}</button>
                       </div>
                     );
                   })}
@@ -448,7 +449,8 @@ export function DispatchDrawer({
 
         {/* Remark + current step's buttons */}
         {((orderCard && (hasStepActions || orderCard.column === 8)) || entryWaiting) && (
-          <div className="border-t border-g200 px-4 py-3 flex flex-col gap-2 bg-cream">
+          // Phones: 16px remark text (no iOS zoom) and 46px full-width buttons.
+          <div className="border-t border-g200 px-4 py-3 flex flex-col gap-2 bg-cream max-md:[&_textarea]:text-[16px] max-md:[&>button]:py-[13px] max-md:[&>button]:text-[14px]">
             {/* Entry waiting on Step 8–11: remark + the step's button,
                 with the entry-page link next to it. */}
             {entryWaiting && openedFrom.kind === 'entry' && (
@@ -495,8 +497,8 @@ export function DispatchDrawer({
       {/* ✎ Edit one step's row. Planned is calculated, so it's shown, not edited. */}
       {editing && (() => {
         const statuses = allowedStepStatuses(editing.record.stepNo, editing.record.status);
-        const labelCls = 'block font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g500 mb-1';
-        const inputCls = 'w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] p-[6px_8px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt';
+        const labelCls = 'block font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g500 mb-1 max-md:text-[10.5px]';
+        const inputCls = 'w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] p-[6px_8px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt max-md:text-[16px] max-md:min-h-[44px]';
         return (
           <ConfirmDialog
             title={`Edit Step ${String(editing.record.stepNo).padStart(2, '0')} · ${stepDef(editing.record.stepNo as OrderStepHistory['stepNo']).title}`}
@@ -512,7 +514,7 @@ export function DispatchDrawer({
                 <div className="flex gap-1.5">
                   {statuses.map(s => (
                     <button key={s} type="button" onClick={() => setEditStatus(s)}
-                      className={`px-3 py-1 rounded-[3px] border text-[11.5px] font-semibold transition-colors ${editStatus === s ? 'bg-blk text-white border-blk' : 'bg-white text-g700 border-g300 hover:bg-g100'}`}>
+                      className={`px-3 py-1 rounded-[3px] border text-[11.5px] font-semibold transition-colors max-md:flex-1 max-md:h-10 max-md:text-[13px] ${editStatus === s ? 'bg-blk text-white border-blk' : 'bg-white text-g700 border-g300 hover:bg-g100'}`}>
                       {STATUS_LABEL[s]}
                     </button>
                   ))}

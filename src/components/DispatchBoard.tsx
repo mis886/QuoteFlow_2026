@@ -1,8 +1,9 @@
 import React from 'react';
 import { Pause, Play, Undo2, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
-import { fmtIST } from '../lib/utils';
+import { fmtIST, formatINR } from '../lib/utils';
+import { useIsPhone } from '../hooks/useIsPhone';
 import type { Order } from '../lib/types';
-import { DispatchEntryCells, DispatchEntryHeadCells, thCenterClsCompact } from './DispatchEntryCells';
+import { DispatchEntryCells, DispatchEntryHeadCells, SentViaTag, thCenterClsCompact } from './DispatchEntryCells';
 import {
   DISPATCH_STEPS, DONE_COLUMN, STEP_ACTIONS, BoardCard, BoardOrderCard, BoardEntryCard, ColumnNo, StepAction, StepNo, fmtDuration, TimeState, doPendingText, step6AlreadyEmailed, needsPaymentCheck, entryStepBlock, WADA_STEP9_NOTE,
 } from '../lib/dispatchFlow';
@@ -54,7 +55,7 @@ export function TimeBar({ card, now, wrap = false }: { card: BoardCard; now: num
   else if (state === 'due_soon') text = `Due in ${fmtDuration(new Date(plannedAt).getTime() - now)}`;
   else text = `Due ${fmtClock(plannedAt, now)}`;
   return (
-    <div className={`flex items-center gap-1.5 rounded-[4px] px-2 py-[4px] text-[11px] font-medium ${TIME_BAR_CLS[state]}`}>
+    <div className={`flex items-center gap-1.5 rounded-[4px] px-2 py-[4px] text-[11px] font-medium max-md:text-[12px] ${TIME_BAR_CLS[state]}`}>
       {state === 'hold'
         ? <Pause size={10} className="shrink-0" />
         : <span className={`w-[6px] h-[6px] rounded-full shrink-0 ${TIME_DOT_CLS[state] || 'bg-g400'}`} />}
@@ -94,7 +95,8 @@ export function StepActionButtons({ card, busy, canAct, onAction, onResume, omit
   omitStep6MarkDone?: boolean;
 }) {
   if (card.column > 7) return null;
-  const base = `text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[6px] transition-colors disabled:opacity-50 ${canAct ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`;
+  // max-md: 46px-tall buttons, stacked full width on phones (wrapper below).
+  const base = `text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[6px] transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px] ${canAct ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`;
   const off = busy || !canAct;
   // The tooltip sits on the wrapper too — some browsers don't show a
   // disabled button's own title.
@@ -119,7 +121,7 @@ export function StepActionButtons({ card, busy, canAct, onAction, onResume, omit
     .filter(a => !((omitStep6MarkDone || !canAct) && a.primary && step6AlreadyEmailed(card)));
   if (!actions.length) return null;
   return (
-    <div className={`flex gap-1.5 ${canAct ? '' : 'cursor-not-allowed'}`} title={tip}>
+    <div className={`flex gap-1.5 max-md:flex-col max-md:gap-2 ${canAct ? '' : 'cursor-not-allowed'}`} title={tip}>
       {actions.map(a => (
         <button key={a.label} type="button" disabled={off} title={tip} onClick={() => { if (canAct) onAction(card, a); }}
           className={`${base} ${a.primary ? 'flex-1 bg-blk text-white hover:bg-dark' : 'bg-white text-blk border border-g300 hover:bg-g100'}`}>
@@ -155,16 +157,17 @@ export function EntryStepButtons({ card, busy, canAct, onAction, link }: {
   const tip = !canAct ? STEP_BUTTONS_LOCKED_TIP : blocked;
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex gap-1.5 items-stretch">
+      {/* Phones: the step button and the entry-page link stack, full width, 46px. */}
+      <div className="flex gap-1.5 items-stretch max-md:flex-col max-md:gap-2 max-md:[&>button]:py-[13px] max-md:[&>button]:text-[14px]">
         <div className={`flex-1 ${off && !busy ? 'cursor-not-allowed' : ''}`} title={tip}>
           <button type="button" disabled={off} title={tip} onClick={() => { if (!off) onAction(card, action); }}
-            className={`w-full text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[7px] bg-blk text-white hover:bg-dark transition-colors disabled:opacity-50 ${busy ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`}>
+            className={`w-full text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[7px] bg-blk text-white hover:bg-dark transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px] ${busy ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`}>
             {action.label}
           </button>
         </div>
         {link}
       </div>
-      {blocked && <div className="text-[11px] font-semibold text-[#9A0000]">{blocked}</div>}
+      {blocked && <div className="text-[11px] font-semibold text-[#9A0000] max-md:text-[12.5px]">{blocked}</div>}
     </div>
   );
 }
@@ -178,7 +181,7 @@ export function UndoLink({ busy, onUndo }: { busy: boolean; onUndo: () => void }
   return (
     <div className="flex justify-end -mt-0.5">
       <button type="button" onClick={onUndo} disabled={busy} title="Undo the last step on this order"
-        className="inline-flex items-center gap-1 text-[11px] font-semibold text-g600 hover:text-red-mrt hover:underline transition-colors disabled:opacity-50 disabled:cursor-wait">
+        className="inline-flex items-center gap-1 text-[11px] font-semibold text-g600 hover:text-red-mrt hover:underline transition-colors disabled:opacity-50 disabled:cursor-wait max-md:h-10 max-md:px-2 max-md:text-[13px]">
         <Undo2 size={11} /> Undo
       </button>
     </div>
@@ -285,7 +288,8 @@ function PunchedCell({ at }: { at?: string }) {
   return <div className="font-mono text-[11.5px] text-g700 whitespace-nowrap">{fmtPunched(at)}</div>;
 }
 
-function Row({ card, now, onOpen, qty, deliveredEntryIds, punchedAt }: { card: BoardCard; now: number; onOpen?: (card: BoardCard) => void; qty?: OrderQty; deliveredEntryIds?: Set<string>; punchedAt?: string }) {
+// What one List row shows — shared by the desktop Row and the phone card (PhoneRow).
+function rowInfo(card: BoardCard, deliveredEntryIds?: Set<string>) {
   const order = card.order;
   const orderId = card.kind === 'order' ? card.order.id : card.entry.orderId;
   // An entry row is one dispatch → its own invoice. An order row is what is
@@ -301,6 +305,11 @@ function Row({ card, now, onOpen, qty, deliveredEntryIds, punchedAt }: { card: B
   const stepTitle = card.kind === 'entry' && card.column === DONE_COLUMN && deliveredEntryIds?.has(card.entry.id)
     ? 'Delivered' : step?.title;
   const dots = progressDots(card);
+  return { order, orderId, invoices, lines, stepTitle, dots };
+}
+
+function Row({ card, now, onOpen, qty, deliveredEntryIds, punchedAt }: { card: BoardCard; now: number; onOpen?: (card: BoardCard) => void; qty?: OrderQty; deliveredEntryIds?: Set<string>; punchedAt?: string }) {
+  const { order, orderId, invoices, lines, stepTitle, dots } = rowInfo(card, deliveredEntryIds);
   const open = () => onOpen?.(card);
 
   return (
@@ -355,6 +364,109 @@ function Row({ card, now, onOpen, qty, deliveredEntryIds, punchedAt }: { card: B
       <div className="min-w-0 flex justify-center">
         <div className="min-w-0"><TimeBar card={card} now={now} wrap /></div>
       </div>
+    </div>
+  );
+}
+
+// ── Phone cards (under 768px; the desktop rows above are hidden there) ──
+const phoneLbl = 'font-mono text-[10px] font-bold uppercase tracking-[1px] text-g400';
+// Ordered / Dispatched / Remaining as three small labelled numbers.
+function PhoneQty({ qty }: { qty?: OrderQty }) {
+  const partly = !!qty && qty.dispatched > 0 && qty.remaining > 0;
+  return (
+    <div className="grid grid-cols-3 gap-2 text-center bg-g50 border border-g100 rounded-[4px] py-1.5">
+      <div><div className={phoneLbl}>Ordered</div><div className="font-mono text-[13px] text-g700">{qty ? qty.ordered : '—'}</div></div>
+      <div><div className={phoneLbl}>Dispatched</div><div className="font-mono text-[13px] text-g700">{qty ? qty.dispatched : '—'}</div></div>
+      <div><div className={phoneLbl}>Remaining</div><div className={`font-mono text-[13px] ${partly ? 'font-bold text-amber-700' : 'text-g700'}`}>{qty ? qty.remaining : '—'}</div></div>
+    </div>
+  );
+}
+
+// One List row as a card. Tapping it does exactly what tapping the row does (onOpen → drawer).
+function PhoneRow({ card, now, onOpen, qty, deliveredEntryIds }: { card: BoardCard; now: number; onOpen?: (card: BoardCard) => void; qty?: OrderQty; deliveredEntryIds?: Set<string> }) {
+  const { order, orderId, invoices, lines, stepTitle, dots } = rowInfo(card, deliveredEntryIds);
+  return (
+    <button type="button" onClick={() => onOpen?.(card)}
+      className="w-full text-left bg-white border border-g200 rounded-[6px] p-3 flex flex-col gap-2 active:bg-g100 transition-colors">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-mono text-[13px] font-bold text-red-mrt">{order?.soNumber || '—'}</div>
+          <div className="font-mono text-[11.5px] text-g500">{orderId}</div>
+        </div>
+        <div className="max-w-[58%] shrink-0 [&>div]:text-[12px]"><TimeBar card={card} now={now} wrap /></div>
+      </div>
+      <div className="min-w-0">
+        <div className="text-[14px] font-semibold text-blk leading-snug break-words">{order?.cust || '—'}</div>
+        <div className="text-[13px] text-g600 break-words">{itemSummary(lines)}</div>
+        {invoices.length > 0 && <div className="text-[12px] text-g600 mt-0.5">Invoice <span className="font-mono font-semibold text-g700">{invoices.join(', ')}</span></div>}
+      </div>
+      <PhoneQty qty={qty} />
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[13px] text-blk"><span className="font-mono text-[11px] font-bold tracking-[1px] text-g500 mr-1.5">{stepLabel(card.column)}</span>{stepTitle}</div>
+          {card.kind === 'order' && card.doPending && <div className="text-[12px] font-semibold text-amber-700 leading-snug">{doPendingText(card.doPending)}</div>}
+          {card.directDelivery && <div className="text-[12px] font-semibold text-blue-700">Direct Delivery</div>}
+          {card.kind === 'entry' && card.position.invoiceMissing && <div className="text-[12px] font-semibold text-[#9A0000]">Invoice no. missing</div>}
+        </div>
+        <div className="flex items-center gap-[3px] shrink-0">
+          {dots.map((d, i) => <span key={i} className={`w-[8px] h-[8px] rounded-full shrink-0 box-border ${DOT_CLS[d]}`} />)}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+// List → Delivered as cards: tap an entry to show its line items (like the row);
+// Edit / Delete always visible. A "Marked delivered" order opens the order.
+function DeliveredPhoneList({ items, entryActions, renderExpanded, onOpenOrder }: {
+  items: ListItem[];
+  entryActions: (card: BoardEntryCard) => React.ReactNode;
+  renderExpanded?: (card: BoardEntryCard) => React.ReactNode;
+  onOpenOrder?: (order: Order) => void;
+}) {
+  const [expandedKey, setExpandedKey] = React.useState<string | null>(null);
+  const body = (order: Order | undefined, orderId: string | undefined, entry?: BoardEntryCard['entry']) => (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          {order?.soNumber && <div className="font-mono text-[13px] font-bold text-red-mrt">{order.soNumber}</div>}
+          <div className="font-mono text-[11.5px] text-g500">{orderId || order?.id}</div>
+        </div>
+        <div className="font-mono text-[13px] font-bold text-blk shrink-0">{entry ? formatINR(Math.round(entry.value || 0)) : '—'}</div>
+      </div>
+      <div className="text-[14px] font-semibold text-blk leading-snug break-words">{order?.cust || '—'}</div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12.5px]">
+        <div><div className={phoneLbl}>PO No.</div><div className="font-mono break-words">{order?.poNo || '—'}</div></div>
+        <div><div className={phoneLbl}>Invoice No.</div><div className="font-mono font-semibold break-words">{entry?.invoiceNumber || '—'}</div></div>
+        <div><div className={phoneLbl}>Dispatched On</div><div>{entry?.created_at ? fmtIST(new Date(entry.created_at), 'dd MMM hh:mm a') : '--'}</div></div>
+        <div><div className={phoneLbl}>Email Sent On</div><div>{entry?.emailSentAt ? <>{fmtIST(new Date(entry.emailSentAt), 'dd-MMM-yyyy hh:mm a')} {entry.docsSentVia && <SentViaTag via={entry.docsSentVia} />}</> : '—'}</div></div>
+      </div>
+    </>
+  );
+  return (
+    <div className="flex flex-col gap-2">
+      {items.map(it => {
+        if (it.kind === 'deliveredOrder') {
+          const o = it.row.order;
+          return (
+            <button key={`do:${o.id}`} type="button" onClick={() => onOpenOrder?.(o)}
+              className="w-full text-left bg-white border border-g200 rounded-[6px] p-3 flex flex-col gap-2 active:bg-g100">{body(o, o.id)}</button>
+          );
+        }
+        const card = it.card;
+        if (card.kind !== 'entry') {
+          return <div key={card.key} className="bg-white border border-g200 rounded-[6px] p-3 flex flex-col gap-2">{body(card.order, card.order.id)}</div>;
+        }
+        const isOpen = !!renderExpanded && expandedKey === card.key;
+        return (
+          <div key={card.key} className={`bg-white border rounded-[6px] ${isOpen ? 'border-sW' : 'border-g200'}`}>
+            <button type="button" aria-expanded={isOpen} onClick={() => renderExpanded && setExpandedKey(k => k === card.key ? null : card.key)}
+              className="w-full text-left p-3 flex flex-col gap-2">{body(card.order, card.entry.orderId, card.entry)}</button>
+            <div className="px-3 pb-3 flex justify-start [&_button]:h-10 [&_button]:px-4 [&_.font-mono]:text-[11px] [&>div]:items-start">{entryActions(card)}</div>
+            {isOpen && <div className="border-t border-g100">{renderExpanded!(card)}</div>}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -543,6 +655,7 @@ export function DispatchBoard({ cards, now, onOpen, qty, deliveredOrders = [], d
 }) {
   // entryActions given = List → Delivered → the entry columns.
   const deliveredLayout = !!entryActions;
+  const isPhone = useIsPhone();
   const [stepFilter, setStepFilter] = React.useState<ColumnNo | 'all'>('all');
   const [limit, setLimit] = React.useState(PAGE);
   React.useEffect(() => { setLimit(PAGE); }, [stepFilter, cards.length, deliveredOrders.length]);
@@ -596,28 +709,56 @@ export function DispatchBoard({ cards, now, onOpen, qty, deliveredOrders = [], d
     });
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col px-6 pb-5 pt-[14px] gap-3">
+    // Phones (max-md): flows with the page; tiles = one sideways-scrolling row; cards instead of the wide list.
+    <div className="flex-1 min-h-0 flex flex-col px-6 pb-5 pt-[14px] gap-3 max-md:flex-none max-md:px-4">
       {/* Step tiles — click to show only that step */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(112px,1fr))] gap-[6px] shrink-0">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(112px,1fr))] gap-[6px] shrink-0 max-md:flex max-md:overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-1 max-md:snap-x">
         {tiles.map(t => {
           const on = stepFilter === t.key;
           return (
             <button key={String(t.key)} type="button" onClick={() => setStepFilter(on ? 'all' : t.key)} aria-pressed={on}
               title={on ? 'Click again to show all steps' : undefined}
-              className={`text-left rounded-[6px] p-[7px_8px] min-w-0 border transition-colors ${on ? 'border-red-mrt bg-red-lt' : 'border-g200 bg-white hover:bg-g100'}`}>
+              className={`text-left rounded-[6px] p-[7px_8px] min-w-0 border transition-colors max-md:w-[118px] max-md:shrink-0 max-md:snap-start max-md:p-[9px_10px] ${on ? 'border-red-mrt bg-red-lt' : 'border-g200 bg-white hover:bg-g100'}`}>
               <div className="flex items-start justify-between gap-1">
                 <span className="font-mono text-[12px] leading-none font-bold tracking-[0.3px] text-red-mrt">{t.top}</span>
                 <span className={`text-[15px] font-bold leading-none ${t.count ? 'text-blk' : 'text-g400'}`}>{t.count}</span>
               </div>
-              <div className="text-[11px] text-g700 truncate mt-[3px]" title={t.title}>{t.title}</div>
-              <div className={`text-[10px] mt-[1px] ${t.delayed ? 'text-[#9A0000] font-semibold' : 'text-g400'}`}>{t.delayed ? `${t.delayed} delayed` : '—'}</div>
+              <div className="text-[11px] text-g700 truncate mt-[3px] max-md:text-[12px]" title={t.title}>{t.title}</div>
+              <div className={`text-[10px] mt-[1px] max-md:text-[12px] ${t.delayed ? 'text-[#9A0000] font-semibold' : 'text-g400'}`}>{t.delayed ? `${t.delayed} delayed` : '—'}</div>
             </button>
           );
         })}
       </div>
 
+      {/* Phone list: one card per row (same rows, same order, same paging). */}
+      <div className="md:hidden flex flex-col gap-2">
+        {shown.length === 0 ? (
+          <div className="bg-white border border-g200 rounded-[6px] text-center text-[13px] text-g400 py-10 px-4">
+            {deliveredLayout ? 'No delivered entries here. Try another step or clear the search.' : 'No orders here. Try another step or clear the search.'}
+          </div>
+        ) : deliveredLayout ? (
+          <DeliveredPhoneList items={shown.slice(0, limit)} entryActions={entryActions!} renderExpanded={renderExpanded} onOpenOrder={onOpenDeliveredOrder} />
+        ) : shown.slice(0, limit).map(it => it.kind === 'card' ? (
+          <PhoneRow key={it.card.key} card={it.card} now={now} onOpen={onOpen} deliveredEntryIds={deliveredEntryIds}
+            qty={qty?.get(it.card.kind === 'order' ? it.card.order.id : it.card.entry.orderId)} />
+        ) : (
+          <div key={`do:${it.row.order.id}`} className="bg-white border border-g200 rounded-[6px] p-3 flex flex-col gap-2">
+            <div className="font-mono text-[13px] font-bold text-red-mrt">{it.row.order.soNumber || '—'} <span className="font-normal text-[11.5px] text-g500">{it.row.order.id}</span></div>
+            <div className="text-[14px] font-semibold text-blk break-words">{it.row.order.cust}</div>
+            <PhoneQty qty={qty?.get(it.row.order.id)} />
+            <div className="text-[13px] text-blk"><span className="font-mono text-[11px] font-bold text-g500 mr-1.5">{stepLabel(DONE_COLUMN)}</span>Marked delivered</div>
+          </div>
+        ))}
+        {shown.length > limit && (
+          <button type="button" onClick={() => setLimit(l => l + PAGE)}
+            className="h-11 bg-white border border-g200 rounded-[6px] text-[13px] font-semibold text-red-mrt">
+            Show more ({shown.length - limit} left)
+          </button>
+        )}
+      </div>
+
       {/* List */}
-      <div className="thick-scroll flex-1 min-h-0 bg-white border border-g200 rounded-[6px] overflow-auto">
+      <div className="thick-scroll flex-1 min-h-0 bg-white border border-g200 rounded-[6px] overflow-auto max-md:hidden">
         <div className={deliveredLayout ? '' : GRID_MIN_W}>
           {deliveredLayout ? (
             shown.length === 0
@@ -666,14 +807,14 @@ export function DispatchBoard({ cards, now, onOpen, qty, deliveredOrders = [], d
       </div>
 
       {/* Dot legend */}
-      <div className="flex flex-wrap items-center gap-4 text-[11px] text-g600 shrink-0">
-        <span className="font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase text-g500">Progress dots</span>
+      <div className="flex flex-wrap items-center gap-4 text-[11px] text-g600 shrink-0 max-md:text-[12px] max-md:gap-x-3 max-md:gap-y-1.5 max-md:[&>span:last-child]:ml-0 max-md:[&>span:last-child]:basis-full">
+        <span className="font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase text-g500 max-md:text-[10.5px] max-md:basis-full">Progress dots</span>
         {(['done', 'current', 'hold', 'skipped', 'upcoming'] as DotState[]).map(d => (
           <span key={d} className="inline-flex items-center gap-1.5">
             <span className={`w-[9px] h-[9px] rounded-full box-border ${DOT_CLS[d]}`} />{DOT_WORD[d]}
           </span>
         ))}
-        <span className="ml-auto text-g500">{shown.length} shown · {deliveredLayout ? 'click a row for its line items' : <>click a row for steps &amp; actions</>}</span>
+        <span className="ml-auto text-g500">{shown.length} shown · {isPhone ? 'tap a card' : deliveredLayout ? 'click a row for its line items' : <>click a row for steps &amp; actions</>}</span>
       </div>
     </div>
   );

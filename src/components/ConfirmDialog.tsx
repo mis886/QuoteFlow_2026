@@ -36,7 +36,8 @@ export function ConfirmDialog({
           <h3 className="font-serif text-[18px] text-blk leading-snug">{title}</h3>
           {children && <div className="text-[12.5px] text-g600 mt-2 leading-relaxed">{children}</div>}
         </div>
-        <div className="flex justify-end gap-2 px-5 py-3 border-t border-g200 bg-g100/40 rounded-b-[6px]">
+        {/* Phones: two equal 44px buttons. */}
+        <div className="flex justify-end gap-2 px-5 py-3 border-t border-g200 bg-g100/40 rounded-b-[6px] max-md:[&>button]:flex-1 max-md:[&>button]:h-11 max-md:[&>button]:justify-center">
           <Button variant="secondary" onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
           <Button variant="primary" className={toneCls} onClick={onConfirm} disabled={busy}>{busy ? 'Saving…' : confirmLabel}</Button>
         </div>
