@@ -1128,8 +1128,8 @@ export function NewDispatchEntry() {
   return (
     <div className="flex flex-col h-full animate-in fade-in duration-300">
       {/* Header */}
-      <div className="pt-4 px-5 pb-3 border-b border-g200">
-        <div className="flex items-center justify-between gap-4">
+      <div className="pt-4 px-5 pb-3 border-b border-g200 max-md:px-4">
+        <div className="flex items-center justify-between gap-4 max-md:flex-wrap max-md:gap-2">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-0.5">Module 04</div>
             <h1 className="font-serif text-[22px] text-blk tracking-tight leading-tight">
@@ -1139,7 +1139,8 @@ export function NewDispatchEntry() {
               {type === 'self_pickup' ? 'Self Pickup Form' : 'HTPL Delivery FMS Form'}
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 shrink-0 max-md:w-full max-md:justify-between max-md:[&>button]:h-10">
+
             {/* Fixed status — the old "Order → Dispatch" stage is retired,
                 so every save here is a "Dispatch → Sent" save. */}
             <div className="flex items-center gap-2">
@@ -1152,7 +1153,9 @@ export function NewDispatchEntry() {
       </div>
 
       {/* Content */}
-      <div className="px-5 pb-8 pt-3 flex-1 overflow-y-auto">
+      {/* Phones (max-md): one column (order-detail boxes stay two-up), readable labels,
+          16px / 44px inputs, line items as cards, document areas full width. */}
+      <div className="px-5 pb-8 pt-3 flex-1 overflow-y-auto max-md:px-4 phone-readable phone-inputs max-md:[&_.grid:not(.phone-keep-cols)]:grid-cols-1 max-md:[&_[class*=col-span-]]:col-span-full">
         <div className="flex flex-col gap-[12px]">
 
           {/* Everything down to Documents Attachment is locked for
@@ -1174,7 +1177,7 @@ export function NewDispatchEntry() {
             {selectedOrder ? (
               // Read-only, one box per field — mirrors the header row on
               // the Edit Order page. Customer lives in the card below.
-              <div className="p-[14px_16px] grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-[12px]">
+              <div className="p-[14px_16px] grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-[12px] phone-keep-cols max-md:grid-cols-2">
                 {/* SO No. — assigned automatically on the Dispatch page */}
                 <ReadOnlyBox label="SO No." value={selectedOrder.soNumber} className="font-mono text-[12px] font-bold text-sW" />
                 <ReadOnlyBox
@@ -1234,7 +1237,7 @@ export function NewDispatchEntry() {
                     Customer Tier
                     {!canEditTier && <span className="ml-1 text-g400 font-normal normal-case text-[10px]">(view only)</span>}
                   </label>
-                  <select value={customerTier} disabled={!canEditTier} onChange={e => setCustomerTier(e.target.value as CustomerTier | '')} className={selectCls + ' w-40'}>
+                  <select value={customerTier} disabled={!canEditTier} onChange={e => setCustomerTier(e.target.value as CustomerTier | '')} className={selectCls + ' w-40 max-md:w-full'}>
                     <option value="">— No tier —</option>
                     <option>New</option>
                     <option>Bronze</option>
@@ -1322,7 +1325,8 @@ export function NewDispatchEntry() {
           {/* Documents Attachment — always shown now (every save is a "Dispatch →
               Sent" save). Uploads are deferred to Save, same as PO Document. */}
           {selectedOrder && (
-            <div ref={docsCardRef} className="bg-white border border-g200">
+            <div ref={docsCardRef} className="bg-white border border-g200 max-md:[&_button]:min-h-11 max-md:[&_label:has(input[type=file])]:min-h-11">
+
               <div className={sectionHeaderCls}>Documents Attachment</div>
               <div className="p-[14px_16px] grid grid-cols-2 sm:grid-cols-4 gap-[12px]">
                 {/* Invoice/Eway Bill and LR — multi-document. With no files
@@ -1555,7 +1559,7 @@ export function NewDispatchEntry() {
                 <span className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-g500">Order Line Items</span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse border border-g400 text-[12px]">
+                <table className="w-full border-collapse border border-g400 text-[12px] phone-card-table">
                   <thead className="bg-g100">
                     <tr>
                       <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-3 py-1.5 text-left border border-g400 w-8">#</th>
@@ -1579,46 +1583,46 @@ export function NewDispatchEntry() {
                       const totalQty = i.qty > 0 && packNum > 0 ? i.qty * packNum : null;
                       return (
                         <tr key={i.seq} className="hover:bg-g50/50">
-                          <td className="px-3 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px]">{i.seq}</td>
+                          <td className="px-3 py-[5px] border border-g400 align-middle font-mono font-bold text-g400 text-[11px] pc-seq">{i.seq}</td>
                           {/* 2026-11-19 (user rule): every line here comes from the order
                               (this form never adds lines). Product Name and Billing Name are
                               READ-ONLY — the order line's names exactly as saved (a saved
                               entry: its own saved names, unchanged). */}
-                          <td className={`px-3 py-[5px] border border-g400 align-middle ${productErrorRow === idx ? 'ring-1 ring-red-mrt bg-red-lt/40' : ''}`}>
+                          <td data-label="Product Name" className={`px-3 py-[5px] border border-g400 align-middle pc-wide ${productErrorRow === idx ? 'ring-1 ring-red-mrt bg-red-lt/40' : ''}`}>
                             <input type="text" value={i.desc || ''} readOnly tabIndex={-1} title="Product Name from the order line — can't be changed here"
                               className="w-full bg-transparent outline-none text-[12px] font-sans text-blk cursor-default" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-3 py-[5px] border border-g400 align-middle pc-wide" data-label="Billing Name">
                             <input type="text" value={i.billingName || ''} readOnly tabIndex={-1} placeholder="—" title="Billing Name from the order line — can't be changed here"
                               className="w-full bg-transparent outline-none text-[12px] font-sans text-blk cursor-default placeholder:text-g300" />
                           </td>
                           {/* HSN — from the order line (read-only), blank when none. */}
-                          <td className="px-3 py-[5px] border border-g400 align-middle bg-g100">
+                          <td className="px-3 py-[5px] border border-g400 align-middle bg-g100" data-label="HSN Code">
                             <input type="text" title="HSN Code (from the Billing Name)" value={i.hsn || ''} readOnly tabIndex={-1}
                               className="w-full bg-transparent outline-none font-mono text-[11px] text-g500 cursor-default" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-3 py-[5px] border border-g400 align-middle" data-label="No of Barrels">
                             <input type="number" min="1" value={i.qty || ''} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}
                               className={`w-full bg-transparent outline-none font-mono text-[12px] text-center ${Number(i.qty) <= 0 ? 'text-red-mrt' : 'text-blk'}`} />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-3 py-[5px] border border-g400 align-middle" data-label="Packing">
                             <input type="text" value={i.packing || ''} onChange={e => updateItem(idx, 'packing', e.target.value)} className="w-full bg-transparent outline-none text-[12px] font-sans text-center text-blk" />
                           </td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle bg-g100 text-center font-mono text-[11px] text-g500">{totalQty ?? '—'}</td>
-                          <td className="px-3 py-[5px] border border-g400 align-middle">
+                          <td className="px-3 py-[5px] border border-g400 align-middle bg-g100 text-center font-mono text-[11px] text-g500" data-label="Total Qty">{totalQty ?? '—'}</td>
+                          <td className="px-3 py-[5px] border border-g400 align-middle pc-wide" data-label="Packing Type">
                             <PackingTypeSelect
                               options={packingTypeOptions}
                               value={i.packingType || ''}
                               onChange={val => updateItem(idx, 'packingType', val)}
                             />
                           </td>
-                          <td className="px-1 py-[3px] border border-g400 align-middle">
+                          <td className="px-1 py-[3px] border border-g400 align-middle" data-label="Price Basis">
                             <select value={i.priceBasis || 'Per kg'} onChange={e => updateItem(idx, 'priceBasis', e.target.value)} className="w-full bg-transparent outline-none font-sans text-[11px] text-blk text-center cursor-pointer">
                               {['Per kg', 'Per MT', 'Per Ltr', 'Per KL', 'Per Unit', 'Per Drum', 'Per Can'].map(o => <option key={o} value={o}>{o}</option>)}
                             </select>
                           </td>
-                          <td className="px-[6px] py-[5px] border border-g400 align-middle">
-                            <div className="flex items-center gap-1">
+                          <td className="px-[6px] py-[5px] border border-g400 align-middle" data-label={`Unit Rate (${orderTotals.isINR ? '₹' : '$'})`}>
+                            <div className="flex items-center gap-1 max-md:gap-2">
                               <input
                                 type="checkbox"
                                 checked={!!i.rateOverride}
@@ -1641,14 +1645,14 @@ export function NewDispatchEntry() {
                             </div>
                           </td>
                           {orderTotals.isINR && (
-                            <td className="px-3 py-[5px] border border-g400 align-middle">
+                            <td className="px-3 py-[5px] border border-g400 align-middle" data-label="GST %">
                               <select value={i.gst} onChange={e => updateItem(idx, 'gst', Number(e.target.value))} className="w-full bg-transparent outline-none text-[12px] text-center font-mono text-blk appearance-none cursor-pointer">
                                 <option value={18}>18%</option><option value={12}>12%</option><option value={5}>5%</option><option value={0}>0%</option>
                               </select>
                             </td>
                           )}
-                          <td className="px-3 py-[5px] border border-g400 align-middle text-right font-mono text-[12px] font-bold text-blk">{formatINR(i.total)}</td>
-                          <td className="px-1 py-[5px] border border-g400 align-middle">
+                          <td className="px-3 py-[5px] border border-g400 align-middle text-right font-mono text-[12px] font-bold text-blk" data-label={`Amount (${orderTotals.isINR ? '₹' : '$'})`}>{formatINR(i.total)}</td>
+                          <td className="px-1 py-[5px] border border-g400 align-middle pc-remove">
                             <button type="button" onClick={() => removeItem(idx)} disabled={items.length === 1} className="text-g400 hover:text-red-mrt p-1 transition-colors disabled:opacity-30" title="Remove">
                               <svg viewBox="0 0 16 16" width="13" height="13" className="fill-current"><path d="M5.5 1h5v1h-5V1zM3 3v1h10V3H3zm1 2v9h8V5H4zm2 1h1v7H6V6zm3 0h1v7H9V6z" /></svg>
                             </button>
@@ -1735,7 +1739,8 @@ export function NewDispatchEntry() {
             <div className="bg-amber-50 border border-amber-300 rounded-[3px] p-[10px_14px] text-[12.5px] text-amber-800 font-medium">{stepWarning}</div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-1 pb-2">
+          {/* Phones: every action is a full-width 44px button (Save, Email to Client, Cancel …). */}
+          <div className="flex items-center justify-end gap-2 pt-1 pb-2 max-md:flex-col max-md:items-stretch max-md:[&>button]:h-11 max-md:[&>button]:justify-center max-md:[&>span>button]:w-full max-md:[&>span>button]:h-11 max-md:[&>span>button]:justify-center max-md:[&>span]:whitespace-normal max-md:[&>span]:text-center max-md:[&>div.w-px]:hidden">
             {/* Save is deliberately NOT disabled for isReadOnlyUser: LR uploads on
                 this page are only persisted when the form is saved (see the
                 Documents Attachment comment above), so blocking Save would also

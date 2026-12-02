@@ -551,4 +551,8 @@ body {
     border: 1px solid var(--color-g300); border-radius: 4px;
   }
   .phone-card-table > tbody > tr > td input[readonly] { background: var(--color-g100, #f3f2ef); }
+  /* Totals rows under the cards: label left, value right. */
+  .phone-card-table > tfoot > tr { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; }
+  .phone-card-table > tfoot > tr > td { display: block; padding: 0 !important; border: 0 !important; }
+  .phone-card-table > tfoot > tr > td:last-child { text-align: right; min-width: 110px; }
 }
