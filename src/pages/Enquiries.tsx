@@ -135,7 +135,7 @@ export function Enquiries() {
     return (
       <div
         onClick={() => setTab(current as any)}
-        className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${isActive ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
+        className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${isActive ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
       >
         {label} {count !== undefined && `(${count})`}
       </div>
@@ -144,10 +144,36 @@ export function Enquiries() {
 
   const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[13px] py-[9px] whitespace-nowrap border-b border-g200 text-left";
 
+  // Row actions — shared by the desktop table and the phone cards (same buttons, same handlers).
+  const enqActions = (e: typeof data.enquiries[number]) => (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => navigate(`/enquiries/new?id=${e.id}`)}>Edit</Button>
+      <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openDetailPanel('enquiry', e.id); }}>Detail</Button>
+      {!e.qRef && <Button size="sm" variant="ghost" onClick={(ev) => { ev.stopPropagation(); navigate(`/quotes/new?enqRef=${e.id}`); }}>Quote</Button>}
+      <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openAttachmentModal('enquiry', e.id); }}>Docs</Button>
+      <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); navigate(`/sampling/new?enqRef=${encodeURIComponent(e.id)}&cust=${encodeURIComponent(e.cust)}&source=enquiry${e.items?.[0]?.desc ? `&prod=${encodeURIComponent(e.items[0].desc)}` : ''}`); }}>+ Sample</Button>
+      {canDelete && (
+        <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={(ev) => {
+          ev.stopPropagation();
+          if (confirm(`Are you sure you want to delete ${e.id}? This cannot be undone.`)) deleteEnquiry(e.id).catch(err => alert(`Delete failed: ${friendlyDeleteError(err)}`));
+        }}>Delete</Button>
+      )}
+    </>
+  );
+  // Phone card helpers (same rules as the table's Total Qty / Age cells).
+  const enqTotalQty = (e: typeof data.enquiries[number]) => {
+    const q = e.items.map(i => { const p = parseFloat(i.packing || ''); return p > 0 ? i.qty * p : i.qty > 0 ? i.qty : null; }).filter((x): x is number => x !== null);
+    return q.length ? q.reduce((s, x) => s + x, 0) : null;
+  };
+  const enqAge = (h: number) => h < 1 ? { t: 'Now', c: 'text-sW' } : h < 4 ? { t: `${h.toFixed(1)}h`, c: 'text-sW' } : h < 24 ? { t: `${Math.round(h)}h`, c: 'text-sR' } : { t: `${Math.floor(h / 24)}d ${Math.round(h % 24)}h`, c: 'text-red-mrt' };
+  // Bigger tap targets for the shared Buttons inside phone cards.
+  const phoneBtns = 'flex gap-2 flex-wrap [&_button]:h-10 [&_button]:px-3 [&_button]:text-[11px]';
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
-      <div className="pt-5 px-6">
-        <div className="flex items-start justify-between gap-3">
+    // Phones (max-md): the whole page scrolls in <main> (no small inner list scroller).
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
+      <div className="pt-5 px-6 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">
               Module 01
@@ -158,15 +184,16 @@ export function Enquiries() {
             <p className="text-xs text-g500 mt-1 font-light">All enquiries with line items.</p>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0">
-            <Button onClick={() => navigate('/enquiries/new')} variant="primary" className="gap-2">
+            <Button onClick={() => navigate('/enquiries/new')} variant="primary" className="gap-2 max-md:w-full max-md:justify-center max-md:h-11 max-md:text-[12px]">
               <Plus size={14} className="stroke-2" /> Log New Enquiry
             </Button>
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-0">
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-0 max-md:px-4 max-md:mt-3">
+        {/* Phones: status tabs = one sideways-scrolling row. */}
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
           <TabSelect current="All" label="All" count={statusCounts.All} />
           <TabSelect current="New" label="New" count={statusCounts.New} />
           <TabSelect current="In Review" label="In Review" count={statusCounts['In Review']} />
@@ -180,22 +207,22 @@ export function Enquiries() {
           <TabSelect current="Sample" label="Sample" count={statusCounts.Sample} />
         </div>
 
-        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>
+        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
 
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[160px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[160px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:basis-full">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Company, item, material..."
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
         <select
           title="Filter by source"
-          className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M1 1l4 4 4-4\' stroke=\'%23888\' stroke-width=\'1.5\' fill=\'none\' stroke-linecap=\'round\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_7px_center]"
+          className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M1 1l4 4 4-4\' stroke=\'%23888\' stroke-width=\'1.5\' fill=\'none\' stroke-linecap=\'round\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_7px_center] max-md:h-10 max-md:flex-1 max-md:text-[16px]"
           value={srcFilter}
           onChange={(e) => setSrcFilter(e.target.value)}
         >
@@ -214,7 +241,7 @@ export function Enquiries() {
 
         <select
           title="Filter by urgency"
-          className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M1 1l4 4 4-4\' stroke=\'%23888\' stroke-width=\'1.5\' fill=\'none\' stroke-linecap=\'round\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_7px_center]"
+          className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M1 1l4 4 4-4\' stroke=\'%23888\' stroke-width=\'1.5\' fill=\'none\' stroke-linecap=\'round\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_7px_center] max-md:h-10 max-md:flex-1 max-md:text-[16px]"
           value={urgFilter}
           onChange={(e) => setUrgFilter(e.target.value)}
         >
@@ -225,29 +252,94 @@ export function Enquiries() {
           <option>Low</option>
         </select>
 
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[140px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[140px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:basis-full">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Unit / City..."
             value={siteQuery}
             onChange={e => setSiteQuery(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
         <EntryDateFilter value={entryDate} onChange={setEntryDate} />
 
-        <div className="ml-auto font-mono text-[10px] text-g500">
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">
           {tab === 'Sample'
             ? `${enqSamples.length} linked sample${enqSamples.length === 1 ? '' : 's'}`
             : `${filteredEnqs.length} enquiries · ${totalItems} items`}
         </div>
       </div>
 
-      <div className="thick-scroll px-6 pb-7 pt-[14px] flex-1 overflow-y-auto">
+      <div className="thick-scroll px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4 max-md:flex-none max-md:overflow-visible">
+        {/* Phones: one card per enquiry. Tap = expand line items + actions, like tapping the table row. */}
+        <div className="md:hidden space-y-2">
+          {tab !== 'Sample' ? (
+            filteredEnqs.length === 0 ? <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">No enquiries match this filter</div>
+            : filteredEnqs.map(e => {
+              const isExpanded = expandedRow === e.id;
+              const qty = enqTotalQty(e);
+              const age = enqAge(e.ageH);
+              const sl = siteLabel(customerOfDoc(e, data.customers), e.siteId);
+              return (
+                <div key={e.id} className={`bg-white border rounded-[4px] ${isExpanded ? 'border-red-mrt' : 'border-g200'}`}>
+                  <button type="button" onClick={() => setExpandedRow(isExpanded ? null : e.id)} className="w-full text-left p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[12px] font-bold text-red-mrt">{e.id}</span>
+                      <Badge status={e.status} />
+                    </div>
+                    <div className="text-[14px] font-semibold text-blk mt-1 leading-snug break-words">{e.cust}{sl ? <span className="font-normal text-g500"> — {sl}</span> : null}</div>
+                    <div className="text-[13px] text-g600 mt-0.5 break-words">{e.items.map(i => i.desc).filter(Boolean).join(', ') || '—'}</div>
+                    <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-g600">
+                      <span>{fmtIST(new Date(e.recv), 'dd MMM hh:mm a')}</span>
+                      {qty !== null && <span className="font-mono text-blk">Qty {qty}</span>}
+                      <span className={`font-mono font-bold ${age.c}`}>{age.t}</span>
+                      {e.qRef && <span className="font-mono font-bold text-sQ ml-auto">{e.qRef}</span>}
+                    </div>
+                  </button>
+                  {isExpanded && (
+                    <div className="border-t border-g100 p-3 space-y-2.5">
+                      <div className="space-y-1">
+                        {e.items.map(i => {
+                          const p = parseFloat(i.packing || '');
+                          return (
+                            <div key={i.seq} className="text-[13px] flex gap-2">
+                              <span className="font-mono text-[12px] text-g400 w-4 shrink-0">{i.seq}</span>
+                              <span className="min-w-0 flex-1 break-words"><span className="font-medium text-blk">{i.desc}</span>
+                                <span className="text-g600"> · {i.qty}{i.packing ? ` × ${i.packing}` : ''}{i.qty > 0 && p > 0 ? ` = ${i.qty * p}` : ''}{i.packingType ? ` · ${i.packingType}` : ''}</span></span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className={phoneBtns}>{enqActions(e)}</div>
+                      {!e.qRef && <Button variant="primary" className="w-full justify-center h-11" onClick={() => navigate(`/quotes/new?enqRef=${e.id}`)}>Convert to Quotation</Button>}
+                      <div className="text-[12px] text-g500">By {e.authorizedPerson?.name || e.created_by || '−'}</div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          ) : (
+            enqSamples.length === 0 ? <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">No emailed samples linked to enquiries yet</div>
+            : enqSamples.map(s => (
+              <div key={s.id} className="bg-white border border-g200 rounded-[4px] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[12px] font-bold text-red-mrt truncate">{s.enq_ref || s.id}</span>
+                  <Badge status={s.status} />
+                </div>
+                <div className="text-[14px] font-semibold text-blk mt-1 break-words">{s.cust}</div>
+                <div className="text-[13px] text-g600 break-words">{s.product_name}{s.quantity != null ? ` · ${`${s.quantity} ${s.unit || ''}`.trim()}` : ''}</div>
+                <div className="flex items-center justify-between gap-2 mt-1.5 text-[12px] text-g600">
+                  <span>{s.email_sent_at ? `Emailed ${fmtIST(new Date(s.email_sent_at), 'dd MMM hh:mm a')}` : '—'}{s.outcome ? ` · ${s.outcome}` : ''}</span>
+                  <div className={phoneBtns}><Button size="sm" variant="secondary" onClick={() => navigate(`/sampling/new?id=${s.id}`)}>Edit</Button></div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
         {tab !== 'Sample' ? (
-          <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto m-0">
+          <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto m-0 max-md:hidden">
             <table className="w-full border-collapse text-[12.5px]">
               <thead className="bg-g100">
                 <tr>
@@ -318,17 +410,7 @@ export function Enquiries() {
                           </td>
                           <td className="px-[13px] py-[10px] align-top" onClick={ev => ev.stopPropagation()}>
                             <div className="flex gap-1.5 flex-wrap">
-                              <Button size="sm" variant="secondary" onClick={() => navigate(`/enquiries/new?id=${e.id}`)}>Edit</Button>
-                              <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openDetailPanel('enquiry', e.id); }}>Detail</Button>
-                              {!e.qRef && <Button size="sm" variant="ghost" onClick={(ev) => { ev.stopPropagation(); navigate(`/quotes/new?enqRef=${e.id}`); }}>Quote</Button>}
-                              <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openAttachmentModal('enquiry', e.id); }}>Docs</Button>
-                              <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); navigate(`/sampling/new?enqRef=${encodeURIComponent(e.id)}&cust=${encodeURIComponent(e.cust)}&source=enquiry${e.items?.[0]?.desc ? `&prod=${encodeURIComponent(e.items[0].desc)}` : ''}`); }}>+ Sample</Button>
-                              {canDelete && (
-                                <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  if (confirm(`Are you sure you want to delete ${e.id}? This cannot be undone.`)) deleteEnquiry(e.id).catch(err => alert(`Delete failed: ${friendlyDeleteError(err)}`));
-                                }}>Delete</Button>
-                              )}
+                              {enqActions(e)}
                               <span className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5">{e.authorizedPerson?.name || e.created_by || '−'}</span>
                             </div>
                           </td>
@@ -383,7 +465,7 @@ export function Enquiries() {
             </table>
           </div>
         ) : (
-          <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto m-0">
+          <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto m-0 max-md:hidden">
             <table className="w-full border-collapse text-[12.5px]">
               <thead className="bg-g100">
                 <tr>

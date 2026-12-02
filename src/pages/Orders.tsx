@@ -183,7 +183,7 @@ export function Orders() {
     return (
       <div 
         onClick={() => setTab(current as any)}
-        className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${isActive ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
+        className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${isActive ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
       >
         {label} {count !== undefined && `(${count})`}
       </div>
@@ -210,8 +210,174 @@ export function Orders() {
     );
   };
 
+  // Row action buttons — moved verbatim from the table cell so the desktop table and the
+  // phone cards render the same buttons with the same rules (2026-12-02, mobile step 5).
+  const orderActions = (o: typeof data.orders[number]) => {
+    const hasDispatchEntry = data.dispatchEntries.some(e => e.orderId === o.id);
+    const statusLocked = isOrderStatusLocked(o, data.dispatchEntries);
+    // 2026-11-19 (user rule): Edit is always clickable for every login except
+    // mum@ / accounts@ (ORDER_VIEW_ONLY_EMAILS, who get VIEW) — any status,
+    // in Dispatch or not. editBlockedMsg is only ever set for them.
+    const editBlockedMsg = orderEditBlockedMsg(o, data.dispatchEntries, user?.email);
+    const editLocked = !!editBlockedMsg;
+    return (
+      <>
+      {/* 2026-11-18: no Complete button — an order becomes Delivered
+          by itself once its whole dispatch is finished
+          (store's autoMarkOrderDeliveredFromDispatch). */}
+      {/* 2026-11-19: Edit for everyone (no Dispatch / status lock);
+          the view-only logins (mum@ / accounts@) get a
+          VIEW button instead — the same form, read-only (NewOrder's
+          viewOnly mode: no Save, no Email; the store guards refuse writes). */}
+      {viewOnly ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          title="Open this order read-only"
+          onClick={(e) => { e.stopPropagation(); navigate(`/orders/new?orderId=${o.id}`); }}
+        >View</Button>
+      ) : (
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={editLocked}
+        title={editBlockedMsg ?? undefined}
+        className={editLocked ? 'bg-g100 text-g400 cursor-not-allowed disabled:pointer-events-auto disabled:opacity-100' : ''}
+        onClick={(e) => { e.stopPropagation(); if (editLocked) return; navigate(`/orders/new?orderId=${o.id}`); }}
+      >Edit</Button>
+      )}
+      {(() => {
+        // Orders only reach Dispatch → Order Pending for Dispatch
+        // once sent from here (sentToDispatchAt). From there on,
+        // "Create Dispatch" in the Dispatch module takes over.
+        // Only Order Confirmed orders show anything here — any
+        // other status renders nothing at all.
+        if (o.status !== 'Order Confirmed') return null;
+        // Already sent / dispatched → grey disabled button for
+        // everyone (status itself stays Order Confirmed).
+        if (o.sentToDispatchAt || hasDispatchEntry) {
+          return (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled
+              className="bg-g100 text-g400 cursor-not-allowed disabled:pointer-events-auto disabled:opacity-100"
+              title={o.soNumber ? `Already sent to Dispatch — ${o.soNumber}` : 'Already sent to Dispatch'}
+            >
+              Order Pending for Dispatch
+            </Button>
+          );
+        }
+        // Green button: shown to every login, clickable only for
+        // allowed ones (sales@/mis@/shishir@). Everyone else (and
+        // the read-only login) gets it faded + disabled with a
+        // tooltip. sendOrderToDispatch in the store stays the real lock.
+        const canSend = canSendDispatch && !isReadOnlyUser;
+        const sending = sendingToDispatchId === o.id;
+        return (
+          <Button
+            size="sm"
+            variant="success"
+            disabled={sending || !canSend}
+            title={canSend ? undefined : 'Only Sales / MIS / Shishir can send to Dispatch'}
+            className={canSend ? 'active:scale-95 transition-transform' : 'cursor-not-allowed disabled:pointer-events-auto disabled:opacity-60'}
+            onClick={async (e) => {
+              e.stopPropagation();
+              if (sending || !canSend) return;
+              setSendingToDispatchId(o.id);
+              try {
+                const so = await sendOrderToDispatch(o.id);
+                showToast('ok', so ? `Sent to Dispatch — ${so}` : 'Sent to Dispatch');
+              } catch (err) {
+                showToast('err', 'Could not send to Dispatch: ' + ((err as Error)?.message || 'unknown error'));
+              } finally {
+                setSendingToDispatchId(null);
+              }
+            }}
+          >
+            {sending ? <Loader2 size={11} className="animate-spin" /> : null}
+            Order Pending for Dispatch
+          </Button>
+        );
+      })()}
+      {/* Payment Received / OC change status — hidden on a locked
+          order for non-admins. */}
+      {(!statusLocked || isAdmin) && (ADVANCE_PAY.has(o.pay ?? '') && o.status === 'Processing' ? (
+        <Button
+          size="sm"
+          variant="success"
+          disabled={!canConfirmPmt}
+          className={!canConfirmPmt ? 'cursor-not-allowed disabled:pointer-events-auto disabled:opacity-100' : ''}
+          title={!canConfirmPmt ? 'Only Accounts can confirm payment' : undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!canConfirmPmt) return;
+            changeStatus(o, 'Order Confirmed');
+          }}
+        >Payment Received</Button>
+      ) : viewOnly ? null : (
+        // 2026-11-18: OC is hidden for the view-only logins
+        // (mum@ / accounts@); the store refuses it too.
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={ADVANCE_PAY.has(o.pay ?? '')}
+          className={ADVANCE_PAY.has(o.pay ?? '') ? 'bg-g100 text-g400 cursor-not-allowed' : ''}
+          onClick={(e) => { e.stopPropagation(); changeStatus(o, 'Order Confirmed'); }}
+        >OC</Button>
+      ))}
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={!ADVANCE_PAY.has(o.pay ?? '')}
+        className={!ADVANCE_PAY.has(o.pay ?? '') ? 'bg-g100 text-g400 cursor-not-allowed disabled:pointer-events-auto disabled:opacity-100' : ''}
+        title={!ADVANCE_PAY.has(o.pay ?? '') ? 'PI is only available for Advance / 100% Advance payment terms' : undefined}
+        onClick={(e) => {
+        e.stopPropagation();
+        const qt = data.quotes.find(q => q.id === o.quoteRef);
+        const cust = customerOfDoc(o, data.customers);
+        const unit = o.unitId ? data.units.find(u => u.id === o.unitId) : data.units.find(u => u.is_default);
+        const bank = o.bankAccountId ? data.bankAccounts.find(b => b.id === o.bankAccountId)
+          : data.bankAccounts.find(b => b.unit_id === unit?.id && b.is_default);
+        const sig = data.signatories.find(s => s.is_default);
+        generatePIPDF(o, qt, cust, data.settings, sig, true, unit, bank);
+      }}>PI</Button>
+      {false && (
+        <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); setSendModalOrder(o); }}>
+          <Mail size={11} className="mr-1" />Email
+        </Button>
+      )}
+      <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openAttachmentModal('order', o.id); }}>Docs</Button>
+      {data.settings?.sheets_webhook_url && (
+        o.sheetsExportedAt ? (
+          <button type="button" disabled title={`Exported ${fmtIST(new Date(o.sheetsExportedAt!), 'dd-MMM-yyyy')}`} className="w-[26px] h-[26px] inline-flex items-center justify-center rounded-[3px] border border-[#A2DEBD] bg-[#EAF8F1] cursor-not-allowed shrink-0">
+            <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none"><path d="M3 8l3.5 3.5L13 5" stroke="#0F9D58" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          </button>
+        ) : (
+          <button type="button" title="Export to Google Sheets" onClick={e => { e.stopPropagation(); handleExportSheets(o); }} disabled={exportingSheets === o.id} className="w-[26px] h-[26px] inline-flex items-center justify-center rounded-[3px] border border-g200 bg-white hover:border-[#0F9D58] hover:bg-green-50 disabled:opacity-40 disabled:pointer-events-none transition-all shrink-0">{exportingSheets === o.id ? <Loader2 size={12} className="animate-spin text-g400" /> : <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none"><rect x="3" y="2" width="13" height="17" rx="1.5" fill="#0F9D58"/><rect x="7" y="2" width="9" height="2.5" rx="0.8" fill="#87D8AF"/><line x1="6" y1="9.5" x2="14" y2="9.5" stroke="white" strokeWidth="1.2"/><line x1="6" y1="12.5" x2="14" y2="12.5" stroke="white" strokeWidth="1.2"/><line x1="6" y1="15.5" x2="11" y2="15.5" stroke="white" strokeWidth="1.2"/></svg>}</button>
+        )
+      )}
+      {canDelete && !viewOnly && (
+        <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={async (ev) => {
+          ev.stopPropagation();
+          if (!confirm(`Are you sure you want to delete ${o.id}? This action cannot be undone.`)) return;
+          try {
+            await deleteOrder(o.id);
+          } catch (err: any) {
+            alert(`Delete failed: ${err?.message || JSON.stringify(err)}`);
+          }
+        }}>Delete</Button>
+      )}
+      </>
+    );
+  };
+
+  // Bigger tap targets for the shared Buttons inside phone cards.
+  const phoneBtns = 'flex gap-2 flex-wrap [&_button]:h-10 [&_button]:px-3 [&_button]:text-[11px]';
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
+    // Phones (max-md): the whole page scrolls in <main> (no small inner list scroller).
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
       {sheetsToast && (
         <div className={`fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-[4px] shadow-lg text-[12.5px] font-medium animate-in slide-in-from-bottom-2 ${sheetsToast.type === 'ok' ? 'bg-[#0F9D58] text-white' : sheetsToast.type === 'warn' ? 'bg-amber-500 text-white' : 'bg-red-600 text-white'}`}>
           {(sheetsToast.type === 'ok' || sheetsToast.type === 'warn')
@@ -221,8 +387,8 @@ export function Orders() {
           {sheetsToast.msg}
         </div>
       )}
-      <div className="pt-5 px-6">
-        <div className="flex items-start justify-between gap-3">
+      <div className="pt-5 px-6 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">
               Module 03
@@ -232,7 +398,7 @@ export function Orders() {
             </h1>
             <p className="text-xs text-g500 mt-1 font-light">Orders converted from Won quotations.</p>
           </div>
-          <div className="flex items-center gap-2 mt-1 shrink-0">
+          <div className="flex items-center gap-2 mt-1 shrink-0 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>button]:h-11">
             {canSeeEnqQuote && (
               <Button onClick={() => navigate('/quotes')} variant="secondary">
                 Quotations
@@ -253,8 +419,9 @@ export function Orders() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-0">
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-0 max-md:px-4 max-md:mt-3">
+        {/* Phones: status tabs = one sideways-scrolling row. */}
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
           <TabSelect current="All" label="All" count={statusCounts.All} />
           <TabSelect current="Order Confirmed" label="Order Confirmed" count={statusCounts['Order Confirmed']} />
           <TabSelect current="Processing" label="Order Pending for Payment" count={statusCounts.Processing} />
@@ -263,39 +430,91 @@ export function Orders() {
           <TabSelect current="Lost" label="Lost" count={statusCounts.Lost} />
         </div>
         
-        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>
+        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
 
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[160px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[160px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:basis-full">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder={canSeeEnqQuote ? 'Company, item, PO No, Order No, Quote Ref...' : 'Company, item, PO No, Order No...'}
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[140px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[140px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:basis-full">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Unit / city..."
             value={siteQuery}
             onChange={e => setSiteQuery(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
         <EntryDateFilter value={entryDate} onChange={setEntryDate} />
 
-        <div className="ml-auto font-mono text-[10px] text-g500">
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">
           {filteredOrders.length} order(s)
         </div>
       </div>
 
-      <div className="thick-scroll px-6 pb-7 pt-[14px] flex-1 overflow-y-auto">
-        <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto m-0">
+      <div className="thick-scroll px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4 max-md:flex-none max-md:overflow-visible">
+        {/* Phones: one card per order. Tap = expand line items + actions, like tapping the table row. */}
+        <div className="md:hidden space-y-2">
+          {filteredOrders.length === 0 ? <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">No orders yet</div>
+          : filteredOrders.map(o => {
+            const subTotal = o.items.reduce((s, i) => s + i.total, 0);
+            const itemGst = o.items.reduce((s, i) => s + (i.total * i.gst / 100), 0);
+            const grandTotal = resolveAdjustments(o.adjustments, subTotal, itemGst, maxItemGstRate(o.items)).grand;
+            const isExpanded = expandedRow === o.id;
+            const sl = siteLabel(customerOfDoc(o, data.customers), (o as any).siteId || data.enquiries.find(e => e.id === o.enqRef)?.siteId);
+            return (
+              <div key={o.id} className={`bg-white border rounded-[4px] ${isExpanded ? 'border-sW' : 'border-g200'}`}>
+                <button type="button" onClick={() => setExpandedRow(isExpanded ? null : o.id)} className="w-full text-left p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[12px] font-bold text-sW">{o.id}</span>
+                    <Badge status={o.status} />
+                  </div>
+                  <div className="text-[14px] font-semibold text-blk mt-1 leading-snug break-words">{o.cust}{sl ? <span className="font-normal text-g500"> — {sl}</span> : null}</div>
+                  <div className="text-[13px] text-g600 mt-0.5 break-words">{o.items.map(i => i.desc).filter(Boolean).join(', ') || '—'}</div>
+                  <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-g600">
+                    <span>{(o as any).created_at ? fmtIST(new Date((o as any).created_at), 'dd MMM hh:mm a') : '--'}</span>
+                    {o.poNo && <span className="font-mono font-bold text-g700 break-all">PO {o.poNo}</span>}
+                    <span className="ml-auto font-mono text-[13px] font-bold text-blk">{formatINR(Math.round(grandTotal))}</span>
+                  </div>
+                </button>
+                {isExpanded && (
+                  <div className="border-t border-g100 p-3 space-y-2.5">
+                    <div className="space-y-1.5">
+                      {o.items.map(i => (
+                        <div key={i.seq} className="text-[13px] flex gap-2">
+                          <span className="font-mono text-[12px] text-g400 w-4 shrink-0">{i.seq}</span>
+                          <span className="min-w-0 flex-1 break-words"><span className="font-medium text-blk">{i.desc}</span>
+                            <span className="text-g600"> · {i.qty}{i.packing ? ` × ${i.packing}` : ''} @ {formatINR(i.agreedRate)} · GST {i.gst}%</span></span>
+                          <span className="font-mono font-bold text-blk shrink-0">{formatINR(i.total)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 pt-2 border-t border-g200 text-[12px] text-g600">
+                      <span>Sub-Total <strong className="text-blk font-mono">{formatINR(subTotal)}</strong></span>
+                      <span>GST <strong className="text-blk font-mono">{formatINR(Math.round(itemGst))}</strong></span>
+                      <span className="text-[13px] text-red-mrt font-bold font-mono">Grand {formatINR(Math.round(grandTotal))}</span>
+                    </div>
+                    <div className={phoneBtns}>{orderActions(o)}</div>
+                    <div className="text-[12px] text-g500">
+                      {canSeeEnqQuote && o.quoteRef ? <span className="font-mono font-bold text-sQ">{o.quoteRef}</span> : null}
+                      {o.authorizedPerson?.name ? `${canSeeEnqQuote && o.quoteRef ? ' · ' : ''}${o.authorizedPerson.name}` : ''}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto m-0 max-md:hidden">
           {/* Fixed layout + fixed column widths: no big gaps between the
               narrow columns, and Actions always gets enough room. */}
           <table className="w-full table-fixed border-collapse text-[12.5px]">
@@ -334,13 +553,7 @@ export function Orders() {
                   const itemGst = o.items.reduce((s, i) => s + (i.total * i.gst / 100), 0);
                   const grandTotal = resolveAdjustments(o.adjustments, subTotal, itemGst, maxItemGstRate(o.items)).grand;
                   const isExpanded = expandedRow === o.id;
-                  const hasDispatchEntry = data.dispatchEntries.some(e => e.orderId === o.id);
-                  const statusLocked = isOrderStatusLocked(o, data.dispatchEntries);
-                  // 2026-11-19 (user rule): Edit is always clickable for every login except
-                  // mum@ / accounts@ (ORDER_VIEW_ONLY_EMAILS, who get VIEW) — any status,
-                  // in Dispatch or not. editBlockedMsg is only ever set for them.
-                  const editBlockedMsg = orderEditBlockedMsg(o, data.dispatchEntries, user?.email);
-                  const editLocked = !!editBlockedMsg;
+                  // Edit / dispatch / status rules for the buttons live in orderActions(o).
 
                   return (
                     <React.Fragment key={o.id}>
@@ -398,152 +611,7 @@ export function Orders() {
                         <td className="px-[13px] py-[10px] align-top"><Badge status={o.status} /></td>
                         <td className="px-[13px] py-[10px] align-top" onClick={ev => ev.stopPropagation()}>
                           <div className="flex gap-1.5 flex-wrap">
-                            {/* 2026-11-18: no Complete button — an order becomes Delivered
-                                by itself once its whole dispatch is finished
-                                (store's autoMarkOrderDeliveredFromDispatch). */}
-                            {/* 2026-11-19: Edit for everyone (no Dispatch / status lock);
-                                the view-only logins (mum@ / accounts@) get a
-                                VIEW button instead — the same form, read-only (NewOrder's
-                                viewOnly mode: no Save, no Email; the store guards refuse writes). */}
-                            {viewOnly ? (
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                title="Open this order read-only"
-                                onClick={(e) => { e.stopPropagation(); navigate(`/orders/new?orderId=${o.id}`); }}
-                              >View</Button>
-                            ) : (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              disabled={editLocked}
-                              title={editBlockedMsg ?? undefined}
-                              className={editLocked ? 'bg-g100 text-g400 cursor-not-allowed disabled:pointer-events-auto disabled:opacity-100' : ''}
-                              onClick={(e) => { e.stopPropagation(); if (editLocked) return; navigate(`/orders/new?orderId=${o.id}`); }}
-                            >Edit</Button>
-                            )}
-                            {(() => {
-                              // Orders only reach Dispatch → Order Pending for Dispatch
-                              // once sent from here (sentToDispatchAt). From there on,
-                              // "Create Dispatch" in the Dispatch module takes over.
-                              // Only Order Confirmed orders show anything here — any
-                              // other status renders nothing at all.
-                              if (o.status !== 'Order Confirmed') return null;
-                              // Already sent / dispatched → grey disabled button for
-                              // everyone (status itself stays Order Confirmed).
-                              if (o.sentToDispatchAt || hasDispatchEntry) {
-                                return (
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled
-                                    className="bg-g100 text-g400 cursor-not-allowed disabled:pointer-events-auto disabled:opacity-100"
-                                    title={o.soNumber ? `Already sent to Dispatch — ${o.soNumber}` : 'Already sent to Dispatch'}
-                                  >
-                                    Order Pending for Dispatch
-                                  </Button>
-                                );
-                              }
-                              // Green button: shown to every login, clickable only for
-                              // allowed ones (sales@/mis@/shishir@). Everyone else (and
-                              // the read-only login) gets it faded + disabled with a
-                              // tooltip. sendOrderToDispatch in the store stays the real lock.
-                              const canSend = canSendDispatch && !isReadOnlyUser;
-                              const sending = sendingToDispatchId === o.id;
-                              return (
-                                <Button
-                                  size="sm"
-                                  variant="success"
-                                  disabled={sending || !canSend}
-                                  title={canSend ? undefined : 'Only Sales / MIS / Shishir can send to Dispatch'}
-                                  className={canSend ? 'active:scale-95 transition-transform' : 'cursor-not-allowed disabled:pointer-events-auto disabled:opacity-60'}
-                                  onClick={async (e) => {
-                                    e.stopPropagation();
-                                    if (sending || !canSend) return;
-                                    setSendingToDispatchId(o.id);
-                                    try {
-                                      const so = await sendOrderToDispatch(o.id);
-                                      showToast('ok', so ? `Sent to Dispatch — ${so}` : 'Sent to Dispatch');
-                                    } catch (err) {
-                                      showToast('err', 'Could not send to Dispatch: ' + ((err as Error)?.message || 'unknown error'));
-                                    } finally {
-                                      setSendingToDispatchId(null);
-                                    }
-                                  }}
-                                >
-                                  {sending ? <Loader2 size={11} className="animate-spin" /> : null}
-                                  Order Pending for Dispatch
-                                </Button>
-                              );
-                            })()}
-                            {/* Payment Received / OC change status — hidden on a locked
-                                order for non-admins. */}
-                            {(!statusLocked || isAdmin) && (ADVANCE_PAY.has(o.pay ?? '') && o.status === 'Processing' ? (
-                              <Button
-                                size="sm"
-                                variant="success"
-                                disabled={!canConfirmPmt}
-                                className={!canConfirmPmt ? 'cursor-not-allowed disabled:pointer-events-auto disabled:opacity-100' : ''}
-                                title={!canConfirmPmt ? 'Only Accounts can confirm payment' : undefined}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (!canConfirmPmt) return;
-                                  changeStatus(o, 'Order Confirmed');
-                                }}
-                              >Payment Received</Button>
-                            ) : viewOnly ? null : (
-                              // 2026-11-18: OC is hidden for the view-only logins
-                              // (mum@ / accounts@); the store refuses it too.
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                disabled={ADVANCE_PAY.has(o.pay ?? '')}
-                                className={ADVANCE_PAY.has(o.pay ?? '') ? 'bg-g100 text-g400 cursor-not-allowed' : ''}
-                                onClick={(e) => { e.stopPropagation(); changeStatus(o, 'Order Confirmed'); }}
-                              >OC</Button>
-                            ))}
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              disabled={!ADVANCE_PAY.has(o.pay ?? '')}
-                              className={!ADVANCE_PAY.has(o.pay ?? '') ? 'bg-g100 text-g400 cursor-not-allowed disabled:pointer-events-auto disabled:opacity-100' : ''}
-                              title={!ADVANCE_PAY.has(o.pay ?? '') ? 'PI is only available for Advance / 100% Advance payment terms' : undefined}
-                              onClick={(e) => {
-                              e.stopPropagation();
-                              const qt = data.quotes.find(q => q.id === o.quoteRef);
-                              const cust = customerOfDoc(o, data.customers);
-                              const unit = o.unitId ? data.units.find(u => u.id === o.unitId) : data.units.find(u => u.is_default);
-                              const bank = o.bankAccountId ? data.bankAccounts.find(b => b.id === o.bankAccountId)
-                                : data.bankAccounts.find(b => b.unit_id === unit?.id && b.is_default);
-                              const sig = data.signatories.find(s => s.is_default);
-                              generatePIPDF(o, qt, cust, data.settings, sig, true, unit, bank);
-                            }}>PI</Button>
-                            {false && (
-                              <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); setSendModalOrder(o); }}>
-                                <Mail size={11} className="mr-1" />Email
-                              </Button>
-                            )}
-                            <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openAttachmentModal('order', o.id); }}>Docs</Button>
-                            {data.settings?.sheets_webhook_url && (
-                              o.sheetsExportedAt ? (
-                                <button type="button" disabled title={`Exported ${fmtIST(new Date(o.sheetsExportedAt!), 'dd-MMM-yyyy')}`} className="w-[26px] h-[26px] inline-flex items-center justify-center rounded-[3px] border border-[#A2DEBD] bg-[#EAF8F1] cursor-not-allowed shrink-0">
-                                  <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none"><path d="M3 8l3.5 3.5L13 5" stroke="#0F9D58" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                                </button>
-                              ) : (
-                                <button type="button" title="Export to Google Sheets" onClick={e => { e.stopPropagation(); handleExportSheets(o); }} disabled={exportingSheets === o.id} className="w-[26px] h-[26px] inline-flex items-center justify-center rounded-[3px] border border-g200 bg-white hover:border-[#0F9D58] hover:bg-green-50 disabled:opacity-40 disabled:pointer-events-none transition-all shrink-0">{exportingSheets === o.id ? <Loader2 size={12} className="animate-spin text-g400" /> : <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none"><rect x="3" y="2" width="13" height="17" rx="1.5" fill="#0F9D58"/><rect x="7" y="2" width="9" height="2.5" rx="0.8" fill="#87D8AF"/><line x1="6" y1="9.5" x2="14" y2="9.5" stroke="white" strokeWidth="1.2"/><line x1="6" y1="12.5" x2="14" y2="12.5" stroke="white" strokeWidth="1.2"/><line x1="6" y1="15.5" x2="11" y2="15.5" stroke="white" strokeWidth="1.2"/></svg>}</button>
-                              )
-                            )}
-                            {canDelete && !viewOnly && (
-                              <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={async (ev) => {
-                                ev.stopPropagation();
-                                if (!confirm(`Are you sure you want to delete ${o.id}? This action cannot be undone.`)) return;
-                                try {
-                                  await deleteOrder(o.id);
-                                } catch (err: any) {
-                                  alert(`Delete failed: ${err?.message || JSON.stringify(err)}`);
-                                }
-                              }}>Delete</Button>
-                            )}
+                            {orderActions(o)}
                           </div>
                           {/* Doer name on its own line under the buttons */}
                           {o.authorizedPerson?.name && (

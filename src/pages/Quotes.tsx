@@ -110,7 +110,7 @@ export function Quotes() {
     return (
       <div
         onClick={() => setTab(current as any)}
-        className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${isActive ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
+        className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${isActive ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
       >
         {label} {count !== undefined && `(${count})`}
       </div>
@@ -138,10 +138,56 @@ export function Quotes() {
 
   const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[13px] py-[9px] whitespace-nowrap border-b border-g200 text-left";
 
+  // Row actions — shared by the desktop table and the phone cards (same buttons, same handlers).
+  const quoteActions = (q: typeof data.quotes[number]) => (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => navigate(`/quotes/new?id=${q.id}`)}>Edit</Button>
+      <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openDetailPanel('quote', q.id); }}>Detail</Button>
+      <Button size="sm" variant="secondary" onClick={(ev) => {
+        ev.stopPropagation();
+        const cust = customerOfDoc(q, data.customers);
+        const unit = q.unitId ? data.units.find(u => u.id === q.unitId) : data.units.find(u => u.is_default);
+        const sig = data.signatories.find(s => s.is_default);
+        generateQuotePDF(q, cust, data.settings, sig, true, unit);
+      }}>PDF</Button>
+      <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openAttachmentModal('quote', q.id); }}>Docs</Button>
+      <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); navigate(`/sampling/new?quoteRef=${encodeURIComponent(q.id)}&cust=${encodeURIComponent(q.cust)}&source=quotation${q.items?.[0]?.desc ? `&prod=${encodeURIComponent(q.items[0].desc)}` : ''}`); }}>+ Sample</Button>
+      {q.status === 'Draft' && (
+        <Button size="sm" variant="primary" onClick={async (ev) => {
+          ev.stopPropagation();
+          const now = new Date().toISOString();
+          await updateQuote(q.id, { status: 'Sent', sent_at: now });
+          await addFollowUpLog(q.id, { ts: now, who: 'System', channel: 'Email', note: `Quote sent — ${q.id}` }, null, null, '');
+        }} className="gap-1.5">
+          <Send size={12} /> Mark Sent
+        </Button>
+      )}
+      {(q.status === 'Won' || q.status === 'Sent') && (
+        (() => {
+          const isOrdered = data.orders.some(o => o.quoteRef === q.id);
+          return isOrdered ? (
+            <Button size="sm" variant="secondary" disabled className="bg-g100 text-g400 cursor-not-allowed">Ordered</Button>
+          ) : (
+            <Button size="sm" variant="success" onClick={() => navigate(`/orders/new?quoteRef=${q.id}`)} className="btn-order active:scale-95 transition-transform">Order</Button>
+          );
+        })()
+      )}
+      {canDelete && (
+        <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={(ev) => {
+          ev.stopPropagation();
+          if (confirm(`Are you sure you want to delete ${q.id}? This action cannot be undone.`)) deleteQuote(q.id).catch(err => alert(`Delete failed: ${friendlyDeleteError(err)}`));
+        }}>Delete</Button>
+      )}
+    </>
+  );
+  // Bigger tap targets for the shared Buttons inside phone cards.
+  const phoneBtns = 'flex gap-2 flex-wrap [&_button]:h-10 [&_button]:px-3 [&_button]:text-[11px]';
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
-      <div className="pt-5 px-6">
-        <div className="flex items-start justify-between gap-3">
+    // Phones (max-md): the whole page scrolls in <main> (no small inner list scroller).
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
+      <div className="pt-5 px-6 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">
               Module 02
@@ -152,15 +198,16 @@ export function Quotes() {
             <p className="text-xs text-g500 mt-1 font-light">All quotes. Click row to expand line items.</p>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0">
-            <Button onClick={() => navigate('/quotes/new')} variant="primary" className="gap-2">
+            <Button onClick={() => navigate('/quotes/new')} variant="primary" className="gap-2 max-md:w-full max-md:justify-center max-md:h-11 max-md:text-[12px]">
               <Plus size={14} className="stroke-2" /> New Quote
             </Button>
           </div>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-0">
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-0 max-md:px-4 max-md:mt-3">
+        {/* Phones: status tabs = one sideways-scrolling row. */}
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
           <TabSelect current="All" label="All" count={statusCounts.All} />
           <TabSelect current="Draft" label="Draft" count={statusCounts.Draft} />
           <TabSelect current="Sent" label="Sent" count={statusCounts.Sent} />
@@ -170,22 +217,22 @@ export function Quotes() {
           <TabSelect current="Sample" label="Sample" count={statusCounts.Sample} />
         </div>
 
-        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1"></div>
+        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
 
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[160px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[160px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:basis-full">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Company, item, quote no..."
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
         <select
           title="Filter by customer"
-          className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M1 1l4 4 4-4\' stroke=\'%23888\' stroke-width=\'1.5\' fill=\'none\' stroke-linecap=\'round\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_7px_center]"
+          className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M1 1l4 4 4-4\' stroke=\'%23888\' stroke-width=\'1.5\' fill=\'none\' stroke-linecap=\'round\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_7px_center] max-md:h-10 max-md:basis-full max-md:min-w-0 max-md:text-[16px]"
           value={custFilter}
           onChange={(e) => setCustFilter(e.target.value)}
         >
@@ -195,27 +242,99 @@ export function Quotes() {
 
         <EntryDateFilter value={entryDate} onChange={setEntryDate} />
 
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[140px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[140px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:basis-full max-md:order-1">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Unit / city..."
             value={siteQuery}
             onChange={e => setSiteQuery(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
-        <div className="ml-auto font-mono text-[10px] text-g500">
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">
           {tab === 'Sample'
             ? `${quoteSamples.length} linked sample${quoteSamples.length === 1 ? '' : 's'}`
             : `${filteredQuotes.length} quotes`}
         </div>
       </div>
 
-      <div className="thick-scroll px-6 pb-7 pt-[14px] flex-1 overflow-y-auto">
+      <div className="thick-scroll px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4 max-md:flex-none max-md:overflow-visible">
+        {/* Phones: one card per quotation. Tap = expand line items + actions, like tapping the table row. */}
+        <div className="md:hidden space-y-2">
+          {tab !== 'Sample' ? (
+            filteredQuotes.length === 0 ? <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">No quotations match</div>
+            : filteredQuotes.map(q => {
+              const currentItems = getCurrentQuoteItems(q.items, q.negotiations);
+              const { subTotal, gstTotal, grandTotal } = getEffectiveTotals(q);
+              const isExpanded = expandedRow === q.id;
+              const sl = siteLabel(customerOfDoc(q, data.customers), (q as any).siteId || data.enquiries.find(e => e.id === q.enqRef)?.siteId);
+              return (
+                <div key={q.id} className={`bg-white border rounded-[4px] ${isExpanded ? 'border-sQ' : 'border-g200'}`}>
+                  <button type="button" onClick={() => setExpandedRow(isExpanded ? null : q.id)} className="w-full text-left p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[12px] font-bold text-sQ">{q.id}</span>
+                      <span className="flex items-center gap-1.5">
+                        {poReceivedIds.has(q.id) && <span className="px-1.5 py-0.5 rounded-full bg-green-50 border border-green-300 text-green-700 text-[10.5px] font-bold uppercase">PO</span>}
+                        <Badge status={q.status} />
+                      </span>
+                    </div>
+                    <div className="text-[14px] font-semibold text-blk mt-1 leading-snug break-words">{q.cust}{sl ? <span className="font-normal text-g500"> — {sl}</span> : null}</div>
+                    <div className="text-[13px] text-g600 mt-0.5 break-words">{currentItems.map(i => i.desc).filter(Boolean).join(', ') || '—'}</div>
+                    <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-g600">
+                      <span>{q.date ? fmtIST(new Date(q.date), 'dd-MMM-yyyy') : '--'}</span>
+                      {q.enqRef && <span className="font-mono font-bold text-red-mrt">{q.enqRef}</span>}
+                      <span className="ml-auto font-mono text-[13px] font-bold text-blk">{formatINR(Math.round(grandTotal))}</span>
+                    </div>
+                  </button>
+                  {isExpanded && (
+                    <div className="border-t border-g100 p-3 space-y-2.5">
+                      <div className="space-y-1.5">
+                        {currentItems.map(i => (
+                          <div key={i.seq} className="text-[13px] flex gap-2">
+                            <span className="font-mono text-[12px] text-g400 w-4 shrink-0">{i.seq}</span>
+                            <span className="min-w-0 flex-1 break-words"><span className="font-medium text-blk">{i.desc}</span>
+                              <span className="text-g600"> · {i.qty}{i.packing ? ` × ${i.packing}` : ''} @ {formatINR(i.unitPrice)} · GST {i.gst}%</span></span>
+                            <span className="font-mono font-bold text-blk shrink-0">{formatINR(i.total)}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 pt-2 border-t border-g200 text-[12px] text-g600">
+                        <span>Sub-Total <strong className="text-blk font-mono">{formatINR(subTotal)}</strong></span>
+                        <span>GST <strong className="text-blk font-mono">{formatINR(Math.round(gstTotal))}</strong></span>
+                        <span className="text-[13px] text-red-mrt font-bold font-mono">Grand {formatINR(grandTotal)}</span>
+                      </div>
+                      <div className={phoneBtns}>{quoteActions(q)}</div>
+                      <div className="text-[12px] text-g500">
+                        {q.sent_at ? `Sent ${fmtIST(new Date(q.sent_at), 'dd MMM hh:mm a')}` : q.status === 'Draft' ? 'Not sent' : ''}
+                        {q.authorizedPerson?.name ? ` · ${q.authorizedPerson.name}` : ''}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          ) : (
+            quoteSamples.length === 0 ? <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">No emailed samples linked to quotations yet</div>
+            : quoteSamples.map(s => (
+              <div key={s.id} className="bg-white border border-g200 rounded-[4px] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[12px] font-bold text-sQ truncate">{s.quote_ref || s.id}</span>
+                  <Badge status={s.status} />
+                </div>
+                <div className="text-[14px] font-semibold text-blk mt-1 break-words">{s.cust}</div>
+                <div className="text-[13px] text-g600 break-words">{s.product_name}{s.quantity != null ? ` · ${`${s.quantity} ${s.unit || ''}`.trim()}` : ''}</div>
+                <div className="flex items-center justify-between gap-2 mt-1.5 text-[12px] text-g600">
+                  <span>{s.email_sent_at ? `Emailed ${fmtIST(new Date(s.email_sent_at), 'dd MMM hh:mm a')}` : '—'}{s.outcome ? ` · ${s.outcome}` : ''}</span>
+                  <div className={phoneBtns}><Button size="sm" variant="secondary" onClick={() => navigate(`/sampling/new?id=${s.id}`)}>Edit</Button></div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
         {tab !== 'Sample' ? (
-          <div className="bg-white border border-g200 overflow-x-auto m-0">
+          <div className="bg-white border border-g200 overflow-x-auto m-0 max-md:hidden">
             <table className="w-full border-collapse text-[12.5px]">
               <thead className="bg-g100">
                 <tr>
@@ -278,43 +397,7 @@ export function Quotes() {
                           </td>
                           <td className="px-[13px] py-[10px] align-middle" onClick={ev => ev.stopPropagation()}>
                             <div className="flex gap-1.5 flex-wrap">
-                              <Button size="sm" variant="secondary" onClick={() => navigate(`/quotes/new?id=${q.id}`)}>Edit</Button>
-                              <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openDetailPanel('quote', q.id); }}>Detail</Button>
-                              <Button size="sm" variant="secondary" onClick={(ev) => {
-                                ev.stopPropagation();
-                                const cust = customerOfDoc(q, data.customers);
-                                const unit = q.unitId ? data.units.find(u => u.id === q.unitId) : data.units.find(u => u.is_default);
-                                const sig = data.signatories.find(s => s.is_default);
-                                generateQuotePDF(q, cust, data.settings, sig, true, unit);
-                              }}>PDF</Button>
-                              <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); openAttachmentModal('quote', q.id); }}>Docs</Button>
-                              <Button size="sm" variant="secondary" onClick={(ev) => { ev.stopPropagation(); navigate(`/sampling/new?quoteRef=${encodeURIComponent(q.id)}&cust=${encodeURIComponent(q.cust)}&source=quotation${q.items?.[0]?.desc ? `&prod=${encodeURIComponent(q.items[0].desc)}` : ''}`); }}>+ Sample</Button>
-                              {q.status === 'Draft' && (
-                                <Button size="sm" variant="primary" onClick={async (ev) => {
-                                  ev.stopPropagation();
-                                  const now = new Date().toISOString();
-                                  await updateQuote(q.id, { status: 'Sent', sent_at: now });
-                                  await addFollowUpLog(q.id, { ts: now, who: 'System', channel: 'Email', note: `Quote sent — ${q.id}` }, null, null, '');
-                                }} className="gap-1.5">
-                                  <Send size={12} /> Mark Sent
-                                </Button>
-                              )}
-                              {(q.status === 'Won' || q.status === 'Sent') && (
-                                (() => {
-                                  const isOrdered = data.orders.some(o => o.quoteRef === q.id);
-                                  return isOrdered ? (
-                                    <Button size="sm" variant="secondary" disabled className="bg-g100 text-g400 cursor-not-allowed">Ordered</Button>
-                                  ) : (
-                                    <Button size="sm" variant="success" onClick={() => navigate(`/orders/new?quoteRef=${q.id}`)} className="btn-order active:scale-95 transition-transform">Order</Button>
-                                  );
-                                })()
-                              )}
-                              {canDelete && (
-                                <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  if (confirm(`Are you sure you want to delete ${q.id}? This action cannot be undone.`)) deleteQuote(q.id).catch(err => alert(`Delete failed: ${friendlyDeleteError(err)}`));
-                                }}>Delete</Button>
-                              )}
+                              {quoteActions(q)}
                               {q.authorizedPerson?.name && (
                                 <span className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5">{q.authorizedPerson.name}</span>
                               )}
@@ -382,7 +465,7 @@ export function Quotes() {
             </table>
           </div>
         ) : (
-          <div className="bg-white border border-g200 overflow-x-auto m-0">
+          <div className="bg-white border border-g200 overflow-x-auto m-0 max-md:hidden">
             <table className="w-full border-collapse text-[12.5px]">
               <thead className="bg-g100">
                 <tr>

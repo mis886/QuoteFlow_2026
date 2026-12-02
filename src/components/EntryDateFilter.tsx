@@ -5,7 +5,7 @@ export function EntryDateFilter({ value, onChange }: { value: string | null; onC
   const active = !!value;
   return (
     <div
-      className={`flex items-center gap-1.5 h-7 px-2 rounded border font-mono text-xs transition-colors ${
+      className={`flex items-center gap-1.5 h-7 px-2 rounded border font-mono text-xs transition-colors max-md:h-10 ${
         active ? 'border-red-mrt text-red-mrt bg-red-lt-solid' : 'border-g200 bg-white text-g500'
       }`}
     >
@@ -15,7 +15,7 @@ export function EntryDateFilter({ value, onChange }: { value: string | null; onC
         title="Filter by entry date"
         value={value ?? ''}
         onChange={e => onChange(e.target.value || null)}
-        className="bg-transparent border-none outline-none font-mono text-xs w-[112px]"
+        className="bg-transparent border-none outline-none font-mono text-xs w-[112px] max-md:text-[16px] max-md:w-[150px]"
       />
       {active && (
         <button

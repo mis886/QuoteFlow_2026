@@ -127,7 +127,7 @@ export function DetailPanel() {
               })()}
             </div>
           </div>
-          <button onClick={closeDetailPanel} className="text-g500 hover:text-blk p-1 border border-g300 rounded hover:bg-g100 transition-colors">
+          <button onClick={closeDetailPanel} className="text-g500 hover:text-blk p-1 border border-g300 rounded hover:bg-g100 transition-colors max-md:p-[11px] max-md:text-g700">
             <X size={16} />
           </button>
         </div>
@@ -374,7 +374,7 @@ export function DetailPanel() {
               })()}
             </div>
           </div>
-          <button onClick={closeDetailPanel} className="text-g500 hover:text-blk p-1 border border-g300 rounded hover:bg-g100 transition-colors">
+          <button onClick={closeDetailPanel} className="text-g500 hover:text-blk p-1 border border-g300 rounded hover:bg-g100 transition-colors max-md:p-[11px] max-md:text-g700">
             <X size={16} />
           </button>
         </div>
@@ -601,7 +601,7 @@ export function DetailPanel() {
             </div>
             <h2 className="font-serif text-2xl text-blk">{o.cust}</h2>
           </div>
-          <button type="button" title="Close" onClick={closeDetailPanel} className="text-g500 hover:text-blk p-1 border border-g300 rounded hover:bg-g100 transition-colors">
+          <button type="button" title="Close" onClick={closeDetailPanel} className="text-g500 hover:text-blk p-1 border border-g300 rounded hover:bg-g100 transition-colors max-md:p-[11px] max-md:text-g700">
             <X size={16} />
           </button>
         </div>
@@ -818,7 +818,7 @@ export function DetailPanel() {
             </div>
             <h2 className="font-serif text-2xl text-blk">{t.subject}</h2>
           </div>
-          <button type="button" title="Close" onClick={closeDetailPanel} className="text-g500 hover:text-blk p-1 border border-g300 rounded hover:bg-g100 transition-colors">
+          <button type="button" title="Close" onClick={closeDetailPanel} className="text-g500 hover:text-blk p-1 border border-g300 rounded hover:bg-g100 transition-colors max-md:p-[11px] max-md:text-g700">
             <X size={16} />
           </button>
         </div>
