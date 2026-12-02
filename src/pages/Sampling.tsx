@@ -126,7 +126,7 @@ function StatCard({ label, value, color, icon }: {
   return (
     <div className={`bg-white rounded-[10px] border border-g200 border-t-[3px] ${c.border} p-5 flex flex-col gap-2 shadow-sm`}>
       <div className="flex items-start justify-between gap-2">
-        <div className="font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g500">{label}</div>
+        <div className="font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g500 max-md:text-[11px] max-md:tracking-[0.5px]">{label}</div>
         <div className={`w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0 ${c.iconBg}`}>
           <span className={c.iconText}>{icon}</span>
         </div>
@@ -201,20 +201,21 @@ function FeedbackModal({ sample, onClose, onSaved }: {
       className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center animate-in fade-in duration-200"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden flex flex-col border border-g300">
+      {/* Phones: full screen, close button 40px. */}
+      <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden flex flex-col border border-g300 max-md:h-full max-md:max-w-none max-md:rounded-none max-md:border-0">
         {/* Header */}
         <div className="p-4 border-b border-g200 flex items-center justify-between bg-white">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-0.5">Record Feedback</div>
             <div className="font-serif text-[18px] text-blk tracking-tight">{sample.id}</div>
-            <div className="text-[11px] text-g500 mt-0.5">{sample.product_name}{sample.product_grade ? ` · ${sample.product_grade}` : ''} · {sample.cust}</div>
+            <div className="text-[11px] text-g500 mt-0.5 max-md:text-[12.5px]">{sample.product_name}{sample.product_grade ? ` · ${sample.product_grade}` : ''} · {sample.cust}</div>
           </div>
-          <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded text-g400 hover:text-blk hover:bg-g100 transition-colors">
+          <button onClick={onClose} aria-label="Close" className="w-7 h-7 flex items-center justify-center rounded text-g400 hover:text-blk hover:bg-g100 transition-colors max-md:w-10 max-md:h-10 max-md:text-g700">
             <X size={16} />
           </button>
         </div>
 
-        <div className="p-4 space-y-4">
+        <div className="p-4 space-y-4 max-md:flex-1 max-md:overflow-y-auto">
           {error && (
             <div className="text-red-600 text-[11.5px] bg-red-50 border border-red-200 rounded-[3px] px-3 py-2">{error}</div>
           )}
@@ -227,7 +228,7 @@ function FeedbackModal({ sample, onClose, onSaved }: {
                   key={opt.value}
                   type="button"
                   onClick={() => setOutcome(opt.value)}
-                  className={`px-2 py-3 border rounded-[5px] text-[11px] font-bold tracking-wide transition-all ${outcome === opt.value ? opt.activeClass : opt.inactiveClass}`}
+                  className={`px-2 py-3 border rounded-[5px] text-[11px] font-bold tracking-wide transition-all max-md:text-[12.5px] ${outcome === opt.value ? opt.activeClass : opt.inactiveClass}`}
                 >
                   {opt.label}
                 </button>
@@ -240,13 +241,13 @@ function FeedbackModal({ sample, onClose, onSaved }: {
             <textarea
               value={notes} onChange={e => setNotes(e.target.value)} rows={4}
               placeholder="Customer feedback, test results, observations..."
-              className="w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt transition-all resize-none"
+              className="w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt transition-all resize-none max-md:text-[16px]"
             />
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-g200 flex items-center justify-end gap-2 bg-g50">
+        <div className="p-4 border-t border-g200 flex items-center justify-end gap-2 bg-g50 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>button]:h-11">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={saving || !outcome} onClick={handleSave} className="gap-2">
             {saving && <Loader2 size={13} className="animate-spin" />}
@@ -354,7 +355,7 @@ export function Sampling() {
   const TabBtn = ({ value, label }: { value: typeof tabFilter; label: string }) => (
     <div
       onClick={() => setTabFilter(value)}
-      className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${
+      className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${
         tabFilter === value ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'
       }`}
     >
@@ -365,11 +366,40 @@ export function Sampling() {
   const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[13px] py-[9px] text-left whitespace-nowrap border-b border-g200";
   const tdCls = "px-[13px] py-[10px] align-top";
 
+  // Row actions — shared by the desktop table and the phone cards (same buttons, same handlers).
+  const sampleActions = (s: Sample) => (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => navigate(`/sampling/new?id=${s.id}`)}>Edit</Button>
+      {!s.outcome && (
+        <button
+          onClick={() => setFeedbackTarget(s)}
+          className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap"
+        >
+          Record Feedback
+        </button>
+      )}
+      {s.status === 'approved' && (
+        <button
+          onClick={() => navigate(`/orders/new?cust=${encodeURIComponent(s.cust)}`)}
+          className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-emerald-50 border border-emerald-300 rounded-[3px] text-emerald-700 hover:bg-emerald-100 hover:border-emerald-500 transition-colors whitespace-nowrap"
+        >
+          Convert to Order
+        </button>
+      )}
+      {canDelete && (
+        <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => handleDelete(s.id)}>Delete</Button>
+      )}
+    </>
+  );
+  // Bigger tap targets for the action buttons inside phone cards.
+  const phoneBtns = 'flex gap-2 flex-wrap [&_button]:h-10 [&_button]:px-3 [&_button]:text-[11px]';
+
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
+    // Phones (max-md): the whole page scrolls in <main> (no small inner list scroller).
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
       {/* Page header */}
-      <div className="pt-5 px-6">
-        <div className="flex items-start justify-between gap-3">
+      <div className="pt-5 px-6 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">
               Module 04
@@ -380,7 +410,7 @@ export function Sampling() {
             <p className="text-xs text-g500 mt-1 font-light">New customer samples only · Status tracked per batch</p>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0">
-            <Button onClick={() => navigate('/sampling/new')} variant="primary" className="gap-2">
+            <Button onClick={() => navigate('/sampling/new')} variant="primary" className="gap-2 max-md:w-full max-md:justify-center max-md:h-11 max-md:text-[12px]">
               <Plus size={14} className="stroke-2" /> Log New Sample
             </Button>
           </div>
@@ -388,7 +418,8 @@ export function Sampling() {
       </div>
 
       {/* Stat cards */}
-      <div className="px-6 pt-4 grid grid-cols-5 gap-3">
+      {/* Phones: the five stat cards are one sideways-scrolling row. */}
+      <div className="px-6 pt-4 grid grid-cols-5 gap-3 max-md:flex max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[&>*]:w-[150px] max-md:[&>*]:shrink-0 max-md:[&>*]:p-3">
         <StatCard label="Pending Dispatch"           value={stats.pending}          color="yellow" icon={<Clock size={16} />} />
         <StatCard label="Samples Sent (This Month)"  value={stats.sentThisMonth}    color="purple" icon={<FlaskConical size={16} />} />
         <StatCard label="Awaiting Feedback"          value={stats.awaitingFeedback} color="amber"  icon={<Clock size={16} />} />
@@ -397,8 +428,9 @@ export function Sampling() {
       </div>
 
       {/* Filter bar */}
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-4">
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-4 max-md:px-4">
+        {/* Phones: status tabs = one sideways-scrolling row. */}
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
           <TabBtn value="all"        label="All" />
           <TabBtn value="dispatched" label="Dispatched" />
           <TabBtn value="pending"    label="Pending" />
@@ -407,27 +439,66 @@ export function Sampling() {
           <TabBtn value="rejected"   label="Rejected" />
         </div>
 
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[220px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[220px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:basis-full max-md:min-w-0">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Sample ID, customer, product..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
         <EntryDateFilter value={entryDate} onChange={setEntryDate} />
 
-        <div className="ml-auto font-mono text-[10px] text-g500">
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">
           {filtered.length} sample{filtered.length !== 1 ? 's' : ''}
         </div>
       </div>
 
       {/* Sample register table */}
-      <div className="thick-scroll px-6 pb-7 pt-[14px] flex-1 overflow-y-auto">
-        <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto">
+      <div className="thick-scroll px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4 max-md:flex-none max-md:overflow-visible">
+        {/* Phones: one card per sample with the same info and buttons as the table row. */}
+        <div className="md:hidden space-y-2">
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 text-g400 p-8"><Loader2 size={16} className="animate-spin" /><span className="text-[13px]">Loading samples...</span></div>
+          ) : filtered.length === 0 ? (
+            <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">
+              {search || tabFilter !== 'all' ? 'No samples match this filter' : 'No samples logged yet — click "+ Log Sample" to get started'}
+            </div>
+          ) : filtered.map(s => {
+            const prods = getSampleProducts(s);
+            return (
+              <div key={s.id} className="bg-white border border-g200 rounded-[4px] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[12px] font-bold text-red-mrt">{s.id}</span>
+                  <SampleStatusBadge status={s.status} />
+                </div>
+                <div className="text-[14px] font-semibold text-blk mt-1 leading-snug break-words">{s.cust}</div>
+                <div className="mt-1 space-y-0.5">
+                  {prods.map((p, i) => (
+                    <div key={i} className="text-[13px] text-g700 break-words">
+                      <span className="font-medium text-blk">{p.name || '—'}</span>
+                      {p.quantity > 0 && <span className="font-mono text-[12px] text-g600"> · {p.quantity} {p.unit}</span>}
+                      {p.lot_no && <span className="font-mono text-[12px] text-g600"> · Lot {p.lot_no}</span>}
+                      {p.coa_url && <a href={p.coa_url} target="_blank" rel="noopener noreferrer" className="ml-1.5 inline-flex items-center gap-1 text-emerald-600 font-semibold text-[12px]">COA <ExternalLink size={11} /></a>}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-g600">
+                  <span>Sent {fmtDate(s.sent_date)}</span>
+                  <span className="inline-flex items-center gap-1">Follow-up <FollowUpCell date={s.followup_due} resolved={!!s.outcome} /></span>
+                  <OutcomeCell outcome={s.outcome} />
+                  {canSeeEnqQuote && (s.quote_ref || s.enq_ref) && <span className="font-mono font-bold text-g600">{s.quote_ref || s.enq_ref}</span>}
+                </div>
+                <div className={`${phoneBtns} mt-2.5`}>{sampleActions(s)}</div>
+                {s.created_by && <div className="text-[12px] text-g500 mt-1.5">By {s.created_by}</div>}
+              </div>
+            );
+          })}
+        </div>
+        <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto max-md:hidden">
           <table className="w-full border-collapse text-[12.5px]">
             <thead className="bg-g100">
               <tr>
@@ -531,26 +602,7 @@ export function Sampling() {
                     <td className={tdCls}>
                       <div className="flex flex-col gap-[3px]">
                         <div className="flex items-center gap-1.5">
-                          <Button size="sm" variant="secondary" onClick={() => navigate(`/sampling/new?id=${s.id}`)}>Edit</Button>
-                          {!s.outcome && (
-                            <button
-                              onClick={() => setFeedbackTarget(s)}
-                              className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap"
-                            >
-                              Record Feedback
-                            </button>
-                          )}
-                          {s.status === 'approved' && (
-                            <button
-                              onClick={() => navigate(`/orders/new?cust=${encodeURIComponent(s.cust)}`)}
-                              className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-emerald-50 border border-emerald-300 rounded-[3px] text-emerald-700 hover:bg-emerald-100 hover:border-emerald-500 transition-colors whitespace-nowrap"
-                            >
-                              Convert to Order
-                            </button>
-                          )}
-                          {canDelete && (
-                            <Button size="sm" variant="ghost" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => handleDelete(s.id)}>Delete</Button>
-                          )}
+                          {sampleActions(s)}
                         </div>
                         {s.created_by && (
                           <span className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5">{s.created_by}</span>

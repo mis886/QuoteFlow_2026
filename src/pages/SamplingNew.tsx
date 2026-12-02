@@ -32,9 +32,10 @@ const SAMPLE_STATUS_OPTIONS: { value: SampleStatus; label: string }[] = [
   { value: 'rejected', label: 'Rejected' },
 ];
 
-const inputCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt";
-const labelCls = "block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]";
-const sectionHeaderCls = "font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt mb-[12px] pb-[7px] border-b border-g200";
+// max-md: 16px text (no iOS zoom on focus) and ≥44px fields on phones; desktop unchanged.
+const inputCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt max-md:text-[16px] max-md:py-[10px]";
+const labelCls = "block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px] max-md:text-[11.5px]";
+const sectionHeaderCls = "font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt mb-[12px] pb-[7px] border-b border-g200 max-md:text-[10.5px]";
 
 type SampleProduct = {
   dbId?: string;
@@ -360,8 +361,8 @@ export function SamplingNew() {
   return (
     <div className="flex flex-col h-full animate-in fade-in duration-300">
       {/* Page header */}
-      <div className="pt-5 px-6">
-        <div className="flex items-start justify-between gap-3">
+      <div className="pt-5 px-6 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Sampling Module</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">
@@ -371,26 +372,26 @@ export function SamplingNew() {
               {editId ? `Updating record ${editId}` : 'Dispatch a sample to a new customer for evaluation.'}
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 shrink-0 max-md:justify-between">
             {editId && (
               <div className="flex items-center gap-2">
-                <label className="text-[10px] font-bold text-g500 uppercase tracking-wide">Status</label>
+                <label className="text-[10px] font-bold text-g500 uppercase tracking-wide max-md:text-[11.5px]">Status</label>
                 <select
                   value={sampleStatus}
                   onChange={e => setSampleStatus(e.target.value as SampleStatus)}
-                  className="font-mono text-[11px] font-bold border border-g300 rounded-[3px] p-[5px_10px] outline-none focus:border-red-mrt bg-white cursor-pointer"
+                  className="font-mono text-[11px] font-bold border border-g300 rounded-[3px] p-[5px_10px] outline-none focus:border-red-mrt bg-white cursor-pointer max-md:h-10 max-md:text-[16px]"
                 >
                   {SAMPLE_STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </div>
             )}
-            <Button variant="secondary" onClick={() => navigate('/sampling')}>Back</Button>
+            <Button variant="secondary" onClick={() => navigate('/sampling')} className="max-md:h-10">Back</Button>
           </div>
         </div>
       </div>
 
-      {/* Scrollable form body */}
-      <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto">
+      {/* Scrollable form body (phones too — the Save bar below stays at the bottom of the screen) */}
+      <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4">
         {/* ID pill */}
         <div className="bg-blk p-[9px_14px] rounded-[3px] inline-flex items-center gap-[12px] mb-[18px]">
           <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-white/30">
@@ -405,14 +406,14 @@ export function SamplingNew() {
         </div>
 
         {/* Two-column layout */}
-        <div className="grid grid-cols-[1fr_340px] gap-[14px] items-start">
+        <div className="grid grid-cols-[1fr_340px] gap-[14px] items-start max-md:grid-cols-1">
           {/* LEFT — main form sections */}
           <div className="flex flex-col gap-[14px]">
 
             {/* DISPATCH INFORMATION */}
-            <div className="bg-white border border-g200 p-[18px_20px]">
+            <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
               <div className={sectionHeaderCls}>Dispatch Information</div>
-              <div className="grid grid-cols-2 gap-[12px]">
+              <div className="grid grid-cols-2 gap-[12px] max-md:grid-cols-1">
                 <div>
                   <label className={labelCls}>Dispatch Date <span className="text-red-mrt">*</span></label>
                   <input type="date" value={sentDate}
@@ -485,9 +486,9 @@ export function SamplingNew() {
             </div>
 
             {/* CUSTOMER & CONTACT */}
-            <div className="bg-white border border-g200 p-[18px_20px]">
+            <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
               <div className={sectionHeaderCls}>Customer & Contact</div>
-              <div className="grid grid-cols-2 gap-[12px]">
+              <div className="grid grid-cols-2 gap-[12px] max-md:grid-cols-1">
                 <div>
                   <label className={labelCls}>Customer <span className="text-red-mrt">*</span></label>
                   <CustomerSearch
@@ -496,7 +497,7 @@ export function SamplingNew() {
                     onChange={(name, picked) => { setCust(name); setSampleCustomerId(picked?.id ?? ''); setErrors(e => ({ ...e, cust: '' })); }}
                     error={!!errors.cust}
                   />
-                  {errors.cust && <div className="text-red-mrt text-[10px] mt-1 font-medium">{errors.cust}</div>}
+                  {errors.cust && <div className="text-red-mrt text-[10px] mt-1 font-medium max-md:text-[12px]">{errors.cust}</div>}
                 </div>
                 <div className={canSeeEnqQuote ? undefined : 'hidden'}>
                   <label className={labelCls}>Linked Quote / Enquiry Ref</label>
@@ -527,12 +528,12 @@ export function SamplingNew() {
             </div>
 
             {/* SAMPLE DETAILS — full block repeated per product */}
-            <div className="bg-white border border-g200 p-[18px_20px]">
+            <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
               <div className={sectionHeaderCls}>Sample Details</div>
               <div className="flex flex-col gap-[14px]">
 
                 {products.map((prod, idx) => (
-                  <div key={idx} className="border border-g200 rounded-[3px] p-[14px_16px]">
+                  <div key={idx} className="border border-g200 rounded-[3px] p-[14px_16px] max-md:p-3">
 
                     {/* Product block header */}
                     <div className="flex items-center justify-between mb-[12px] pb-[8px] border-b border-g100">
@@ -550,7 +551,7 @@ export function SamplingNew() {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-[12px]">
+                    <div className="grid grid-cols-2 gap-[12px] max-md:grid-cols-1">
 
                       {/* PRODUCT NAME */}
                       <div>
@@ -574,7 +575,7 @@ export function SamplingNew() {
                           <div className="text-[10px] text-g500 mt-1">HSN: <span className="font-mono">{productHsnMap[prod.name] || ''}</span></div>
                         )}
                         {errors.productName && errors.productRow === String(idx) && (
-                          <div className="text-red-mrt text-[10px] mt-1 font-medium">{errors.productName}</div>
+                          <div className="text-red-mrt text-[10px] mt-1 font-medium max-md:text-[12px]">{errors.productName}</div>
                         )}
                       </div>
 
@@ -669,13 +670,13 @@ export function SamplingNew() {
             </div>
 
             {/* TECHNICAL SPECS / REMARKS */}
-            <div className="bg-white border border-g200 p-[18px_20px]">
+            <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
               <div className={sectionHeaderCls}>Technical Specs / Remarks</div>
               <textarea
                 value={notes} onChange={e => setNotes(e.target.value)}
                 rows={5}
                 placeholder="Purity specifications, application notes, special handling, COA details..."
-                className="w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt resize-none"
+                className="w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt resize-none max-md:text-[16px]"
               />
             </div>
           </div>
@@ -747,7 +748,8 @@ export function SamplingNew() {
       </div>
 
       {/* Sticky footer */}
-      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0">
+      {/* Phones: wraps, buttons 44px and full width (Log Sample on its own row first). */}
+      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0 max-md:flex-wrap max-md:p-3 max-md:[&>button]:h-11 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>button:first-child]:basis-full">
         <Button variant="primary" onClick={handleSave} disabled={saving}>
           {saving ? 'Saving...' : (editId ? 'Update Sample' : 'Log Sample')}
         </Button>
@@ -757,9 +759,9 @@ export function SamplingNew() {
         <Button variant="secondary" onClick={() => navigate('/sampling')} disabled={saving}>
           Cancel
         </Button>
-        <div className="ml-auto text-[11px] text-g500">Fields marked <span className="text-red-mrt">*</span> required</div>
+        <div className="ml-auto text-[11px] text-g500 max-md:hidden">Fields marked <span className="text-red-mrt">*</span> required</div>
         {errors.global && (
-          <div className="ml-4 text-red-mrt text-[11px] font-bold">{errors.global}</div>
+          <div className="ml-4 text-red-mrt text-[11px] font-bold max-md:ml-0 max-md:basis-full max-md:text-[12.5px]">{errors.global}</div>
         )}
       </div>
 
