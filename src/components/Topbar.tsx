@@ -8,25 +8,39 @@ import { useAppStore, SALES_EMAIL } from '../store';
 import { hasActiveToken } from '../lib/gmail';
 import { WorkspaceSwitcher } from '../fms/components/WorkspaceSwitcher';
 
+// Breadcrumb page name = the sidebar menu name of the route's first segment
+// (2026-12-02: every route, not just a few — pages used to fall back to "Dashboard").
 const PATH_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/enquiries': 'Enquiries',
   '/quotes': 'Quotations',
   '/orders': 'Orders',
+  '/stock-register': 'Stock Register',
+  '/stock-summary': 'Stock Register',
+  '/stock-movements': 'Stock Movements',
+  '/dispatch': 'Dispatch',
+  '/bhiwandi': 'Bhiwandi',
+  '/followups': 'Follow-Ups',
+  '/sampling': 'Sampling',
   '/customers': 'Customers',
+  '/tickets': 'Tickets',
   '/analytics': 'Analytics',
+  '/doer-kpi': 'Doer KPI',
+  '/intelligence': 'Customer Intel',
   '/blueprint': 'System Plan',
   '/settings': 'Settings',
+  '/history': 'History',
   '/fms': 'FMS',
 };
-// Phones only: the title is the only "where am I" on the small Topbar, so pages
-// missing from PATH_TITLES get their real name there (desktop breadcrumb unchanged).
-const PHONE_TITLES: Record<string, string> = {
-  ...PATH_TITLES,
-  '/bhiwandi': 'Bhiwandi', '/dispatch': 'Dispatch', '/followups': 'Follow-Ups', '/sampling': 'Sampling',
-  '/tickets': 'Tickets', '/history': 'History', '/stock-register': 'Stock Register', '/stock-movements': 'Stock Movements',
-  '/doer-kpi': 'Doer KPI', '/intelligence': 'Customer Intel',
-};
+// Known sub-pages get a suffix ("Orders / New", "Customers / Leads / New").
+// Anything else after the first segment (ids etc.) is not shown.
+const SUB_TITLES: Record<string, string> = { new: 'New', 'new-outward': 'New Outward', leads: 'Leads' };
+function pageTitle(pathname: string): string {
+  const [first, ...rest] = pathname.split('/').filter(Boolean);
+  const base = PATH_TITLES['/' + (first ?? '')] ?? 'Dashboard';
+  const subs = rest.map(s => SUB_TITLES[s]).filter(Boolean);
+  return [base, ...subs].join(' / ');
+}
 
 export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const location = useLocation();
@@ -37,8 +51,7 @@ export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
   const closePhoneSearch = () => { setPhoneSearchOpen(false); setSearchFocused(false); };
 
-  const basePath = '/' + location.pathname.split('/')[1];
-  const title = PATH_TITLES[basePath] || 'Dashboard';
+  const title = pageTitle(location.pathname);
 
   const gmailEnabled = data.settings?.gmail_enabled ?? false;
 
@@ -61,8 +74,7 @@ export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
         <Menu size={20} />
       </button>
       <div className="text-[13px] text-g500 max-md:min-w-0 max-md:truncate max-md:text-[15px]">
-        <span className="max-md:hidden">Himalaya TerpenesEQ <span className="text-g300 mx-1">/</span> </span><strong className="text-blk font-semibold max-md:hidden">{title}</strong>
-        <strong className="text-blk font-semibold md:hidden">{PHONE_TITLES[basePath] || title}</strong>
+        <span className="max-md:hidden">Himalaya TerpenesEQ <span className="text-g300 mx-1">/</span> </span><strong className="text-blk font-semibold">{title}</strong>
       </div>
 
       {/* Phones: 🔍 button instead of the search box. */}

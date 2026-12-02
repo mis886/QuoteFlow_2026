@@ -360,7 +360,7 @@ export function CustomerPanel({ customer, onClose }: { customer: Customer; onClo
               )}
             </div>
           </div>
-          <button type="button" title="Close panel" aria-label="Close customer panel" onClick={onClose} className="p-1 text-g400 hover:text-blk rounded transition-colors">
+          <button type="button" title="Close panel" aria-label="Close customer panel" onClick={onClose} className="p-1 text-g400 hover:text-blk rounded transition-colors max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center max-md:-mr-2 max-md:text-g700">
             <X size={18} />
           </button>
         </div>
