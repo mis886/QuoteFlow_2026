@@ -1,3 +1,4 @@
+import React from 'react';
 import { Pause } from 'lucide-react';
 import { fmtIST } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
@@ -77,10 +78,12 @@ export function currentStepText(flow: DoFlow): { top: string; title: string } {
   return { top: stepLabel(s.no), title: s.title };
 }
 
-// 2026-12-02: Sr No 36 · DO No. 84 · DO Date 76 · Lot No 84 · Product / Party / Transporter / Step
-// share the free width · Time 150. Minimum ≈ 1036px with gaps, so it fits a 1366px laptop with the
-// sidebar open (no sideways scroll); long party names wrap to 2 lines instead of widening the table.
-const GRID = 'md:grid md:grid-cols-[36px_84px_76px_84px_minmax(120px,1.2fr)_minmax(120px,1.2fr)_minmax(100px,1fr)_minmax(170px,1.2fr)_150px] md:gap-x-3 md:items-center';
+// 2026-12-02: content-sized columns. Each one grows up to its target width (Sr No 50 · DO Number 90 ·
+// DO Date 90 · Lot No 90 · Product 180 · Party 200 · Transporter 160 · Time 130) and Current Step
+// takes what is left. On a smaller laptop they shrink to their minimums (≈1020px with the 10px gaps),
+// so a 1366px screen with the sidebar open never scrolls sideways. Header and rows use this same
+// GRID + px-3, so every header sits exactly over its column. Long names wrap, never "…".
+const GRID = 'md:grid md:grid-cols-[minmax(40px,50px)_minmax(80px,90px)_minmax(76px,90px)_minmax(72px,90px)_minmax(130px,180px)_minmax(140px,200px)_minmax(110px,160px)_minmax(160px,1fr)_minmax(120px,130px)] md:gap-x-[10px] md:items-center';
 
 export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; now: number; onOpen: (key: string) => void }) {
   return (
@@ -107,22 +110,26 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
               <span className="md:hidden font-mono text-[11px] text-g500">{doDateOf(d)}</span>
             </div>
             <div className="hidden md:block font-mono text-[11.5px] text-g700">{doDateOf(d)}</div>
-            {/* Lot No + Product Name: one line per DO line, same order (separate columns from md up). */}
-            <div className="hidden md:block min-w-0 font-mono text-[11.5px] text-g700">
-              {lots.length === 0 ? '—' : lots.map((l, k) => <div key={k} className="truncate leading-[18px]" title={l}>{l}</div>)}
-            </div>
-            <div className="hidden md:block min-w-0 text-[12px] text-g700">
-              {products.length === 0 ? '—' : products.map((p, k) => <div key={k} className="truncate leading-[18px]" title={p}>{p}</div>)}
+            {/* Lot No + Product Name: one cell spanning both columns, on the row's own column lines
+                (subgrid), with one lot/product pair per DO line — so when a product name wraps, the
+                next lot still lines up with its own product. */}
+            <div className="hidden md:grid md:col-span-2 md:grid-cols-subgrid md:gap-y-1 min-w-0 items-start">
+              {d.lines.length === 0 ? <><div className="text-[12px] text-g700">—</div><div className="text-[12px] text-g700">—</div></> : d.lines.map((_, k) => (
+                <React.Fragment key={k}>
+                  <div className="min-w-0 font-mono text-[11.5px] text-g700 leading-snug break-words">{lots[k]}</div>
+                  <div className="min-w-0 text-[12px] text-g700 leading-snug break-words">{products[k]}</div>
+                </React.Fragment>
+              ))}
             </div>
             {/* Phone: product · lot pairs together (no room for two columns). */}
             <div className="md:hidden min-w-0 text-[12px] text-g700">
-              {d.lines.length === 0 ? '—' : d.lines.map((l, k) => <div key={k} className="truncate">{products[k]} · <span className="font-mono text-[11px]">{lots[k]}</span></div>)}
+              {d.lines.length === 0 ? '—' : d.lines.map((l, k) => <div key={k} className="break-words">{products[k]} · <span className="font-mono text-[11px]">{lots[k]}</span></div>)}
             </div>
-            {/* Party Name — same style as Product / Transporter; long names wrap to 2 lines. */}
-            <div className="min-w-0 text-[12px] text-g700 leading-snug line-clamp-2 break-words" title={d.party && d.party !== '—' ? d.party : undefined}>
+            {/* Party Name — same style as Product / Transporter; long names wrap. */}
+            <div className="min-w-0 text-[12px] text-g700 leading-snug break-words">
               <span className="md:hidden text-g500">Party: </span>{d.party?.trim() || '—'}
             </div>
-            <div className="min-w-0 text-[12px] text-g700 truncate" title={d.transporter || undefined}>
+            <div className="min-w-0 text-[12px] text-g700 leading-snug break-words">
               <span className="md:hidden text-g500">Transporter: </span>{d.transporter || '—'}
             </div>
             <div className="min-w-0 flex md:flex-col items-center md:items-start gap-2 md:gap-1">
