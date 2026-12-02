@@ -39,7 +39,7 @@ export function BhiwandiTimeBar({ item, now }: { item: BhiwandiItem; now: number
   else text = `Due ${fmtWhen(flow.plannedAt)}`;
   const cls = d.deleted ? BAR_CLS.none : BAR_CLS[time];
   return (
-    <div className={`inline-flex items-center gap-1.5 rounded-[4px] px-2 py-[4px] text-[11px] font-medium ${cls}`}>
+    <div className={`inline-flex items-center gap-1.5 rounded-[4px] px-2 py-[4px] text-[11px] font-medium max-md:text-[12px] ${cls}`}>
       {time === 'hold' && !d.deleted ? <Pause size={10} className="shrink-0" />
         : <span className={`w-[6px] h-[6px] rounded-full shrink-0 ${(!d.deleted && BAR_DOT[time]) || 'bg-g400'}`} />}
       <span className="leading-snug">{text}</span>
@@ -87,7 +87,8 @@ const GRID = 'md:grid md:grid-cols-[minmax(40px,50px)_minmax(80px,90px)_minmax(7
 
 export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; now: number; onOpen: (key: string) => void }) {
   return (
-    <div className="thick-scroll flex-1 min-h-0 bg-white border border-g200 rounded-[6px] overflow-auto">
+    // Phones: no inner scroller — the list grows and the page scrolls (max-md:overflow-visible).
+    <div className="thick-scroll flex-1 min-h-0 bg-white border border-g200 rounded-[6px] overflow-auto max-md:overflow-visible max-md:flex-none">
       <div className={`hidden ${GRID} sticky top-0 z-[1] px-3 py-[9px] bg-g100 border-b border-g200 font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase text-g500`}>
         <div>Sr No</div><div>DO Number</div><div>DO Date</div><div>Lot No</div><div>Product Name</div><div>Party Name</div><div>Transporter Name</div><div>Current step</div><div>Time</div>
       </div>
@@ -107,7 +108,7 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
             <div className="flex items-baseline justify-between gap-2 md:block min-w-0">
               <span className="font-mono text-[12.5px] font-bold text-red-mrt"><span className="md:hidden text-g500 font-normal">{i + 1}. </span>{d.doNumber}</span>
               {d.deleted && <span className="md:block text-[10px] font-semibold text-g500">DO deleted</span>}
-              <span className="md:hidden font-mono text-[11px] text-g500">{doDateOf(d)}</span>
+              <span className="md:hidden font-mono text-[12px] text-g500">{doDateOf(d)}</span>
             </div>
             <div className="hidden md:block font-mono text-[11.5px] text-g700">{doDateOf(d)}</div>
             {/* Lot No + Product Name: one cell spanning both columns, on the row's own column lines
@@ -122,8 +123,8 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
               ))}
             </div>
             {/* Phone: product · lot pairs together (no room for two columns). */}
-            <div className="md:hidden min-w-0 text-[12px] text-g700">
-              {d.lines.length === 0 ? '—' : d.lines.map((l, k) => <div key={k} className="break-words">{products[k]} · <span className="font-mono text-[11px]">{lots[k]}</span></div>)}
+            <div className="md:hidden min-w-0 text-[13px] text-g700">
+              {d.lines.length === 0 ? '—' : d.lines.map((l, k) => <div key={k} className="break-words">{products[k]} · <span className="font-mono text-[12px]">{lots[k]}</span></div>)}
             </div>
             {/* Party Name — same style as Product / Transporter; long names wrap. */}
             <div className="min-w-0 text-[12px] text-g700 leading-snug break-words">

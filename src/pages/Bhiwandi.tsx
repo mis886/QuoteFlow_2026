@@ -17,8 +17,9 @@ import { BhiwandiDrawer } from '../components/BhiwandiDrawer';
 
 type Pill = 'open' | 'hold' | 'done';
 const TIME_RANK = { late: 0, due_soon: 1, on_time: 2, none: 3, hold: 4, done: 5 } as const;
+// max-md: taller, larger pills on phones (≈40px tap target); desktop unchanged.
 const pillCls = (on: boolean) =>
-  `px-3 py-[5px] rounded-[3px] text-[11.5px] cursor-pointer whitespace-nowrap transition-colors ${on ? 'bg-white text-blk font-semibold shadow-sm' : 'text-g500 hover:text-blk'}`;
+  `px-3 py-[5px] rounded-[3px] text-[11.5px] cursor-pointer whitespace-nowrap transition-colors max-md:py-[9px] max-md:text-[13px] ${on ? 'bg-white text-blk font-semibold shadow-sm' : 'text-g500 hover:text-blk'}`;
 
 export function Bhiwandi() {
   const { user, data } = useAppStore();
@@ -156,7 +157,8 @@ export function Bhiwandi() {
   }
 
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
+    // Phones: the page grows and <main> scrolls (no small nested list scroller under the tiles).
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
       <div className="pt-5 px-4 md:px-6">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
@@ -183,21 +185,21 @@ export function Bhiwandi() {
           </div>
         </div>
         <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 hidden sm:block"></div>
-        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:basis-full max-md:w-fit">
           <div onClick={() => pickPill('open')} className={pillCls(pill === 'open')}>Open ({pillCount('open')})</div>
           <div onClick={() => pickPill('hold')} className={pillCls(pill === 'hold')}>On hold ({pillCount('hold')})</div>
           <div onClick={() => pickPill('done')} className={pillCls(pill === 'done')}>Done ({pillCount('done')})</div>
         </div>
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-8 w-full sm:w-auto sm:min-w-[260px] focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-8 w-full sm:w-auto sm:min-w-[260px] focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:flex-1 max-md:min-w-0">
           <Search size={11} className="text-g400 shrink-0" />
           <input type="text" placeholder="DO no., party, product…" value={search} onChange={e => setSearch(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400" />
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]" />
         </div>
         <button type="button" onClick={() => void reload()} disabled={loading} title="Refresh"
-          className="inline-flex items-center gap-1 text-[11.5px] text-g600 border border-g200 rounded px-2 h-8 hover:bg-g100 disabled:opacity-50">
+          className="inline-flex items-center gap-1 text-[11.5px] text-g600 border border-g200 rounded px-2 h-8 hover:bg-g100 disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
           <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
         </button>
-        <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap flex-wrap">
+        <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap flex-wrap max-md:ml-0 max-md:basis-full max-md:text-[12px] max-md:gap-x-3 max-md:gap-y-1">
           {lateCount > 0 && <span className="font-semibold text-[#9A0000]">{lateCount} late</span>}
           <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#107E3E]" />On time</span>
           <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#D4A300]" />Due within 15 min</span>
@@ -205,7 +207,7 @@ export function Bhiwandi() {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col px-4 md:px-6 pb-5 pt-[14px] gap-3">
+      <div className="flex-1 min-h-0 flex flex-col px-4 md:px-6 pb-5 pt-[14px] gap-3 max-md:flex-none">
         {loadError && <div className="text-[12px] font-semibold text-[#9A0000] bg-[#FFEBEE] border border-[#FFCDD2] rounded px-3 py-2">{loadError}</div>}
         <BhiwandiTiles counts={tileCounts} selected={tile} onSelect={pickTile} />
         {loading && items.length === 0

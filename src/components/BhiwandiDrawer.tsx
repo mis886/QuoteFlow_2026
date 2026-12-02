@@ -15,7 +15,7 @@ import { Button } from './ui';
 const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
 const Field = ({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) => (
   <div className={wide ? 'col-span-2' : undefined}>
-    <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-0.5">{label}</div>
+    <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-0.5 max-md:text-[10.5px]">{label}</div>
     <div className="text-blk break-words">{children}</div>
   </div>
 );
@@ -86,7 +86,8 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
     await onComplete(stepNo, outcome, remark, file ?? undefined);
   };
 
-  const btn = `text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 ${canAct ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`;
+  // max-md: 46px-tall, full-width step buttons on phones (they already share the row with flex-1).
+  const btn = `text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px] ${canAct ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`;
   const primary = `${btn} flex-1 bg-blk text-white hover:bg-dark`;
   const second = `${btn} flex-1 bg-white text-blk border border-g300 hover:bg-g100`;
 
@@ -124,14 +125,14 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
               </div>
               <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 break-words">{d.party}</div>
             </div>
-            <button type="button" onClick={onClose} title="Close" className="p-1.5 -m-1 text-g400 hover:text-blk shrink-0"><X size={20} /></button>
+            <button type="button" onClick={onClose} title="Close" className="p-1.5 -m-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:-mt-2 max-md:-mr-2 max-md:flex max-md:items-center max-md:justify-center max-md:text-g700" aria-label="Close"><X size={20} /></button>
           </div>
           <div className="mt-2.5"><BhiwandiTimeBar item={item} now={now} /></div>
         </div>
 
         <div className="thick-scroll flex-1 overflow-y-auto">
           {/* DO info */}
-          <div className="px-4 py-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12px] border-b border-g200">
+          <div className="px-4 py-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12px] border-b border-g200 max-md:text-[13px]">
             <Field label="Transporter">{d.transporter || '—'}</Field>
             <Field label="DO emailed">{fmtWhen(d.emailSentAt)}</Field>
             <Field label={`Products · ${d.barrels} barrel${d.barrels === 1 ? '' : 's'}`} wide>
@@ -163,20 +164,20 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                       <span className={`text-[12.5px] font-semibold ${s.state === 'skipped' ? 'text-g500 line-through decoration-dashed' : s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{s.def.title}</span>
                       {word && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : s.state === 'no' || s.state === 'not_ok' ? 'text-[#B45309]' : 'text-g400'}`}>{word}</span>}
                     </div>
-                    <div className="text-[10.5px] text-g400">TAT {fmtDuration(s.def.tatMin * 60_000)}{s.def.note ? ` · ${s.def.note}` : ''}</div>
+                    <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatMin * 60_000)}{s.def.note ? ` · ${s.def.note}` : ''}</div>
                     {(settled || s.state === 'current') && (
-                      <div className="grid grid-cols-3 gap-2 mt-1 text-[11px]">
-                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Planned</div><div className="text-g700">{fmtWhen(s.plannedAt)}</div></div>
-                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Actual</div><div className="text-g700">{fmtWhen(doneAt)}</div></div>
-                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Delay</div><div>
+                      <div className="grid grid-cols-3 gap-2 mt-1 text-[11px] max-md:text-[12px]">
+                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400 max-md:text-[10px]">Planned</div><div className="text-g700">{fmtWhen(s.plannedAt)}</div></div>
+                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400 max-md:text-[10px]">Actual</div><div className="text-g700">{fmtWhen(doneAt)}</div></div>
+                        <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400 max-md:text-[10px]">Delay</div><div>
                           {Number.isNaN(lateBy) ? <span className="text-g400">—</span>
                             : isLate ? <span className="text-[#9A0000] font-semibold">{settled ? '+' : 'Late '}{fmtDuration(lateBy)}</span>
                             : <span className="text-[#0B5C2A] font-semibold">{settled ? 'On time' : 'In time'}</span>}
                         </div></div>
                       </div>
                     )}
-                    {settled && s.row?.done_by && <div className="text-[10.5px] text-g500 mt-0.5">by {doerLabel(s.row.done_by, roster)}</div>}
-                    {settled && s.row?.remark && <div className="text-[11px] text-g700 mt-0.5">“{s.row.remark}”</div>}
+                    {settled && s.row?.done_by && <div className="text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">by {doerLabel(s.row.done_by, roster)}</div>}
+                    {settled && s.row?.remark && <div className="text-[11px] text-g700 mt-0.5 max-md:text-[12.5px]">“{s.row.remark}”</div>}
                     {settled && s.row?.file_path && (
                       <a href={lrUrl(s.row.file_path)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline mt-0.5">
                         <Paperclip size={11} /> View LR copy
@@ -200,12 +201,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">Vehicle No. <span className="text-red-mrt">*</span></span>
                             <input type="text" value={remark} onChange={e => setRemark(e.target.value.toUpperCase())} disabled={off}
                               maxLength={15} autoComplete="off" spellCheck={false} placeholder="MH04AB1234"
-                              className="w-full font-mono text-[13px] tracking-[0.5px] text-blk border border-g300 rounded-[4px] h-[36px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50" />
+                              className="w-full font-mono text-[13px] tracking-[0.5px] text-blk border border-g300 rounded-[4px] h-[36px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:h-11 max-md:text-[16px]" />
                           </label>
                         ) : (
                           <textarea value={remark} onChange={e => setRemark(e.target.value)} rows={2} disabled={off}
                             placeholder={s.def.no === 4 ? 'Remark (needed if Not OK)' : 'Remark (optional)'}
-                            className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50" />
+                            className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:text-[16px]" />
                         )}
                         <div className={`flex gap-2 ${canAct ? '' : 'cursor-not-allowed'}`} title={tip}>{actions(s)}</div>
                         {!canAct && <div className="text-[10.5px] text-g500">{BHIWANDI_LOCKED_TIP}.</div>}
@@ -225,12 +226,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
             {canAct && (
               <button type="button" onClick={() => setConfirmUndo(true)} disabled={busy || !undoStep || d.deleted}
                 title={!undoStep ? 'Nothing to undo yet' : d.deleted ? 'This DO was deleted from Stock Movements' : `Takes back: Step ${undoStep.def.no} ${undoStep.def.title}`}
-                className={`inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 ${undoStep ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`}>
+                className={`inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px] ${undoStep ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`}>
                 <Undo2 size={11} /> Undo last step
               </button>
             )}
             {canDelete && (
-              <Button size="sm" variant="ghost" className="h-[24px] ml-auto text-red-500 hover:text-red-700 hover:bg-red-50" disabled={busy}
+              <Button size="sm" variant="ghost" className="h-[24px] ml-auto text-red-500 hover:text-red-700 hover:bg-red-50 max-md:h-10 max-md:px-4" disabled={busy}
                 onClick={() => { setRemoveReason(''); setConfirmRemove(true); }} title="Remove this DO from the Bhiwandi module">
                 Delete
               </Button>
