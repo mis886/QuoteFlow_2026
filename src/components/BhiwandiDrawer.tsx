@@ -4,7 +4,7 @@ import { doerLabel } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { BHIWANDI_LOCKED_TIP, StepNo, StepOutcome, StepView, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
-import { BhiwandiItem, BhiwandiTimeBar, fmtWhen } from './BhiwandiList';
+import { BhiwandiItem, BhiwandiTimeBar, FulfilmentTypeBadge, fmtWhen } from './BhiwandiList';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
 
@@ -120,6 +120,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
               <div className="flex items-center gap-2">
                 <span className="font-mono text-[14px] font-bold text-red-mrt">{d.doNumber}</span>
                 {d.warehouse && <span className="font-mono text-[10.5px] text-g500">{d.warehouse}</span>}
+                {!d.deleted && <FulfilmentTypeBadge type={d.fulfilmentType} />}
                 {d.deleted && <span className="text-[10.5px] font-semibold text-g500 bg-g100 rounded px-1.5">DO deleted</span>}
               </div>
               <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 break-words">{d.party}</div>

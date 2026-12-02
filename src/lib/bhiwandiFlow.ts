@@ -95,8 +95,18 @@ export interface BhiwandiDO {
   lines: BhiwandiLine[];
   barrels: number;
   emailSentAt?: string;
+  fulfilmentType: string;   // stock_movements.fulfilment_type as saved on the DO ('' = not set)
   deleted: boolean;         // has godown_steps rows, but the DO is gone from stock_movements
 }
+
+// ── Self Pickup / Delivery split (2026-12-02) ──────────────────────────────
+// Read from the DO itself (stock_movements.fulfilment_type). Self Pickup = only
+// 'Self Pickup'; everything else needs a transporter, so it is Delivery:
+// 'Delivery', 'Direct Transporter', 'Warehouse Transfer' — and a DO with no
+// type set (shown with a "Type not set" badge so it never disappears).
+export type BhiwandiTypeTab = 'all' | 'self_pickup' | 'delivery';
+export const isSelfPickupDO = (d: Pick<BhiwandiDO, 'fulfilmentType'>) => d.fulfilmentType.trim().toLowerCase() === 'self pickup';
+export const typeTabOf = (d: Pick<BhiwandiDO, 'fulfilmentType'>): Exclude<BhiwandiTypeTab, 'all'> => isSelfPickupDO(d) ? 'self_pickup' : 'delivery';
 
 // ── Working out where a DO is ───────────────────────────────────────────────
 export type StepState = 'done' | 'no' | 'not_ok' | 'skipped' | 'current' | 'hold' | 'upcoming';
@@ -160,7 +170,7 @@ export function timeState(flow: DoFlow, now: number): TimeState {
 }
 
 // ── Loading ─────────────────────────────────────────────────────────────────
-const SM_COLS = 'id, do_number, do_line_no, warehouse, do_date, party_name, other_party, transporter, other_transporter, product_name, billing_name, wh_lot_no, num_articles, email_sent_at';
+const SM_COLS = 'id, do_number, do_line_no, warehouse, do_date, party_name, other_party, transporter, other_transporter, product_name, billing_name, wh_lot_no, num_articles, email_sent_at, fulfilment_type';
 export const isWada = (w?: string | null) => (w || '').trim().toLowerCase() === 'wada';
 const doKey = (r: any) => (r.do_number ? String(r.do_number) : `id:${r.id}`);
 
@@ -182,7 +192,8 @@ function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
     out.set(k, {
       key: k, doNumber: r.do_number || '—', warehouse: r.warehouse || '', doDate: r.do_date ?? undefined,
       party: r.other_party || r.party_name || '—', transporter: r.other_transporter || r.transporter || '',
-      lines: [line], barrels, emailSentAt: r.email_sent_at ?? undefined, deleted: false,
+      lines: [line], barrels, emailSentAt: r.email_sent_at ?? undefined,
+      fulfilmentType: (r.fulfilment_type || '').trim(), deleted: false,
     });
   }
   return out;
@@ -242,7 +253,7 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
   for (const k of missing) {
     if (dos.has(k)) continue;
     const r = rows.find(x => x.movement_key === k);
-    dos.set(k, { key: k, doNumber: r?.do_number || k, warehouse: '', party: '—', transporter: '', lines: [], barrels: 0, deleted: true });
+    dos.set(k, { key: k, doNumber: r?.do_number || k, warehouse: '', party: '—', transporter: '', lines: [], barrels: 0, fulfilmentType: '', deleted: true });
   }
   return { dos: [...dos.values()], rows };
 }

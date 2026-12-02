@@ -8,6 +8,21 @@ import { BhiwandiDO, DoFlow, StepState, TimeState, stepLabel } from '../lib/bhiw
 
 export interface BhiwandiItem { d: BhiwandiDO; flow: DoFlow; time: TimeState }
 
+// The DO's Fulfilment Type as a small badge (same colours as the Dispatch type dots).
+const TYPE_COLOUR: Record<string, string> = {
+  'self pickup': 'bg-[#7C3AED]', 'delivery': 'bg-[#2563EB]', 'direct transporter': 'bg-[#0E7490]', 'warehouse transfer': 'bg-[#B45309]',
+};
+export function FulfilmentTypeBadge({ type }: { type: string }) {
+  const dot = TYPE_COLOUR[type.trim().toLowerCase()];
+  return (
+    // Wraps (no nowrap) so "Warehouse Transfer" fits the 96px DO No. column.
+    <span className={`inline-flex items-center gap-1 rounded-[4px] border px-1.5 py-[1px] text-[10px] leading-tight font-semibold max-w-full ${dot ? 'border-g200 bg-white text-g700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+      {dot && <span className={`w-[6px] h-[6px] rounded-full shrink-0 ${dot}`} />}
+      {type.trim() || 'Type not set'}
+    </span>
+  );
+}
+
 export const fmtWhen = (iso?: string | null) =>
   iso ? `${fmtIST(new Date(iso), 'dd MMM')}, ${fmtIST(new Date(iso), 'hh:mm a').replace(/^0/, '')}` : '—';
 const fmtDate = (d?: string) => (d ? fmtIST(new Date(d), 'dd MMM yy') : '—');
@@ -96,10 +111,12 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
           <div key={d.key} role="button" tabIndex={0} onClick={() => onOpen(d.key)}
             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(d.key); } }}
             className={`${GRID} flex flex-col gap-1.5 px-3 py-[10px] border-b border-g200 last:border-b-0 hover:bg-g100 focus:bg-g100 focus:outline-none cursor-pointer transition-colors ${d.deleted ? 'opacity-50' : ''}`}>
-            <div className="flex items-baseline justify-between gap-2 md:block">
+            <div className="flex items-center flex-wrap gap-x-2 gap-y-1 md:block">
               <span className="font-mono text-[12.5px] font-bold text-red-mrt">{d.doNumber}</span>
-              {d.deleted && <span className="md:block text-[10px] font-semibold text-g500">DO deleted</span>}
-              <span className="md:hidden font-mono text-[11px] text-g500">{doDateOf(d)}</span>
+              {d.deleted
+                ? <span className="md:block text-[10px] font-semibold text-g500">DO deleted</span>
+                : <span className="md:block md:mt-0.5"><FulfilmentTypeBadge type={d.fulfilmentType} /></span>}
+              <span className="ml-auto md:hidden font-mono text-[11px] text-g500">{doDateOf(d)}</span>
             </div>
             <div className="hidden md:block font-mono text-[11.5px] text-g700">{doDateOf(d)}</div>
             <div className="min-w-0">

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, Search } from 'lucide-react';
 import { useAppStore } from '../store';
 import { normalizeSearchText } from '../lib/utils';
 import {
-  BhiwandiDO, DONE_DAYS, GodownStepRow, StepNo, StepOutcome,
+  BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf,
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
   timeState, undoLastStep, uploadLr,
 } from '../lib/bhiwandiFlow';
@@ -32,6 +33,17 @@ export function Bhiwandi() {
   const [loadError, setLoadError] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const [pill, setPill] = useState<Pill>('open');
+  // Self Pickup / Delivery / All — kept in the URL (?type=self_pickup | delivery), like Dispatch's pills.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [typeTab, setTypeTab] = useState<BhiwandiTypeTab>(() => {
+    const t = searchParams.get('type');
+    return t === 'self_pickup' || t === 'delivery' ? t : 'all';
+  });
+  const pickType = (t: BhiwandiTypeTab) => {
+    setTypeTab(t);
+    setTile(null);
+    setSearchParams(t === 'all' ? {} : { type: t }, { replace: true });
+  };
   const [tile, setTile] = useState<TileKey | null>(null);
   const [search, setSearch] = useState('');
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -69,8 +81,12 @@ export function Bhiwandi() {
     ? it.flow.state === 'done' && (!it.flow.doneAt || new Date(it.flow.doneAt).getTime() >= doneCutoff)
     : it.flow.state === p;
   const q = normalizeSearchText(search.trim());
-  const searched = items.filter(it => !q || [it.d.doNumber, it.d.party, it.d.transporter, ...it.d.lines.flatMap(l => [l.product, l.lot])]
+  const searchHit = items.filter(it => !q || [it.d.doNumber, it.d.party, it.d.transporter, it.d.fulfilmentType, ...it.d.lines.flatMap(l => [l.product, l.lot])]
     .some(v => normalizeSearchText(v || '').includes(q)));
+  // Type pill counts = DOs of that type in the current status pill (Open / On hold / Done).
+  const typeCount = (t: BhiwandiTypeTab) => searchHit.filter(it => (t === 'all' || typeTabOf(it.d) === t) && inPill(it, pill)).length;
+  // Everything below (status pills, tiles, list) only sees the chosen type.
+  const searched = typeTab === 'all' ? searchHit : searchHit.filter(it => typeTabOf(it.d) === typeTab);
 
   const tileCounts = new Map<TileKey, TileCount>();
   const bump = (k: TileKey, late: boolean) => { const c = tileCounts.get(k) || { count: 0, late: 0 }; c.count++; if (late) c.late++; tileCounts.set(k, c); };
@@ -156,6 +172,17 @@ export function Bhiwandi() {
       </div>
 
       <div className="flex items-center gap-2 px-4 md:px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap">
+        <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+          <div onClick={() => pickType('all')} className={pillCls(typeTab === 'all')}>All ({typeCount('all')})</div>
+          <div onClick={() => pickType('self_pickup')} className={`flex items-center gap-1.5 ${pillCls(typeTab === 'self_pickup')}`}>
+            <span className="w-[7px] h-[7px] rounded-full bg-[#7C3AED] shrink-0" /> Self Pickup ({typeCount('self_pickup')})
+          </div>
+          <div onClick={() => pickType('delivery')} className={`flex items-center gap-1.5 ${pillCls(typeTab === 'delivery')}`}
+            title="Delivery, Direct Transporter, Warehouse Transfer and DOs with no type set">
+            <span className="w-[7px] h-[7px] rounded-full bg-[#2563EB] shrink-0" /> Delivery ({typeCount('delivery')})
+          </div>
+        </div>
+        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 hidden sm:block"></div>
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
           <div onClick={() => pickPill('open')} className={pillCls(pill === 'open')}>Open ({pillCount('open')})</div>
           <div onClick={() => pickPill('hold')} className={pillCls(pill === 'hold')}>On hold ({pillCount('hold')})</div>
