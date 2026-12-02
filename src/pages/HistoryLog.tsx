@@ -258,10 +258,11 @@ export function HistoryLog() {
   const clearFilters = () => { setModuleFilter(''); setStaffFilter(''); setFromDate(''); setToDate(''); setSearchInput(''); };
 
   return (
-    <div className="flex flex-col h-full animate-in fade-in duration-300">
+    // Phones (max-md): the whole page scrolls in <main> (no small inner table scroller).
+    <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
 
       {/* Page header */}
-      <div className="pt-5 px-6">
+      <div className="pt-5 px-6 max-md:px-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">System</div>
@@ -274,54 +275,88 @@ export function HistoryLog() {
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-2">
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt">
+      <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-2 max-md:px-4">
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[240px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:basis-full max-md:min-w-0">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
             placeholder="Customer name, order/quote/enquiry no..."
             value={searchInput}
             onChange={e => setSearchInput(e.target.value)}
-            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400"
+            className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
 
         <select title="Filter by module" value={moduleFilter} onChange={e => setModuleFilter(e.target.value)}
-          className="select-filter font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none">
+          className="select-filter font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none max-md:h-10 max-md:grow max-md:basis-[calc(50%-4px)] max-md:min-w-0 max-md:text-[16px]">
           <option value="">All Modules</option>
           {modules.map(m => <option key={m} value={m}>{moduleLabel(m)}</option>)}
         </select>
 
         <select title="Filter by staff" value={staffFilter} onChange={e => setStaffFilter(e.target.value)}
-          className="select-filter font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none">
+          className="select-filter font-sans text-xs text-blk bg-white border border-g200 rounded py-1 pl-2 pr-6 cursor-pointer outline-none appearance-none max-md:h-10 max-md:grow max-md:basis-[calc(50%-4px)] max-md:min-w-0 max-md:text-[16px]">
           <option value="">All Staff</option>
           {staffOptions.map(n => <option key={n} value={n}>{n}</option>)}
         </select>
 
-        <div className="flex items-center gap-1.5">
-          <label className="font-mono text-[9px] font-bold uppercase tracking-[0.5px] text-g500">From</label>
+        <div className="flex items-center gap-1.5 max-md:grow max-md:basis-[calc(50%-4px)] max-md:min-w-0">
+          <label className="font-mono text-[9px] font-bold uppercase tracking-[0.5px] text-g500 max-md:text-[11px]">From</label>
           <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)}
-            className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 px-2 outline-none focus:border-red-mrt" />
+            className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 px-2 outline-none focus:border-red-mrt max-md:h-10 max-md:min-w-0 max-md:flex-1 max-md:text-[16px]" />
         </div>
-        <div className="flex items-center gap-1.5">
-          <label className="font-mono text-[9px] font-bold uppercase tracking-[0.5px] text-g500">To</label>
+        <div className="flex items-center gap-1.5 max-md:grow max-md:basis-[calc(50%-4px)] max-md:min-w-0">
+          <label className="font-mono text-[9px] font-bold uppercase tracking-[0.5px] text-g500 max-md:text-[11px]">To</label>
           <input type="date" value={toDate} onChange={e => setToDate(e.target.value)}
-            className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 px-2 outline-none focus:border-red-mrt" />
+            className="font-sans text-xs text-blk bg-white border border-g200 rounded py-1 px-2 outline-none focus:border-red-mrt max-md:h-10 max-md:min-w-0 max-md:flex-1 max-md:text-[16px]" />
         </div>
 
         {hasFilters && (
           <button type="button" onClick={clearFilters}
-            className="flex items-center gap-1 font-mono text-[10px] text-g500 hover:text-red-mrt border border-g200 hover:border-red-lt rounded px-2 h-7 transition-colors whitespace-nowrap">
+            className="flex items-center gap-1 font-mono text-[10px] text-g500 hover:text-red-mrt border border-g200 hover:border-red-lt rounded px-2 h-7 transition-colors whitespace-nowrap max-md:h-10 max-md:text-[12px]">
             <X size={10} /> Clear filters
           </button>
         )}
 
-        <div className="ml-auto font-mono text-[10px] text-g500">{totalCount} records</div>
+        <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">{totalCount} records</div>
       </div>
 
       {/* Table */}
-      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 flex flex-col">
-        <div className="bg-white border border-g200 overflow-auto flex-1 min-h-0">
+      <div className="px-6 pb-7 pt-[14px] flex-1 min-h-0 flex flex-col max-md:px-4 max-md:flex-none">
+        {/* Phones: one card per log entry (tap = show the changes, like the row). */}
+        <div className="md:hidden space-y-2">
+          {loading ? (
+            <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">Loading…</div>
+          ) : rows.length === 0 ? (
+            <div className="bg-white border border-g200 rounded-[4px] p-6 text-center text-g400 text-[13px]">No history matches</div>
+          ) : rows.map(row => {
+            const isExpanded = expandedId === row.id;
+            return (
+              <div key={row.id} className={`bg-white border rounded-[4px] ${isExpanded ? 'border-red-mrt' : 'border-g200'}`}>
+                <button type="button" onClick={() => setExpandedId(isExpanded ? null : row.id)} className="w-full text-left p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[12px] text-g600">{fmtIST(new Date(row.created_at), 'MMM d, yyyy, hh:mm aa')}</span>
+                    <ActionPill action={row.action} changes={row.changes} />
+                  </div>
+                  <div className="text-[14px] font-medium text-blk mt-1 leading-snug break-words">{row.record_label || '—'}</div>
+                  <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-1 text-[12px] text-g600">
+                    <span className="font-semibold text-blk">{row.actor_name || '—'}</span>
+                    <span className="text-g300">·</span>
+                    <span>{moduleLabel(row.module)}</span>
+                    {moduleNo(row) !== '—' && <span className="font-mono">{moduleNo(row)}</span>}
+                    <span className="ml-auto inline-flex items-center gap-0.5 text-g400">{isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+                  </div>
+                </button>
+                {isExpanded && (
+                  <div className="border-t border-g100 p-3 overflow-x-auto">
+                    {row.actor_email && <div className="font-mono text-[12px] text-g500 mb-2 break-all">{row.actor_email}</div>}
+                    <ChangesDetail action={row.action} changes={row.changes} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="bg-white border border-g200 overflow-auto flex-1 min-h-0 max-md:hidden">
           <table className="min-w-full border-collapse text-[12.5px]">
             <thead>
               <tr>
@@ -377,16 +412,16 @@ export function HistoryLog() {
 
         {/* Pagination */}
         <div className="flex items-center justify-between mt-3">
-          <div className="font-mono text-[10px] text-g500">
+          <div className="font-mono text-[10px] text-g500 max-md:text-[12px]">
             Page {page + 1} of {totalPages}
           </div>
           <div className="flex items-center gap-2">
             <button type="button" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}
-              className="font-mono text-[10.5px] px-3 h-7 border border-g200 rounded disabled:opacity-40 disabled:cursor-not-allowed hover:border-red-mrt hover:text-red-mrt transition-colors">
+              className="font-mono text-[10.5px] px-3 h-7 border border-g200 rounded disabled:opacity-40 disabled:cursor-not-allowed hover:border-red-mrt hover:text-red-mrt transition-colors max-md:h-10 max-md:px-4 max-md:text-[13px]">
               Previous
             </button>
             <button type="button" disabled={page + 1 >= totalPages} onClick={() => setPage(p => p + 1)}
-              className="font-mono text-[10.5px] px-3 h-7 border border-g200 rounded disabled:opacity-40 disabled:cursor-not-allowed hover:border-red-mrt hover:text-red-mrt transition-colors">
+              className="font-mono text-[10.5px] px-3 h-7 border border-g200 rounded disabled:opacity-40 disabled:cursor-not-allowed hover:border-red-mrt hover:text-red-mrt transition-colors max-md:h-10 max-md:px-4 max-md:text-[13px]">
               Next
             </button>
           </div>
