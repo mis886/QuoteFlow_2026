@@ -9,9 +9,10 @@ import { TicketModule, TicketPriority } from '../lib/types';
 const MODULES: TicketModule[] = ['Enquiry', 'Quotation', 'Order', 'Dispatch', 'Customer', 'Sampling', 'Other'];
 const PRIORITIES: TicketPriority[] = ['Low', 'Medium', 'High'];
 
-const inputCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt";
-const selectCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'10\\' height=\\'6\\'%3E%3Cpath d=\\'M1 1l4 4 4-4\\' stroke=\\'%23888\\' stroke-width=\\'1.5\\' fill=\\'none\\' stroke-linecap=\\'round\\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_9px_center] pr-[26px] cursor-pointer focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt";
-const labelCls = "block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]";
+// max-md: 16px text (no iOS zoom on focus) and ≥44px tall fields on phones.
+const inputCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt max-md:text-[16px] max-md:py-[10px]";
+const selectCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'10\\' height=\\'6\\'%3E%3Cpath d=\\'M1 1l4 4 4-4\\' stroke=\\'%23888\\' stroke-width=\\'1.5\\' fill=\\'none\\' stroke-linecap=\\'round\\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_9px_center] pr-[26px] cursor-pointer focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt max-md:text-[16px] max-md:py-[10px]";
+const labelCls = "block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px] max-md:text-[11.5px]";
 
 // Shared "raise a ticket" form — used both as the main panel in TicketRaise
 // (everyone) and inside a modal from TicketResolver's "+ New Ticket" button
@@ -93,7 +94,7 @@ export function TicketRaiseForm({ onSubmitted }: { onSubmitted?: () => void }) {
             <div
               key={p}
               onClick={() => setPriority(p)}
-              className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none ${priority === p ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
+              className={`px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:px-4 max-md:py-[9px] max-md:text-[13px] ${priority === p ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}
             >
               {p}
             </div>
@@ -104,7 +105,7 @@ export function TicketRaiseForm({ onSubmitted }: { onSubmitted?: () => void }) {
       <div>
         <label className={labelCls}>Description</label>
         <textarea value={description} onChange={e => setDescription(e.target.value)} rows={5} placeholder="What happened? Steps to reproduce, expected vs actual, etc."
-          className="w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt resize-none" />
+          className="w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt resize-none max-md:text-[16px]" />
       </div>
 
       <div>
@@ -117,7 +118,7 @@ export function TicketRaiseForm({ onSubmitted }: { onSubmitted?: () => void }) {
           <Upload size={16} className="text-g400" />
           {file
             ? <span className="text-[12px] font-medium text-blk truncate max-w-full">{file.name}</span>
-            : <span className="text-[11px] text-g500">Click to attach a screenshot or file</span>}
+            : <span className="text-[11px] text-g500 max-md:text-[13px]">Click to attach a screenshot or file</span>}
         </label>
       </div>
 
@@ -130,7 +131,7 @@ export function TicketRaiseForm({ onSubmitted }: { onSubmitted?: () => void }) {
         <div className="text-[11.5px] text-sW font-medium">Ticket submitted — thank you.</div>
       )}
 
-      <Button variant="primary" onClick={handleSubmit} disabled={submitting} className="w-full justify-center">
+      <Button variant="primary" onClick={handleSubmit} disabled={submitting} className="w-full justify-center max-md:h-11 max-md:text-[13px]">
         {submitting ? <><Loader2 size={13} className="animate-spin" /> Submitting...</> : 'Submit Ticket'}
       </Button>
     </div>
@@ -149,7 +150,7 @@ export function TicketRaise() {
 
   return (
     <div className="flex flex-col h-full animate-in fade-in duration-300">
-      <div className="pt-5 px-6">
+      <div className="pt-5 px-6 max-md:px-4">
         <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Support</div>
         <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">
           Raise a <em className="italic text-red-mrt">Ticket</em>
@@ -157,7 +158,7 @@ export function TicketRaise() {
         <p className="text-xs text-g500 mt-1 font-light">Report an issue with any module — track it here until it's resolved.</p>
       </div>
 
-      <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto">
+      <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4">
         <div className="grid grid-cols-1 lg:grid-cols-[420px_1fr] gap-4 items-start">
           {/* New Ticket form */}
           <div className="bg-white border border-g200">
@@ -183,15 +184,15 @@ export function TicketRaise() {
                       <Badge status={t.status} />
                     </div>
                     <div className="text-[13px] font-semibold text-blk mb-1">{t.subject}</div>
-                    <div className="flex items-center gap-2 text-[10.5px] text-g500">
+                    <div className="flex items-center gap-2 text-[10.5px] text-g500 max-md:text-[12px]">
                       <span className="bg-g100 px-1.5 py-0.5 rounded-[3px] font-medium">{t.module}</span>
                       <span>{t.created_at ? fmtIST(new Date(t.created_at), 'dd MMM yyyy') : ''}</span>
-                      <span className="ml-auto uppercase font-mono text-[9px] font-bold text-g400">{t.priority}</span>
+                      <span className="ml-auto uppercase font-mono text-[9px] font-bold text-g400 max-md:text-[11px]">{t.priority}</span>
                     </div>
                     {t.resolutionNote && (
                       <div className="mt-2 pt-2 border-t border-g100">
-                        <div className="font-mono text-[9px] font-bold text-sW uppercase tracking-wide mb-0.5">Resolution</div>
-                        <div className="text-[11.5px] text-g600">{t.resolutionNote}</div>
+                        <div className="font-mono text-[9px] font-bold text-sW uppercase tracking-wide mb-0.5 max-md:text-[11px]">Resolution</div>
+                        <div className="text-[11.5px] text-g600 max-md:text-[13px]">{t.resolutionNote}</div>
                       </div>
                     )}
                   </div>
