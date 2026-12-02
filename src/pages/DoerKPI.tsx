@@ -178,7 +178,7 @@ export function DoerKPI() {
   // Everything else here is enquiries, quotes and follow-ups.
   if (!canSeeEnqQuote) {
     return (
-      <div className="p-6 lg:p-8 bg-cream min-h-full space-y-5">
+      <div className="p-6 lg:p-8 bg-cream min-h-full space-y-5 max-md:p-4 phone-readable">
         <div>
           <h1 className="font-serif text-[24px] font-bold text-blk">Doer KPI</h1>
           <p className="text-[12px] text-g500 mt-0.5">Orders per person, {range.startDate} → {range.endDate}</p>
@@ -232,7 +232,7 @@ export function DoerKPI() {
   }
 
   return (
-    <div className="p-6 lg:p-8 bg-cream min-h-full space-y-5">
+    <div className="p-6 lg:p-8 bg-cream min-h-full space-y-5 max-md:p-4 phone-readable">
       <PageHeader range={range} onCloud={() => setCloudOpen(true)} />
 
       {/* ── Team pulse strip ── */}
@@ -511,7 +511,7 @@ export function DoerKPI() {
           <span className="text-[10px] text-g400 ml-1">{range.startDate} → {range.endDate}</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-[12px]">
+          <table className="w-full text-[12px] phone-card-table">
             <thead>
               <tr className="text-g500 font-mono text-[9px] tracking-[1px] uppercase border-b border-g100 bg-g50">
                 <Th>Doer</Th>
@@ -540,13 +540,13 @@ export function DoerKPI() {
                   <tr key={key}
                     className="border-b border-g50 hover:bg-g50 cursor-pointer transition-colors"
                     onClick={() => navigate(`/doer-kpi/${encodeURIComponent(key)}`)}>
-                    <td className="px-4 py-2.5 font-semibold text-blk whitespace-nowrap">{m.displayName}</td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 font-semibold text-blk whitespace-nowrap pc-wide max-md:text-[15px]">{m.displayName}</td>
+                    <td className="px-4 py-2.5" data-label="Role">
                       <span className={cn('text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[3px]', cfg.accentBg, cfg.accent)}>
                         {cfg.label}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5" data-label="Score">
                       {deferred ? <span className="text-g300">—</span> : m.composite == null ? <span className="text-g300">—</span> : (() => {
                         const gap = m.composite - 100;
                         const perfect = gap === 0;
@@ -565,13 +565,13 @@ export function DoerKPI() {
                         );
                       })()}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5" data-label="On-time">
                       <span className={cn('tabular-nums font-semibold', healthColor(m.onTimePct))}>
                         {deferred ? '—' : fmtPct(m.onTimePct)}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 tabular-nums text-g700 font-semibold">{volumeKnown ? m.volume : '—'}</td>
-                    <td className="px-4 py-2.5 tabular-nums text-g600">
+                    <td className="px-4 py-2.5 tabular-nums text-g700 font-semibold" data-label="Volume">{volumeKnown ? m.volume : '—'}</td>
+                    <td className="px-4 py-2.5 tabular-nums text-g600" data-label="Cycle time">
                       {deferred ? '—' : (
                         m.role === 'DEO' ? (
                           <span title="Avg recv → punched lag">{fmtHours(m.enqLapH)}<span className="text-g400 text-[9px] ml-1">enq</span></span>
@@ -582,12 +582,12 @@ export function DoerKPI() {
                         )
                       )}
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5" data-label="Win %">
                       <span className={cn('tabular-nums font-semibold', healthColor(m.winRate, { good: 60, warn: 35 }))}>
                         {deferred ? '—' : fmtPct(m.winRate)}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 tabular-nums">
+                    <td className="px-4 py-2.5 tabular-nums" data-label="vs prior">
                       {delta == null ? <span className="text-g300">—</span> : (
                         <span className={cn('font-bold flex items-center gap-0.5', delta >= 0 ? 'text-emerald-600' : 'text-red-500')}>
                           {delta >= 0 ? <ArrowUp size={11} /> : <ArrowDown size={11} />}

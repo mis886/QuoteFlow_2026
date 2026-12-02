@@ -91,7 +91,7 @@ export function DoerDetail() {
       ...r, refId: r.orderId ?? '', note: r.orderPo ? `PO ${r.orderPo}` : '', lapH: null,
     }));
     return (
-      <div className="p-6 lg:p-8 bg-cream min-h-full">
+      <div className="p-6 lg:p-8 bg-cream min-h-full max-md:p-4 phone-readable">
         <button onClick={() => navigate('/doer-kpi')} className="inline-flex items-center gap-1.5 text-[12px] text-g500 hover:text-blk mb-4">
           <ArrowLeft size={14} /> Back to Doer KPI
         </button>
@@ -114,7 +114,7 @@ export function DoerDetail() {
   const delta = (m.composite != null && prevM?.composite != null) ? m.composite - prevM.composite : null;
 
   return (
-    <div className="p-6 lg:p-8 bg-cream min-h-full">
+    <div className="p-6 lg:p-8 bg-cream min-h-full max-md:p-4 phone-readable">
       <button onClick={() => navigate('/doer-kpi')} className="inline-flex items-center gap-1.5 text-[12px] text-g500 hover:text-blk mb-4">
         <ArrowLeft size={14} /> Back to Doer KPI
       </button>
@@ -188,7 +188,7 @@ export function DoerDetail() {
             <h2 className="font-mono text-[11px] font-bold tracking-[1.5px] uppercase text-g600">Stage Workload</h2>
             <span className="text-[10px] text-g400 ml-1">cards in the stages this role owns</span>
           </div>
-          <table className="w-full text-[12px]">
+          <table className="w-full text-[12px] max-md:[&_th]:px-2 max-md:[&_td]:px-2">
             <thead>
               <tr className="text-g500 font-mono text-[9.5px] tracking-[1px] uppercase border-b border-g100">
                 <th className="px-4 py-2.5 text-left font-bold">Stage</th>
@@ -373,7 +373,7 @@ function WorkHistoryTable({ timeline, doerName, role }: { timeline: TimelineRow[
               type="button"
               onClick={() => setStatusFilter(f)}
               className={cn(
-                'px-2.5 py-0.5 rounded-full border text-[10px] font-semibold transition-colors',
+                'px-2.5 py-0.5 rounded-full border text-[10px] font-semibold transition-colors max-md:py-2 max-md:px-3.5',
                 statusFilter === f ? 'bg-g800 text-white border-g800' : 'bg-white text-g500 border-g200 hover:border-g400'
               )}
             >{f}</button>
@@ -411,7 +411,7 @@ function WorkHistoryTable({ timeline, doerName, role }: { timeline: TimelineRow[
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-[12px] border-collapse">
+          <table className="w-full text-[12px] border-collapse phone-card-table">
             <thead>
               <tr className="bg-g50 text-g500 font-mono text-[9px] tracking-[1px] uppercase border-b border-g200 select-none">
                 {!isLapTimeline && (
@@ -457,17 +457,17 @@ function WorkHistoryTable({ timeline, doerName, role }: { timeline: TimelineRow[
                 return (
                   <tr key={i} className={cn('hover:bg-g50/60 transition-colors', rowBg, selected.has(String(i)) && 'bg-indigo-50/50')}>
                     {!isLapTimeline && (
-                      <td className="px-3 py-2.5 text-center">
+                      <td className="px-3 py-2.5 text-center pc-remove">
                         <input
                           type="checkbox"
                           checked={selected.has(String(i))}
                           onChange={() => toggleRow(i)}
                           title={`Select ${row.refId}`}
-                          className="accent-indigo-600 cursor-pointer align-middle"
+                          className="accent-indigo-600 cursor-pointer align-middle max-md:w-5 max-md:h-5 max-md:m-3"
                         />
                       </td>
                     )}
-                    <td className="px-3 py-2.5 whitespace-nowrap">
+                    <td className="px-3 py-2.5 whitespace-nowrap" data-label="Date & Time">
                       <div className="font-mono text-[10px] font-semibold text-g600">
                         {fmtIST(new Date(row.ts), 'dd-MMM-yyyy')}
                       </div>
@@ -475,28 +475,28 @@ function WorkHistoryTable({ timeline, doerName, role }: { timeline: TimelineRow[
                         {fmtIST(new Date(row.ts), 'hh:mm a')}
                       </div>
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5" data-label="Status">
                       <span className={cn('inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9.5px] font-semibold whitespace-nowrap', sm.cls)}>
                         {sm.icon} {sm.label}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-g600 font-medium whitespace-nowrap">
+                    <td className="px-3 py-2.5 text-g600 font-medium whitespace-nowrap" data-label={isLapTimeline ? "Type" : "Channel"}>
                       {row.channel ?? '—'}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5" data-label={isLapTimeline ? "Ref" : "Quote"}>
                       <span className="font-mono text-[10px] font-semibold text-red-mrt">{row.refId}</span>
                     </td>
-                    <td className="px-3 py-2.5 max-w-[180px]">
+                    <td className="px-3 py-2.5 max-w-[180px] pc-wide max-md:max-w-none" data-label="Customer · Site">
                       <div className="text-g700 truncate">{row.cust}</div>
                       {row.site && <div className="text-[10px] text-g400 truncate">{row.site}</div>}
                     </td>
-                    <td className="px-3 py-2.5 text-g500 max-w-[220px]">
+                    <td className="px-3 py-2.5 text-g500 max-w-[220px] pc-wide max-md:max-w-none" data-label="Note">
                       {row.note
                         ? <span className="line-clamp-2 leading-snug">{row.note}</span>
                         : <span className="text-g300 italic">—</span>}
                     </td>
                     {isLapTimeline ? (
-                      <td className="px-3 py-2.5 whitespace-nowrap">
+                      <td className="px-3 py-2.5 whitespace-nowrap" data-label="Time Lap">
                         {row.lapH != null
                           ? <span className={cn('font-mono text-[11px] font-bold',
                               row.onTime === true ? 'text-emerald-600' : row.onTime === false ? 'text-red-mrt' : 'text-g600')}>
@@ -505,7 +505,7 @@ function WorkHistoryTable({ timeline, doerName, role }: { timeline: TimelineRow[
                           : <span className="text-g300 italic text-[11px]">—</span>}
                       </td>
                     ) : (
-                      <td className="px-3 py-2.5 max-w-[180px]">
+                      <td className="px-3 py-2.5 max-w-[180px] pc-wide max-md:max-w-none" data-label="Next Planned">
                         {row.nextSummary
                           ? <span className="text-[11px] text-blue-600 leading-snug">{row.nextSummary}</span>
                           : <span className="text-g300 italic text-[11px]">—</span>}
@@ -537,7 +537,7 @@ function WorkHistoryTable({ timeline, doerName, role }: { timeline: TimelineRow[
               disabled={mixedSites}
               title={mixedSites ? 'Select quotes from a single customer-site to log in one call' : undefined}
               onClick={() => setShowPanel(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold tracking-wider uppercase rounded-[4px] disabled:opacity-40 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 max-md:h-11 max-md:px-4 bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold tracking-wider uppercase rounded-[4px] disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <CheckSquare size={11} />
               Log on {selectedQuotes.length}

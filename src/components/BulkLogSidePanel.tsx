@@ -60,7 +60,7 @@ export function BulkLogSidePanel({ quoteIds, context, items, onClose }: Props) {
         className="absolute inset-0 bg-black/30"
       />
       {/* Panel */}
-      <div className="relative w-[400px] max-w-[92vw] h-full bg-white shadow-xl border-l border-g200 flex flex-col">
+      <div className="relative w-[400px] max-w-[92vw] h-full bg-white shadow-xl border-l border-g200 flex flex-col max-md:w-full max-md:max-w-none max-md:border-l-0 phone-readable phone-inputs">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-g150 bg-indigo-50/50">
           <div className="flex items-center gap-2 min-w-0">
@@ -72,7 +72,7 @@ export function BulkLogSidePanel({ quoteIds, context, items, onClose }: Props) {
               <div className="text-[10.5px] text-g500 truncate">{context}</div>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-g400 hover:text-blk transition-colors shrink-0">
+          <button type="button" onClick={onClose} aria-label="Close" className="text-g400 hover:text-blk transition-colors shrink-0 max-md:w-11 max-md:h-11 max-md:-mr-3 max-md:flex max-md:items-center max-md:justify-center max-md:text-g700">
             <X size={16} />
           </button>
         </div>
