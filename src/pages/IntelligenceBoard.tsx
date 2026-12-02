@@ -11,6 +11,7 @@ import { PinGate } from '../components/PinGate';
 import { BulkFollowUpForm } from '../components/BulkFollowUpForm';
 import { SearchableCombobox } from '../components/SearchableCombobox';
 import { loadBuyingPatterns, todayIso, BuyingPatternData, BuyingPatternRow, PatternStatus, Growth } from '../lib/buyingPattern';
+import { useIsPhone } from '../hooks/useIsPhone';
 
 // ── shared helpers (mirrors Customers.tsx) ────────────────────────────────────
 
@@ -206,9 +207,9 @@ function CustomerDetail({ stats, allFollowups }: {
   const city = (c.sites ?? [])[0]?.city ?? '';
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+    <div className="flex-1 flex flex-col min-w-0 overflow-hidden phone-readable">
       {/* Header */}
-      <div className="bg-white border-b border-g200 px-5 pt-4 pb-0 shrink-0">
+      <div className="bg-white border-b border-g200 px-5 pt-4 pb-0 shrink-0 max-md:px-4">
         <div className="flex items-center gap-3 mb-3">
           <InitialAvatar name={c.name} size="lg" />
           <div className="flex-1 min-w-0">
@@ -226,7 +227,7 @@ function CustomerDetail({ stats, allFollowups }: {
           <button
             type="button"
             onClick={() => navigate(`/enquiries/new`)}
-            className="shrink-0 h-8 inline-flex items-center gap-1.5 px-3 border border-g300 rounded-[3px] text-[11px] font-medium text-g600 hover:bg-g50 transition-colors"
+            className="shrink-0 h-8 max-md:h-10 inline-flex items-center gap-1.5 px-3 border border-g300 rounded-[3px] text-[11px] font-medium text-g600 hover:bg-g50 transition-colors"
           >
             <ChevronRight size={11} />New Enquiry
           </button>
@@ -234,7 +235,7 @@ function CustomerDetail({ stats, allFollowups }: {
         </div>
 
         {/* KPI strip */}
-        <div className={`grid border-t border-g200 -mx-5 ${canSeeEnqQuote ? 'grid-cols-5' : 'grid-cols-2'}`}>
+        <div className={`grid border-t border-g200 -mx-5 max-md:-mx-4 max-md:grid-cols-2 max-md:[&>div]:border-b max-md:[&>div]:border-g200 ${canSeeEnqQuote ? 'grid-cols-5' : 'grid-cols-2'}`}>
           {[
             { label: 'Enquiries',    value: enqs.length.toString(),  sub: `${quotes.length} quoted` },
             { label: 'Win Rate',     value: `${winRate}%`,
@@ -257,7 +258,7 @@ function CustomerDetail({ stats, allFollowups }: {
       <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-cream">
 
         {/* Funnel + Revenue trend */}
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
 
           {canSeeEnqQuote && (<>
 {/* Conversion funnel */}
@@ -422,7 +423,7 @@ function CustomerDetail({ stats, allFollowups }: {
                                           const sig = data.signatories.find((s: any) => s.is_default);
                                           generateQuotePDF(q, cust, data.settings, sig, true, unit);
                                         }}
-                                        className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors"
+                                        className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors max-md:h-10 max-md:px-3"
                                       >
                                         <FileText size={9} /> PDF
                                       </button>
@@ -430,7 +431,7 @@ function CustomerDetail({ stats, allFollowups }: {
                                         type="button"
                                         title="View quote documents"
                                         onClick={() => openAttachmentModal('quote', q.id)}
-                                        className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors"
+                                        className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors max-md:h-10 max-md:px-3"
                                       >
                                         <Paperclip size={9} /> Docs
                                       </button>
@@ -438,14 +439,14 @@ function CustomerDetail({ stats, allFollowups }: {
                                         type="button"
                                         onClick={() => navigate(`/quotes/new?id=${q.id}`)}
                                         title="Edit quote"
-                                        className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors"
+                                        className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors max-md:h-10 max-md:px-3"
                                       >
                                         <ExternalLink size={9} /> Edit
                                       </button>
                                     </div>
                                   </div>
                                   <div className="bg-white border border-g200 rounded-[3px] overflow-x-auto">
-                                    <table className="w-full border-collapse text-[11px]">
+                                    <table className="w-full border-collapse text-[11px] phone-card-table">
                                       <thead className="bg-g100">
                                         <tr>
                                           <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2.5 py-1.5 text-left border-b border-g200 w-6">#</th>
@@ -461,14 +462,14 @@ function CustomerDetail({ stats, allFollowups }: {
                                       <tbody>
                                         {(q.items ?? []).map((item, i) => (
                                           <tr key={i} className="hover:bg-g50/50">
-                                            <td className="px-2.5 py-1.5 border-b border-g100 font-mono text-g400">{i + 1}</td>
-                                            <td className="px-2.5 py-1.5 border-b border-g100 text-blk">{item.desc || <span className="text-g300 italic">—</span>}</td>
-                                            <td className="px-2.5 py-1.5 border-b border-g100 text-g500">{item.mat || '—'}</td>
-                                            <td className="px-2.5 py-1.5 border-b border-g100 text-center font-mono text-blk">{item.qty}</td>
-                                            <td className="px-2.5 py-1.5 border-b border-g100 text-center text-g500">{item.uom}</td>
-                                            <td className="px-2.5 py-1.5 border-b border-g100 text-right font-mono text-blk">{formatINR(item.unitPrice ?? 0)}</td>
-                                            <td className="px-2.5 py-1.5 border-b border-g100 text-center font-mono text-g500">{item.gst ?? 0}%</td>
-                                            <td className="px-2.5 py-1.5 border-b border-g100 text-right font-mono font-semibold text-blk">{formatINR(item.total ?? 0)}</td>
+                                            <td className="pc-seq px-2.5 py-1.5 border-b border-g100 font-mono text-g400">{i + 1}</td>
+                                            <td data-label="Description" className="pc-wide px-2.5 py-1.5 border-b border-g100 text-blk">{item.desc || <span className="text-g300 italic">—</span>}</td>
+                                            <td data-label="Material" className="pc-wide px-2.5 py-1.5 border-b border-g100 text-g500">{item.mat || '—'}</td>
+                                            <td data-label="Qty" className="px-2.5 py-1.5 border-b border-g100 text-center font-mono text-blk">{item.qty}</td>
+                                            <td data-label="UOM" className="px-2.5 py-1.5 border-b border-g100 text-center text-g500">{item.uom}</td>
+                                            <td data-label="Unit Rate" className="px-2.5 py-1.5 border-b border-g100 text-right font-mono text-blk">{formatINR(item.unitPrice ?? 0)}</td>
+                                            <td data-label="GST%" className="px-2.5 py-1.5 border-b border-g100 text-center font-mono text-g500">{item.gst ?? 0}%</td>
+                                            <td data-label="Amount" className="px-2.5 py-1.5 border-b border-g100 text-right font-mono font-semibold text-blk">{formatINR(item.total ?? 0)}</td>
                                           </tr>
                                         ))}
                                       </tbody>
@@ -554,6 +555,9 @@ export function IntelligenceBoard() {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('pipeline');
   const [selId, setSelId] = useState<string | null>(null);
+  // Phones only: the customer list and the detail take turns full width (desktop shows both).
+  const isPhone = useIsPhone();
+  const [phoneDetail, setPhoneDetail] = useState(false);
 
   // Customer Master only — Customer Leads (small / IndiaMART buyers) are left out.
   const masterCustomers = useMemo(() => data.customers.filter(c => !isLead(c)), [data.customers]);
@@ -609,7 +613,7 @@ export function IntelligenceBoard() {
   return (
     <div className="flex flex-col h-full animate-in fade-in duration-300">
       {/* Page header */}
-      <div className="px-5 pt-4 pb-3 border-b border-g200 bg-white shrink-0 flex items-end justify-between">
+      <div className="px-5 pt-4 pb-3 border-b border-g200 bg-white shrink-0 flex items-end justify-between max-md:px-4 max-md:flex-col max-md:items-stretch max-md:gap-2">
         <div>
           <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-0.5">Analytics</div>
           <h1 className="font-serif text-[20px] text-blk tracking-tight leading-tight">
@@ -617,7 +621,7 @@ export function IntelligenceBoard() {
           </h1>
         </div>
         {/* View toggle — All Quotations only for logins that can see Enq/Quote */}
-        <div className="flex gap-0.5 bg-g100 rounded-[3px] p-0.5 mb-0.5">
+        <div className="flex gap-0.5 bg-g100 rounded-[3px] p-0.5 mb-0.5 max-md:[&>button]:flex-1 max-md:[&>button]:py-2.5 max-md:[&>button]:text-[11px]">
           {([
             ['customers', 'By Customer'],
             ['products', 'By Product'],
@@ -647,10 +651,10 @@ export function IntelligenceBoard() {
       {boardView === 'products' && <ByProductView />}
 
       {/* Two-panel board — Customer view (also the fallback if a no-Enq/Quote login lands on 'quotations') */}
-      {(boardView === 'customers' || (!canSeeEnqQuote && boardView === 'quotations')) && <div className="flex flex-1 overflow-hidden">
+      {(boardView === 'customers' || (!canSeeEnqQuote && boardView === 'quotations')) && <div className="flex flex-1 overflow-hidden max-md:flex-col">
 
         {/* ── Left: ranked customer list ── */}
-        <div className="w-[300px] min-w-[300px] bg-white border-r border-g200 flex flex-col">
+        <div className={`w-[300px] min-w-[300px] bg-white border-r border-g200 flex flex-col max-md:w-full max-md:min-w-0 max-md:border-r-0 max-md:flex-1 max-md:min-h-0 phone-readable${phoneDetail ? " max-md:hidden" : ""}`}>
           {canSeeEnqQuote && (<>
 {/* Sort pills */}
           <div className="px-3 pt-3 pb-2 border-b border-g200">
@@ -662,7 +666,7 @@ export function IntelligenceBoard() {
                   type="button"
                   onClick={() => setSortKey(s.key)}
                   className={cn(
-                    'text-[10px] px-2.5 py-1 rounded-full border transition-colors',
+                    'text-[10px] px-2.5 py-1 rounded-full border transition-colors max-md:py-2 max-md:px-3.5',
                     sortKey === s.key
                       ? 'bg-g800 text-white border-g800 font-semibold'
                       : 'bg-white text-g500 border-g200 hover:border-g400'
@@ -681,7 +685,7 @@ export function IntelligenceBoard() {
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search customers…"
-              className="w-full text-[11.5px] bg-g50 border border-g200 rounded-[3px] px-2.5 py-1.5 outline-none focus:border-g400 placeholder:text-g400"
+              className="w-full text-[11.5px] bg-g50 border border-g200 rounded-[3px] px-2.5 py-1.5 outline-none focus:border-g400 placeholder:text-g400 max-md:text-[16px] max-md:h-11"
             />
           </div>
           {/* List */}
@@ -692,7 +696,7 @@ export function IntelligenceBoard() {
                 <button
                   key={s.customer.id}
                   type="button"
-                  onClick={() => setSelId(s.customer.id)}
+                  onClick={() => { setSelId(s.customer.id); if (isPhone) setPhoneDetail(true); }}
                   className={cn(
                     'w-full text-left px-3 py-3 border-b border-g100 transition-colors relative',
                     isSel ? 'bg-blue-50' : 'hover:bg-g50'
@@ -729,8 +733,14 @@ export function IntelligenceBoard() {
           </div>
         </div>
 
-        {/* ── Right: detail ── */}
-        {selectedStats ? (
+        {/* ── Right: detail ── (phones: shown full width after tapping a customer, with a Back button) */}
+        {isPhone && phoneDetail && (
+          <button type="button" onClick={() => setPhoneDetail(false)}
+            className="md:hidden shrink-0 h-11 px-4 flex items-center gap-1.5 bg-white border-b border-g200 text-[13px] font-semibold text-g600">
+            <ChevronRight size={14} className="rotate-180" /> All customers
+          </button>
+        )}
+        {isPhone && !phoneDetail ? null : selectedStats ? (
           <CustomerDetail stats={selectedStats} allFollowups={data.followups} />
         ) : (
           <div className="flex-1 flex items-center justify-center text-[13px] text-g400">
@@ -901,7 +911,7 @@ function ByProductView() {
   ];
 
   return (
-    <div className="flex-1 overflow-y-auto bg-cream p-4 space-y-4">
+    <div className="flex-1 overflow-y-auto bg-cream p-4 space-y-4 phone-readable phone-inputs">
       {/* Top card: product picker (left) + 4 stats (right) */}
       <div className="bg-white border border-g200 rounded-[4px] p-4 flex flex-col lg:flex-row lg:items-center gap-4">
         <div className="w-full lg:w-80 shrink-0">
@@ -939,8 +949,36 @@ function ByProductView() {
           <div className="px-4 py-8 text-center text-[12px] text-g400 italic">
             {product ? 'No customer has bought this product yet.' : 'Pick a product to see its buyers.'}
           </div>
-        ) : (
-          <div className="overflow-auto pattern-scroll max-h-[calc(100vh-330px)] min-h-[260px]">
+        ) : (<>
+          {/* Phones: one card per buyer with the key numbers (the wide table is hidden). */}
+          <div className="md:hidden divide-y divide-g100">
+            {rows.map(r => {
+              const cur = r.fyVolumes[r.fyVolumes.length - 1];
+              const lastGrowth = r.growth[r.growth.length - 1]?.value ?? '—';
+              const cell = (label: string, value: React.ReactNode) => (
+                <div className="min-w-0"><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">{label}</div><div className="text-[13px] font-mono text-blk">{value}</div></div>
+              );
+              return (
+                <div key={r.customerKey} className="p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[14px] font-semibold text-blk leading-snug break-words min-w-0">{r.customerName}</div>
+                    <span className={`shrink-0 text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${PATTERN_BADGE[r.status]}`}>{statusText(r, today)}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-x-2 gap-y-2 mt-2">
+                    {cell('Last order', fmtDMY(r.lastOrderDate))}
+                    {cell('Avg gap', r.avgGapDays ?? '—')}
+                    {cell('Orders', r.orders)}
+                    {cell(`FY ${cur?.fy ?? ''} kg`, cur ? <QtyCell n={cur.kg} /> : '—')}
+                    {cell('Growth', <GrowthCell g={lastGrowth} />)}
+                    {cell('vs same LY', <GrowthCell g={r.currentYtdVsLastYear} />)}
+                    {cell('Next order', fmtDMY(r.predictedOrderDate))}
+                    {cell('Call on', <span className="font-semibold">{fmtDMY(r.callDate)}</span>)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="overflow-auto pattern-scroll max-h-[calc(100vh-330px)] min-h-[260px] max-md:hidden">
             {/* Own scroll box: vertical + horizontal bars (pattern-scroll in index.css); header stays on top while scrolling */}
             <table className="min-w-full text-[12.5px] text-blk">
               <thead className="bg-g50 border-b border-g200 sticky top-0 z-20">
@@ -996,7 +1034,7 @@ function ByProductView() {
               </tbody>
             </table>
           </div>
-        )}
+        </>)}
       </div>
     </div>
   );
@@ -1069,17 +1107,17 @@ function AllQuotationsView({
   const totalQuotes = groups.reduce((s, g) => s + g.siteGroups.reduce((ss, sg) => ss + sg.quotes.length, 0), 0);
 
   return (
-    <div className="flex-1 overflow-hidden flex flex-col bg-cream">
+    <div className="flex-1 overflow-hidden flex flex-col bg-cream phone-readable">
       {/* Toolbar */}
-      <div className="bg-white border-b border-g200 px-5 py-2.5 flex items-center gap-3 shrink-0">
+      <div className="bg-white border-b border-g200 px-5 py-2.5 flex items-center gap-3 shrink-0 max-md:px-4 max-md:flex-wrap max-md:gap-2">
         <input
           type="text"
           value={search}
           onChange={e => setSearch(e.target.value)}
           placeholder="Search customer or quote…"
-          className="w-60 text-[11.5px] bg-g50 border border-g200 rounded-[3px] px-2.5 py-1.5 outline-none focus:border-g400 placeholder:text-g400"
+          className="w-60 max-md:w-full max-md:text-[16px] max-md:h-11 text-[11.5px] bg-g50 border border-g200 rounded-[3px] px-2.5 py-1.5 outline-none focus:border-g400 placeholder:text-g400"
         />
-        <div className="flex gap-1">
+        <div className="flex gap-1 max-md:w-full max-md:overflow-x-auto max-md:pb-1 max-md:[&>button]:shrink-0 max-md:[&>button]:py-2 max-md:[&>button]:px-3">
           {['All', 'Draft', 'Sent', 'Won', 'Lost', 'Parked'].map(s => (
             <button
               key={s}
@@ -1096,7 +1134,7 @@ function AllQuotationsView({
             </button>
           ))}
         </div>
-        <span className="ml-auto text-[10px] text-g400 font-mono">{totalQuotes} quotes · {groups.length} customers</span>
+        <span className="ml-auto max-md:ml-0 text-[10px] text-g400 font-mono">{totalQuotes} quotes · {groups.length} customers</span>
       </div>
 
       {/* Groups */}
@@ -1247,7 +1285,7 @@ function AllQuotationsView({
                                             const sig = data.signatories.find((s: any) => s.is_default);
                                             generateQuotePDF(q, cust2, data.settings, sig, true, unit);
                                           }}
-                                          className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors"
+                                          className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors max-md:h-10 max-md:px-3"
                                         >
                                           <FileText size={9} /> PDF
                                         </button>
@@ -1255,7 +1293,7 @@ function AllQuotationsView({
                                           type="button"
                                           title="View quote documents"
                                           onClick={() => openAttachmentModal('quote', q.id)}
-                                          className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors"
+                                          className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors max-md:h-10 max-md:px-3"
                                         >
                                           <Paperclip size={9} /> Docs
                                         </button>
@@ -1263,14 +1301,14 @@ function AllQuotationsView({
                                           type="button"
                                           onClick={() => navigate(`/quotes/new?id=${q.id}`)}
                                           title="Edit quote"
-                                          className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors"
+                                          className="h-6 inline-flex items-center gap-1 px-2 border border-g200 bg-white rounded-[3px] text-[9px] font-medium text-g600 hover:bg-g50 transition-colors max-md:h-10 max-md:px-3"
                                         >
                                           <ExternalLink size={9} /> Edit
                                         </button>
                                       </div>
                                     </div>
                                     <div className="bg-white border border-g200 rounded-[3px] overflow-x-auto">
-                                      <table className="w-full border-collapse text-[11px]">
+                                      <table className="w-full border-collapse text-[11px] phone-card-table">
                                         <thead className="bg-g100">
                                           <tr>
                                             <th className="font-mono text-[8px] tracking-[1px] uppercase text-g500 px-2.5 py-1.5 text-left border-b border-g200 w-6">#</th>
@@ -1286,14 +1324,14 @@ function AllQuotationsView({
                                         <tbody>
                                           {(q.items ?? []).map((item, idx) => (
                                             <tr key={idx} className="hover:bg-g50/50">
-                                              <td className="px-2.5 py-1.5 border-b border-g100 font-mono text-g400">{idx + 1}</td>
-                                              <td className="px-2.5 py-1.5 border-b border-g100 text-blk">{item.desc || <span className="text-g300 italic">—</span>}</td>
-                                              <td className="px-2.5 py-1.5 border-b border-g100 text-g500">{item.mat || '—'}</td>
-                                              <td className="px-2.5 py-1.5 border-b border-g100 text-center font-mono text-blk">{item.qty}</td>
-                                              <td className="px-2.5 py-1.5 border-b border-g100 text-center text-g500">{item.uom}</td>
-                                              <td className="px-2.5 py-1.5 border-b border-g100 text-right font-mono text-blk">{formatINR(item.unitPrice ?? 0)}</td>
-                                              <td className="px-2.5 py-1.5 border-b border-g100 text-center font-mono text-g500">{item.gst ?? 0}%</td>
-                                              <td className="px-2.5 py-1.5 border-b border-g100 text-right font-mono font-semibold text-blk">{formatINR(item.total ?? 0)}</td>
+                                              <td className="pc-seq px-2.5 py-1.5 border-b border-g100 font-mono text-g400">{idx + 1}</td>
+                                              <td data-label="Description" className="pc-wide px-2.5 py-1.5 border-b border-g100 text-blk">{item.desc || <span className="text-g300 italic">—</span>}</td>
+                                              <td data-label="Material" className="pc-wide px-2.5 py-1.5 border-b border-g100 text-g500">{item.mat || '—'}</td>
+                                              <td data-label="Qty" className="px-2.5 py-1.5 border-b border-g100 text-center font-mono text-blk">{item.qty}</td>
+                                              <td data-label="UOM" className="px-2.5 py-1.5 border-b border-g100 text-center text-g500">{item.uom}</td>
+                                              <td data-label="Unit Rate" className="px-2.5 py-1.5 border-b border-g100 text-right font-mono text-blk">{formatINR(item.unitPrice ?? 0)}</td>
+                                              <td data-label="GST%" className="px-2.5 py-1.5 border-b border-g100 text-center font-mono text-g500">{item.gst ?? 0}%</td>
+                                              <td data-label="Amount" className="px-2.5 py-1.5 border-b border-g100 text-right font-mono font-semibold text-blk">{formatINR(item.total ?? 0)}</td>
                                             </tr>
                                           ))}
                                         </tbody>
