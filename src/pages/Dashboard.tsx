@@ -619,10 +619,11 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col h-full animate-in fade-in duration-300 overflow-y-auto">
-      <div className="pt-5 px-[30px] shrink-0">
-        <div className="flex items-start justify-between gap-3 pb-4">
+      {/* Phones (max-md): 16px gutters, header stacks, tabs scroll sideways; desktop unchanged. */}
+      <div className="pt-5 px-[30px] shrink-0 max-md:px-4">
+        <div className="flex items-start justify-between gap-3 pb-4 max-md:flex-col max-md:items-stretch">
           <div>
-            <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight flex items-baseline gap-2">
+            <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight flex items-baseline gap-2 max-md:flex-wrap max-md:gap-x-1.5 max-md:gap-y-0">
               Good morning, <em className="italic text-red-mrt font-serif ml-0.5">{formattedName}</em>
             </h1>
             <p className="text-[13px] text-g600 mt-1 font-medium">
@@ -634,7 +635,7 @@ export function Dashboard() {
               )}
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0 mt-2">
+          <div className="flex items-center gap-3 shrink-0 mt-2 max-md:mt-0 max-md:gap-2 max-md:[&>button]:flex-1 max-md:[&>button]:h-11 max-md:[&>button]:justify-center">
             {/* {activeTab === 'overview' && (
               <select
                 title="Dashboard period"
@@ -659,7 +660,7 @@ export function Dashboard() {
         </div>
 
         {/* Tab bar */}
-        <div className="flex gap-0 border-b border-g200 mb-4">
+        <div className="flex gap-0 border-b border-g200 mb-4 max-md:overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:[&>button]:shrink-0 max-md:[&>button]:whitespace-nowrap max-md:[&>button]:py-3 max-md:[&>button]:px-3 max-md:[&>button]:text-[11px]">
           {canSeeEnqQuote && (
             <button
               type="button"
@@ -688,7 +689,7 @@ export function Dashboard() {
             <Activity size={12} />
             This Week
             {activityFeed.length > 0 && (
-              <span className="ml-1 bg-red-mrt text-white font-mono text-[8px] font-bold px-1.5 py-0.5 rounded-full">
+              <span className="ml-1 bg-red-mrt text-white font-mono text-[8px] font-bold px-1.5 py-0.5 rounded-full max-md:text-[10px]">
                 {activityFeed.length}
               </span>
             )}
@@ -723,10 +724,10 @@ export function Dashboard() {
       </div>
 
       {activeTab === 'this-week' && (
-        <div className="px-[30px] pb-6 flex flex-col gap-4">
+        <div className="px-[30px] pb-6 flex flex-col gap-4 max-md:px-4">
 
-          {/* Pipeline snapshot KPIs */}
-          <div className={cn('grid gap-3', canSeeEnqQuote ? 'grid-cols-3' : 'grid-cols-1')}>
+          {/* Pipeline snapshot KPIs — 2 per row on phones */}
+          <div className={cn('grid gap-3 max-md:[&>div]:p-3 max-md:[&_.font-mono]:text-[10px]', canSeeEnqQuote ? 'grid-cols-3 max-md:grid-cols-2' : 'grid-cols-1')}>
             {canSeeEnqQuote && (
               <>
                 <div className="bg-white border border-g200 rounded-[8px] p-4 flex items-center gap-3 shadow-sm">
@@ -760,7 +761,7 @@ export function Dashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-[1.6fr_1fr] gap-4 items-start">
+          <div className="grid grid-cols-[1.6fr_1fr] gap-4 items-start max-md:grid-cols-1">
 
             {/* Activity Feed */}
             <div className="bg-white border border-g200 rounded-[8px] overflow-hidden shadow-sm">
@@ -819,14 +820,14 @@ export function Dashboard() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="text-[12.5px] font-semibold text-blk leading-tight">{item.title}</div>
                             <div className="text-right shrink-0">
-                              <div className="font-mono text-[9.5px] font-bold text-g400">{timeStr}</div>
-                              <div className="font-mono text-[9px] text-g300">{dateStr}</div>
+                              <div className="font-mono text-[9.5px] font-bold text-g400 max-md:text-[11px]">{timeStr}</div>
+                              <div className="font-mono text-[9px] text-g300 max-md:text-[10.5px]">{dateStr}</div>
                             </div>
                           </div>
-                          <div className="text-[11.5px] text-g500 mt-0.5 truncate">{item.subtitle}</div>
+                          <div className="text-[11.5px] text-g500 mt-0.5 truncate max-md:text-[12px]">{item.subtitle}</div>
                           <div className="flex items-center gap-1 mt-1">
                             <div className={cn('w-1.5 h-1.5 rounded-full shrink-0', dotColor)} />
-                            <span className="font-mono text-[9px] text-g400">{item.who}</span>
+                            <span className="font-mono text-[9px] text-g400 max-md:text-[11px]">{item.who}</span>
                           </div>
                         </div>
                       </button>
@@ -836,8 +837,8 @@ export function Dashboard() {
               )}
             </div>
 
-            {/* MDO Panel */}
-            <div className="flex flex-col gap-3">
+            {/* MDO Panel — phones: bigger list text inside the sections */}
+            <div className="flex flex-col gap-3 max-md:[&_button_div]:text-[12.5px]">
               <div className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500 flex items-center gap-2 pt-1">
                 <CalendarClock size={11} className="text-red-mrt" />
                 What To Do — MDO
@@ -929,19 +930,19 @@ export function Dashboard() {
       )}
 
       {activeTab === 'calendar' && (
-        <div className="px-[30px] pb-6 flex flex-col gap-4">
+        <div className="px-[30px] pb-6 flex flex-col gap-4 max-md:px-4">
 
-          {/* Navigation bar */}
-          <div className="flex items-center justify-between shrink-0">
+          {/* Navigation bar — phones: week label on its own line, Prev/Next below it */}
+          <div className="flex items-center justify-between shrink-0 max-md:flex-wrap max-md:gap-y-2">
             <button
               type="button"
               onClick={() => setCalendarWeekOffset(o => o - 1)}
-              className="flex items-center gap-1.5 h-8 px-3 font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g600 bg-white border border-g200 rounded-[3px] hover:border-g400 transition-colors focus:outline-none"
+              className="flex items-center gap-1.5 h-8 px-3 font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g600 bg-white border border-g200 rounded-[3px] hover:border-g400 transition-colors focus:outline-none max-md:h-10 max-md:text-[11px]"
             >
               <ChevronLeft size={12} />
               Prev Week
             </button>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 max-md:order-first max-md:w-full max-md:justify-center max-md:[&_span]:text-[11px] max-md:[&_button]:text-[11px] max-md:[&_button]:h-10 max-md:[&_button]:px-2">
               <span className="font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g500">
                 {calWeekLabel}
               </span>
@@ -958,7 +959,7 @@ export function Dashboard() {
             <button
               type="button"
               onClick={() => setCalendarWeekOffset(o => o + 1)}
-              className="flex items-center gap-1.5 h-8 px-3 font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g600 bg-white border border-g200 rounded-[3px] hover:border-g400 transition-colors focus:outline-none"
+              className="flex items-center gap-1.5 h-8 px-3 font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g600 bg-white border border-g200 rounded-[3px] hover:border-g400 transition-colors focus:outline-none max-md:h-10 max-md:text-[11px]"
             >
               Next Week
               <ChevronRight size={12} />
@@ -977,7 +978,7 @@ export function Dashboard() {
             ).filter(l => canSeeEnqQuote || l.color === 'purple' || l.color === 'teal').map(({ color, label }) => (
               <div key={color} className="flex items-center gap-1.5">
                 <div className={cn('w-2 h-2 rounded-full', CAL_PILL_COLORS[color].dot)} />
-                <span className="font-mono text-[9px] text-g500">{label}</span>
+                <span className="font-mono text-[9px] text-g500 max-md:text-[11px]">{label}</span>
               </div>
             ))}
           </div>
@@ -1006,23 +1007,23 @@ export function Dashboard() {
               const dayLabel = day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
               return (
                 <div key={key} className={cn('bg-white border border-g200 rounded-[8px] overflow-hidden', isToday && 'border-red-mrt/40')}>
-                  <div className={cn('px-4 py-2 border-b border-g200 font-mono text-[10px] font-bold tracking-[1.5px] uppercase', isToday ? 'text-red-mrt bg-red-50' : 'text-g500')}>
+                  <div className={cn('px-4 py-2 border-b border-g200 font-mono text-[11px] font-bold tracking-[1.5px] uppercase', isToday ? 'text-red-mrt bg-red-50' : 'text-g500')}>
                     {dayLabel}
                   </div>
                   {events.length === 0 ? (
-                    <div className="px-4 py-3 text-[11px] text-g300 italic">No events</div>
+                    <div className="px-4 py-3 text-[12px] text-g300 italic">No events</div>
                   ) : (
                     <div className="flex flex-col divide-y divide-g100">
                       {events.map((evt, i) => {
                         const c = CAL_PILL_COLORS[evt.color];
                         return (
                           <button key={i} type="button" onClick={evt.onClick}
-                            className="flex items-start gap-3 px-4 py-2.5 hover:bg-g50 focus:outline-none text-left">
+                            className="flex items-start gap-3 px-4 py-2.5 min-h-[44px] hover:bg-g50 focus:outline-none text-left">
                             <div className={cn('w-2 h-2 rounded-full shrink-0 mt-1', c.dot)} />
-                            <div>
-                              <div className="font-mono text-[10.5px] font-bold text-blk">{evt.label}</div>
-                              <div className="text-[11px] text-g500">{evt.sublabel}</div>
-                              {evt.contact && <div className="text-[10.5px] text-g400">{evt.contact}</div>}
+                            <div className="min-w-0">
+                              <div className="font-mono text-[12px] font-bold text-blk">{evt.label}</div>
+                              <div className="text-[12.5px] text-g500 break-words">{evt.sublabel}</div>
+                              {evt.contact && <div className="text-[12px] text-g400 break-words">{evt.contact}</div>}
                             </div>
                           </button>
                         );
@@ -1038,15 +1039,15 @@ export function Dashboard() {
       )}
 
       {activeTab === 'today' && (
-        <div className="px-[30px] pb-6">
+        <div className="px-[30px] pb-6 max-md:px-4">
           <DailySnapshot enquiries={data.enquiries} quotes={data.quotes} orders={data.orders} showEnqQuote={canSeeEnqQuote} />
         </div>
       )}
 
       {activeTab === 'overview' && (
-      <div className="px-[30px] pb-6">
-        {/* KPI Cards */}
-        <div className="grid grid-cols-5 gap-3 mb-3">
+      <div className="px-[30px] pb-6 max-md:px-4">
+        {/* KPI Cards — 2 per row on phones */}
+        <div className="grid grid-cols-5 gap-3 mb-3 max-md:grid-cols-2 max-md:gap-2.5">
           <StatCard
             label="Avg E2Q Time"
             value={avgE2Q !== null ? `${avgE2Q}h` : '--'}
@@ -1142,7 +1143,7 @@ export function Dashboard() {
         ) : (
           <>
             {/* Top panels */}
-            <div className="grid grid-cols-[1.5fr_2fr] gap-3 mb-3">
+            <div className="grid grid-cols-[1.5fr_2fr] gap-3 mb-3 max-md:grid-cols-1">
               {/* Needs Attention */}
               <div className="bg-white border border-g200 rounded-[6px] overflow-hidden shadow-sm hover:shadow transition-shadow">
                 <div className="p-[10px_16px] border-b border-g200 flex items-center justify-between">
@@ -1201,7 +1202,7 @@ export function Dashboard() {
                             </div>
                           </div>
                         </div>
-                        <div className="text-[12px] text-g500 ml-[38px] truncate max-w-[280px]">
+                        <div className="text-[12px] text-g500 ml-[38px] truncate max-w-[280px] max-md:max-w-none">
                           {e.items.length} item{e.items.length !== 1 && 's'}: {e.items.map(i => i.desc).join(', ')}
                         </div>
                       </div>
@@ -1209,7 +1210,7 @@ export function Dashboard() {
                     })
                   )}
                   {attnEnqs.length > 3 && (
-                    <div className="flex items-center justify-between p-[8px_16px] border-t border-g100">
+                    <div className="flex items-center justify-between p-[8px_16px] border-t border-g100 max-md:[&_span]:text-[12px] max-md:[&_button]:h-10 max-md:[&_button]:px-3 max-md:[&_button]:text-[11px]">
                       <span className="text-[10.5px] text-g400">
                         {attnPage * 3 + 1}–{Math.min(attnPage * 3 + 3, attnEnqs.length)} of {attnEnqs.length}
                       </span>
@@ -1249,8 +1250,8 @@ export function Dashboard() {
                         className="w-full text-left group cursor-pointer"
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <div className="text-[11.5px] font-semibold text-blk truncate max-w-[130px] group-hover:text-red-mrt transition-colors">{c.cust}</div>
-                          <div className="font-mono text-[11px] font-bold text-blk whitespace-nowrap">{formatINR(c.val)}</div>
+                          <div className="text-[11.5px] font-semibold text-blk truncate max-w-[130px] group-hover:text-red-mrt transition-colors max-md:max-w-[190px] max-md:text-[13px]">{c.cust}</div>
+                          <div className="font-mono text-[11px] font-bold text-blk whitespace-nowrap max-md:text-[12px]">{formatINR(c.val)}</div>
                         </div>
                         <div className="h-[8px] bg-g100 rounded-full overflow-hidden">
                           <div className="h-full rounded-full transition-all duration-500 group-hover:opacity-80" style={{ width: `${pct}%`, backgroundColor: col }} />
@@ -1262,7 +1263,7 @@ export function Dashboard() {
                   )}
                 </div>
                 {openCustDataAll.length > OPEN_CUST_PAGE && (
-                  <div className="flex items-center justify-between pt-3 mt-3 border-t border-g100">
+                  <div className="flex items-center justify-between pt-3 mt-3 border-t border-g100 max-md:[&_span]:text-[12px] max-md:[&_button]:h-10 max-md:[&_button]:px-3 max-md:[&_button]:text-[11px]">
                     <span className="text-[10.5px] text-g400">
                       {openCustPage * OPEN_CUST_PAGE + 1}–{Math.min(openCustPage * OPEN_CUST_PAGE + OPEN_CUST_PAGE, openCustDataAll.length)} of {openCustDataAll.length}
                     </span>
@@ -1286,7 +1287,7 @@ export function Dashboard() {
             </div>
 
             {/* Bottom 2 panels */}
-            <div className="grid grid-cols-2 gap-3 mb-3">
+            <div className="grid grid-cols-2 gap-3 mb-3 max-md:grid-cols-1">
 
               {/* Recent Enquiries */}
               <div className="bg-white border border-g200 rounded-[6px] overflow-hidden shadow-sm hover:shadow transition-shadow">
@@ -1298,13 +1299,14 @@ export function Dashboard() {
                 </div>
                 <div className="p-0">
                   {data.enquiries.slice(0, 5).map(e => (
-                    <div key={e.id} className="flex items-center p-[9px_16px] border-b border-g100 last:border-0 cursor-pointer hover:bg-g50 transition-colors overflow-hidden" onClick={() => openDetailPanel('enquiry', e.id)}>
-                      <div className="w-[120px] font-mono text-[11px] font-bold text-red-mrt shrink-0 tracking-wider truncate pr-2">{e.id}</div>
-                      <div className="flex-1 min-w-0 pr-3">
+                    // Phones: a two-line card — number + items/status/age on top, customer below.
+                    <div key={e.id} className="flex items-center p-[9px_16px] border-b border-g100 last:border-0 cursor-pointer hover:bg-g50 transition-colors overflow-hidden max-md:flex-wrap max-md:gap-y-1 max-md:py-3" onClick={() => openDetailPanel('enquiry', e.id)}>
+                      <div className="w-[120px] font-mono text-[11px] font-bold text-red-mrt shrink-0 tracking-wider truncate pr-2 max-md:w-auto max-md:flex-1 max-md:text-[12px]">{e.id}</div>
+                      <div className="flex-1 min-w-0 pr-3 max-md:order-last max-md:basis-full max-md:pr-0">
                         <div className="font-bold text-[13px] truncate">{e.cust}{(() => { const sl = siteLabel(customerOfDoc(e, data.customers), e.siteId); return sl ? <span className="font-normal text-g400"> — {sl}</span> : null; })()}</div>
                       </div>
-                      <div className="flex items-center justify-end shrink-0 w-[190px] gap-2.5">
-                        <span className="font-mono text-[10px] text-g400 bg-g50">{e.items.length} items</span>
+                      <div className="flex items-center justify-end shrink-0 w-[190px] gap-2.5 max-md:w-auto">
+                        <span className="font-mono text-[10px] text-g400 bg-g50 max-md:text-[11px]">{e.items.length} items</span>
                         <div className="w-[68px] flex justify-center">
                           <Badge status={e.status} />
                         </div>
@@ -1329,7 +1331,7 @@ export function Dashboard() {
                   <div className="text-[12px] text-g400 text-center p-8 italic">No quotations yet.</div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 px-[16px] py-[7px] border-b border-g100">
+                    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 px-[16px] py-[7px] border-b border-g100 max-md:hidden">
                       <div className="font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g400">Quote No.</div>
                       <div className="font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g400">Customer</div>
                       <div className="font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g400 text-right">Value</div>
@@ -1338,7 +1340,8 @@ export function Dashboard() {
                     {recentQuotes.map(q => {
                       const val = q.items.reduce((s, i) => s + i.total + (i.total * i.gst / 100), 0);
                       return (
-                        <div key={q.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 items-center px-[16px] py-[8px] border-b border-g100 last:border-0 hover:bg-g50 cursor-pointer transition-colors" onClick={() => openDetailPanel('quote', q.id)}>
+                        // Phones: 2×2 card — number | value, customer | date.
+                        <div key={q.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 items-center px-[16px] py-[8px] border-b border-g100 last:border-0 hover:bg-g50 cursor-pointer transition-colors max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-1 max-md:py-3 max-md:[&>div:nth-child(3)]:order-2 max-md:[&>div:nth-child(2)]:order-3 max-md:[&>div:nth-child(4)]:order-4 max-md:[&>div]:text-[12px]" onClick={() => openDetailPanel('quote', q.id)}>
                           <div className="font-mono text-[10.5px] font-bold text-red-mrt truncate">{q.id}</div>
                           <div className="min-w-0">
                             <div className="text-[12px] font-medium text-blk truncate">{q.cust}{(() => { const sl = siteLabel(customerOfDoc(q, data.customers), (q as any).siteId); return sl ? <span className="font-normal text-g400"> — {sl}</span> : null; })()}</div>
@@ -1459,14 +1462,14 @@ function StatCard({ label, value, sub, subIdx = 0, trend, trendColor, color, ico
   return (
     <div
       {...clickProps}
-      className={cn('bg-white rounded-[10px] border border-g200 border-t-[3px] p-5 flex flex-col gap-2 shadow-sm hover:shadow transition-shadow relative group/statcard overflow-visible', onClick && 'cursor-pointer', c.top)}>
+      className={cn('bg-white rounded-[10px] border border-g200 border-t-[3px] p-5 flex flex-col gap-2 shadow-sm hover:shadow transition-shadow relative group/statcard overflow-visible max-md:p-3 max-md:min-w-0', onClick && 'cursor-pointer', c.top)}>
       <div className="flex items-start justify-between gap-2">
-        <div className={cn('font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g500')}>{label}</div>
-        <div className={cn('w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0', c.iconBg)}>
+        <div className={cn('font-mono text-[10px] font-bold tracking-[1.5px] uppercase text-g500 max-md:tracking-[1px] max-md:leading-tight')}>{label}</div>
+        <div className={cn('w-8 h-8 rounded-[6px] flex items-center justify-center shrink-0 max-md:w-7 max-md:h-7', c.iconBg)}>
           <div className={cn('w-4 h-4', c.iconText)}>{icon}</div>
         </div>
       </div>
-      <div className="font-sans text-[28px] leading-none font-bold text-blk tracking-tight">{value}</div>
+      <div className="font-sans text-[28px] leading-none font-bold text-blk tracking-tight max-md:text-[19px] max-md:break-all">{value}</div>
       {trend && (
         <div className={cn('flex items-center gap-1 text-[11px] font-semibold',
           trendColor === 'up' ? 'text-emerald-600' : trendColor === 'dn' ? 'text-red-500' : 'text-g400')}>
@@ -1478,7 +1481,7 @@ function StatCard({ label, value, sub, subIdx = 0, trend, trendColor, color, ico
       {!trend && currentSub && (
         <div
           key={subIdx}
-          className={cn('flex items-center gap-1 text-[11px] font-medium truncate animate-in fade-in duration-500',
+          className={cn('flex items-center gap-1 text-[11px] font-medium truncate animate-in fade-in duration-500 max-md:text-[12px]',
             currentSub.dir ? dirColor : 'text-g400',
             currentSub.dir && currentSub.dir !== 'neutral' ? 'font-semibold' : '')}
         >
@@ -1490,7 +1493,7 @@ function StatCard({ label, value, sub, subIdx = 0, trend, trendColor, color, ico
       {/* Flying tip banner — appears above card on hover */}
       {tips && tips.length > 0 && (
         <div className={cn(
-          'absolute bottom-[calc(100%+8px)] left-0 right-0 z-50',
+          'absolute bottom-[calc(100%+8px)] left-0 right-0 z-50 max-md:hidden',
           'opacity-0 translate-y-1 pointer-events-none',
           'group-hover/statcard:opacity-100 group-hover/statcard:translate-y-0 group-hover/statcard:pointer-events-auto',
           'transition-all duration-200 ease-out',
@@ -1570,9 +1573,10 @@ function PipelineFunnel({ data, navigate }: { data: any; navigate: (path: string
     <div className="bg-white border border-g200 rounded-[6px] overflow-hidden shadow-sm mb-3">
       <div className="p-[10px_16px] border-b border-g200 flex items-center justify-between">
         <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">Sales Journey Pipeline</span>
-        <span className="font-mono text-[9px] text-g400 tracking-[1px]">Click a stage to filter</span>
+        <span className="font-mono text-[9px] text-g400 tracking-[1px] max-md:hidden">Click a stage to filter</span>
       </div>
-      <div className="flex items-stretch">
+      {/* Phones: the 6 stages sit in a 3×2 grid instead of one squeezed row. */}
+      <div className="flex items-stretch max-md:grid max-md:grid-cols-3 max-md:[&_.font-mono]:text-[10px] max-md:[&_.font-mono]:tracking-[0.5px]">
         {stages.map((s, idx) => {
           const barPct = Math.max(12, Math.round((s.count / maxCount) * 100));
           const badge = getStageBadge(s.label);
@@ -1581,7 +1585,7 @@ function PipelineFunnel({ data, navigate }: { data: any; navigate: (path: string
               key={s.label}
               type="button"
               onClick={() => navigate(s.path)}
-              className={`flex-1 flex flex-col items-center gap-1.5 py-3.5 px-3 cursor-pointer transition-colors group focus:outline-none relative ${s.hover}`}
+              className={`flex-1 flex flex-col items-center gap-1.5 py-3.5 px-3 cursor-pointer transition-colors group focus:outline-none relative max-md:px-1.5 max-md:py-3 max-md:text-center max-md:border-b max-md:border-g100 ${s.hover}`}
             >
               <div className="w-full flex justify-center mb-1">
                 <div className={`${s.bar} rounded-sm transition-all duration-300 opacity-80 group-hover:opacity-100 pipeline-bar`}
@@ -1599,7 +1603,7 @@ function PipelineFunnel({ data, navigate }: { data: any; navigate: (path: string
                 </span>
               )}
               {idx < stages.length - 1 && (
-                <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-10 text-g300 text-[10px] font-bold select-none pointer-events-none">›</div>
+                <div className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 z-10 text-g300 text-[10px] font-bold select-none pointer-events-none max-md:hidden">›</div>
               )}
             </button>
           );
@@ -1688,11 +1692,11 @@ function MdoSection({
       <button
         type="button"
         onClick={onToggle}
-        className="w-full flex items-center justify-between p-[10px_14px] hover:bg-g50 transition-colors focus:outline-none"
+        className="w-full flex items-center justify-between p-[10px_14px] hover:bg-g50 transition-colors focus:outline-none max-md:min-h-[46px]"
       >
         <div className="flex items-center gap-2">
           <div className={cn('w-1.5 h-1.5 rounded-full shrink-0', c.dot)} />
-          <span className={cn('font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase', c.header)}>{title}</span>
+          <span className={cn('font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase max-md:text-[11px]', c.header)}>{title}</span>
         </div>
         <div className="flex items-center gap-2">
           <span className={cn('font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full', c.badge)}>{count}</span>

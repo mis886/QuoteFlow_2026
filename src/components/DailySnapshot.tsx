@@ -149,36 +149,37 @@ export function DailySnapshot({ enquiries, quotes, orders, showEnqQuote = true }
 
   return (
     <div className="bg-white border border-g200 rounded-[10px] shadow-sm overflow-hidden">
-      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-dashed border-g200 flex-wrap">
+      {/* Phones (max-md): 16px padding, 40px controls, 16px date text (no iOS zoom). */}
+      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-dashed border-g200 flex-wrap max-md:px-4">
         <div>
-          <div className="font-mono text-[9.5px] font-bold tracking-[2.5px] uppercase text-red-mrt">Daily Snapshot</div>
+          <div className="font-mono text-[9.5px] font-bold tracking-[2.5px] uppercase text-red-mrt max-md:text-[10.5px]">Daily Snapshot</div>
           <h2 className="font-serif text-[18px] text-blk tracking-tight leading-tight mt-0.5">
             {isToday ? "Today's" : 'Activity on'} <em className="italic text-red-mrt">{isToday ? 'Activity' : prettyDate}</em>
           </h2>
-          <div className="font-mono text-[10.5px] text-g500 mt-0.5">{prettyDate}</div>
+          <div className="font-mono text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">{prettyDate}</div>
         </div>
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1 bg-g50 border border-g200 rounded-[5px] px-2 h-8">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap max-md:w-full">
+          <div className="flex items-center gap-1 bg-g50 border border-g200 rounded-[5px] px-2 h-8 max-md:h-10 max-md:flex-1">
             <CalendarDays size={12} className="text-g400" />
             <input
               type="date"
               value={selectedDate}
               max={todayKey}
               onChange={e => e.target.value && setSelectedDate(e.target.value)}
-              className="bg-transparent border-none outline-none font-mono text-[11px] text-blk"
+              className="bg-transparent border-none outline-none font-mono text-[11px] text-blk max-md:text-[16px] max-md:w-full"
             />
           </div>
           {!isToday && (
-            <button type="button" onClick={() => setSelectedDate(todayKey)} className="h-8 px-2.5 rounded-[5px] font-mono text-[10px] font-bold uppercase text-g500 hover:bg-g100 hover:text-blk transition-colors">
+            <button type="button" onClick={() => setSelectedDate(todayKey)} className="h-8 px-2.5 rounded-[5px] font-mono text-[10px] font-bold uppercase text-g500 hover:bg-g100 hover:text-blk transition-colors max-md:h-10 max-md:text-[11px]">
               Today
             </button>
           )}
-          <button type="button" onClick={loadHistory} title="Refresh" className="inline-flex items-center justify-center h-8 w-8 rounded-[5px] text-g500 hover:bg-g100 hover:text-blk transition-colors">
+          <button type="button" onClick={loadHistory} title="Refresh" className="inline-flex items-center justify-center h-8 w-8 rounded-[5px] text-g500 hover:bg-g100 hover:text-blk transition-colors max-md:h-10 max-md:w-10">
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
           </button>
           <button
             type="button" onClick={handleCopy}
-            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[5px] font-mono text-[10px] font-bold tracking-[1px] uppercase transition-colors ${copied ? 'bg-emerald-600 text-white' : 'bg-blk text-white hover:bg-g800'}`}
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-[5px] font-mono text-[10px] font-bold tracking-[1px] uppercase transition-colors max-md:h-11 max-md:w-full max-md:justify-center max-md:text-[11px] ${copied ? 'bg-emerald-600 text-white' : 'bg-blk text-white hover:bg-g800'}`}
           >
             {copied ? <Check size={12} /> : <Copy size={12} />}
             {copied ? 'Copied!' : 'Copy Update for Sir'}
@@ -186,7 +187,7 @@ export function DailySnapshot({ enquiries, quotes, orders, showEnqQuote = true }
         </div>
       </div>
 
-      <div className={`grid grid-cols-2 gap-3 p-5 ${showEnqQuote ? 'md:grid-cols-4' : ''}`}>
+      <div className={`grid grid-cols-2 gap-3 p-5 max-md:p-4 max-md:gap-2.5 max-md:[&_.font-mono]:text-[10.5px] ${showEnqQuote ? 'md:grid-cols-4' : ''}`}>
         {showEnqQuote && (
           <>
             <Tile label="Enquiries" value={enqCount} icon={<MessageSquare size={14} />} accent="#3B82F6" accentBg="#EFF5FF" />
@@ -224,11 +225,11 @@ export function DailySnapshot({ enquiries, quotes, orders, showEnqQuote = true }
               <span className="font-extrabold text-red-600">{rejectedCount}</span>
             </div>
           </div>
-          <div className="text-[9px] text-g400 leading-snug">As of {prettyDate} · {totalTracked} samples tracked</div>
+          <div className="text-[9px] text-g400 leading-snug max-md:text-[11px]">As of {prettyDate} · {totalTracked} samples tracked</div>
         </div>
       </div>
 
-      <div className={`grid grid-cols-1 gap-4 px-5 pb-5 ${showEnqQuote ? 'md:grid-cols-3' : ''}`}>
+      <div className={`grid grid-cols-1 gap-4 px-5 pb-5 max-md:px-4 max-md:[&_.font-mono]:text-[10px] max-md:[&>div>div:first-child]:text-[12px] ${showEnqQuote ? 'md:grid-cols-3' : ''}`}>
         {showEnqQuote && (
           <>
             <Trend label="Enquiries" values={enqTrend} color="#3B82F6" />
