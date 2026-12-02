@@ -127,7 +127,14 @@ export function ProductSelect({ value, onChange, names, hsnMap, error, placehold
     const words = q.split(' ');
     const hits = names.filter(n => { const ln = normName(n); return words.every(w => ln.includes(w)); });
     const starts = (n: string) => normName(n).startsWith(q);
-    return [...hits.filter(starts), ...hits.filter(n => !starts(n))];
+    // 2026-12-02 user rule: the name that EXACTLY matches the typed text comes
+    // first, then names starting with it, then the rest.
+    const exact = (n: string) => normName(n) === q;
+    return [
+      ...hits.filter(exact),
+      ...hits.filter(n => !exact(n) && starts(n)),
+      ...hits.filter(n => !exact(n) && !starts(n)),
+    ];
   }, [typed, typing, names]);
 
   // Rows shown: an optional "Use <typed>" row first (never in strict mode),
