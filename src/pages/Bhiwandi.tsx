@@ -129,10 +129,13 @@ export function Bhiwandi() {
     }
   };
   const by = email || 'unknown';
-  const onComplete = (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File) => run(async () => {
+  const onComplete = (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File, photos?: { sticker?: File; barrel?: File }) => run(async () => {
     if (!openItem || !canAct) return;
     const filePath = file ? await uploadLr(openItem.d.doNumber, file) : undefined;
-    await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath });
+    // Step 5 photos (optional).
+    const stickerPhotoPath = photos?.sticker ? await uploadLr(openItem.d.doNumber, photos.sticker, 'S05-sticker') : undefined;
+    const barrelPhotoPath = photos?.barrel ? await uploadLr(openItem.d.doNumber, photos.barrel, 'S05-barrel') : undefined;
+    await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath, stickerPhotoPath, barrelPhotoPath });
   });
   const onStockAvailable = (remark: string) => run(async () => {
     if (!openItem || !canAct) return;

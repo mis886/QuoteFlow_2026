@@ -75,6 +75,9 @@ export interface GodownStepRow {
   done_by: string | null;
   remark: string | null;
   file_path: string | null;
+  // 2026-12-03: Step 5 photos (optional), same bucket/folder as the LR copy.
+  sticker_photo_path?: string | null;
+  barrel_photo_path?: string | null;
   created_at?: string;
   // Delete in the drawer = "removed from Bhiwandi": set on EVERY row of the DO,
   // never cleared by the app. Removed DOs are hidden everywhere and never re-started.
@@ -215,6 +218,7 @@ function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
 const blankRow = (d: { key: string; doNumber: string }, step_no: number): GodownStepRow => ({
   movement_key: d.key, do_number: d.doNumber, step_no, status: 'pending',
   planned_at: null, done_at: null, done_by: null, remark: null, file_path: null,
+  sticker_photo_path: null, barrel_photo_path: null,
 });
 
 async function loadRows(): Promise<GodownStepRow[]> {
@@ -294,11 +298,12 @@ export async function countLateSteps(): Promise<number> {
 }
 
 // ── Step 9 LR file ──────────────────────────────────────────────────────────
-export async function uploadLr(doNumber: string, file: File): Promise<string> {
+/** Uploads a Bhiwandi file (LR copy, Step 5 photos) to bhiwandi/<DO no>/<prefix>-<time>.<ext>. */
+export async function uploadLr(doNumber: string, file: File, prefix = 'LR'): Promise<string> {
   const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const path = `bhiwandi/${doNumber.replace(/[^A-Za-z0-9_-]/g, '_')}/LR-${Date.now()}.${ext}`;
+  const path = `bhiwandi/${doNumber.replace(/[^A-Za-z0-9_-]/g, '_')}/${prefix}-${Date.now()}.${ext}`;
   const { error } = await supabase.storage.from(LR_BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false });
-  if (error) throw new Error(`LR upload failed: ${error.message}`);
+  if (error) throw new Error(`${prefix === 'LR' ? 'LR' : 'Photo'} upload failed: ${error.message}`);
   return path;
 }
 export const lrUrl = (path: string) => supabase.storage.from(LR_BUCKET).getPublicUrl(path).data.publicUrl;
@@ -325,7 +330,7 @@ const log = (d: BhiwandiDO, label: string, before: Record<string, any>, after: R
   logActivity({ module: 'godown_steps', recordId: d.doNumber, recordLabel: `DO ${d.doNumber} · Bhiwandi · ${label}`, action: 'update', before, after });
 
 /** Kiran's click on the current step. Re-reads the DO first, so a stale screen can't skip a step. */
-export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepOutcome, opts: { by: string; remark?: string; filePath?: string }) {
+export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepOutcome, opts: { by: string; remark?: string; filePath?: string; stickerPhotoPath?: string; barrelPhotoPath?: string }) {
   const rows = await freshRows(d.key);
   const flow = deriveFlow(rows);
   if (flow.current !== stepNo) throw new Error(STALE_MSG);
@@ -335,6 +340,7 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
   const writes: GodownStepRow[] = [{
     ...blankRow(d, stepNo), status, planned_at: flow.plannedAt ?? null, done_at: now, done_by: opts.by,
     remark: opts.remark?.trim() || null, file_path: opts.filePath ?? null,
+    sticker_photo_path: opts.stickerPhotoPath ?? null, barrel_photo_path: opts.barrelPhotoPath ?? null,
   }];
   let next: number | null = stepNo + 1;
   if (stepNo === 1) {
@@ -357,7 +363,8 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
   await saveRows(writes);
   const k = `step_${stepNo}`;
   void log(d, `Step ${stepNo} ${stepDef(stepNo).short} · ${OUTCOME_WORD[outcome]}`,
-    { [k]: 'pending' }, { [k]: OUTCOME_WORD[outcome], ...(opts.remark?.trim() ? { remark: opts.remark.trim() } : {}), ...(opts.filePath ? { lr_file: opts.filePath } : {}) });
+    { [k]: 'pending' }, { [k]: OUTCOME_WORD[outcome], ...(opts.remark?.trim() ? { remark: opts.remark.trim() } : {}), ...(opts.filePath ? { lr_file: opts.filePath } : {}),
+      ...(opts.stickerPhotoPath ? { sticker_photo: opts.stickerPhotoPath } : {}), ...(opts.barrelPhotoPath ? { barrel_photo: opts.barrelPhotoPath } : {}) });
 }
 
 /** On hold → stock is now available: Step 1 becomes Yes, Step 3 starts. */
@@ -385,7 +392,7 @@ export async function undoLastStep(d: BhiwandiDO, expectedStep?: number) {
   const backToHold = target.step_no === 1 && target.status === 'done' && isSettled(s2);
   const writes: GodownStepRow[] = [backToHold
     ? { ...target, status: 'no', done_at: s2!.planned_at ? addMin(s2!.planned_at, -stepDef(2).tatMin) : s2!.done_at, done_by: null, remark: null }
-    : { ...target, status: 'pending', done_at: null, done_by: null, remark: null, file_path: null }];
+    : { ...target, status: 'pending', done_at: null, done_by: null, remark: null, file_path: null, sticker_photo_path: null, barrel_photo_path: null }];
   // 2026-12-03: undoing Step 6 → the step it sent back for a re-check (4 or 5) becomes Not OK again
   // (its time = Step 6's planned − 1h, the moment Not OK was clicked; its remark was kept).
   const recheck = target.step_no === 6 && target.status === 'done'

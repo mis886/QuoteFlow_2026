@@ -42,7 +42,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   canDelete: boolean;                  // Delete = remove from Bhiwandi (canDeleteBhiwandi)
   busy: boolean;
   error: string;
-  onComplete: (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File) => Promise<boolean>;
+  onComplete: (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File, photos?: { sticker?: File; barrel?: File }) => Promise<boolean>;
   onStockAvailable: (remark: string) => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
   onRemove: (reason: string) => Promise<boolean>;
@@ -51,13 +51,16 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const { d, flow } = item;
   const [remark, setRemark] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  // Step 5 photos (optional, 2026-12-03).
+  const [stickerPhoto, setStickerPhoto] = useState<File | null>(null);
+  const [barrelPhoto, setBarrelPhoto] = useState<File | null>(null);
   const [localErr, setLocalErr] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeReason, setRemoveReason] = useState('');
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { setRemark(''); setFile(null); setLocalErr(''); }, [d.key, flow.current, flow.state]);
+  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setLocalErr(''); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
     // While a confirm dialog is open, Escape closes only that dialog.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove) onClose(); };
@@ -83,8 +86,30 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       await onComplete(stepNo, outcome, `Vehicle no. ${vehicle}`, file ?? undefined);
       return;
     }
+    if (stepNo === 5) {
+      await onComplete(stepNo, outcome, remark, undefined, { sticker: stickerPhoto ?? undefined, barrel: barrelPhoto ?? undefined });
+      return;
+    }
     await onComplete(stepNo, outcome, remark, file ?? undefined);
   };
+
+  // One photo field (Take photo / Choose file) — used twice on Step 5.
+  const PhotoPick = ({ label, value, onPick }: { label: string; value: File | null; onPick: (f: File | null) => void }) => (
+    <div>
+      <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">{label} <span className="normal-case font-normal tracking-normal text-g400">(optional)</span></span>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className={`${second} !flex-none inline-flex items-center gap-1.5 cursor-pointer ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
+          <Camera size={13} /> Take photo
+          <input type="file" accept="image/*" capture="environment" className="hidden" disabled={off} onChange={e => onPick(e.target.files?.[0] ?? null)} />
+        </label>
+        <label className={`${second} !flex-none inline-flex items-center gap-1.5 cursor-pointer ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
+          <Paperclip size={13} /> Choose file
+          <input type="file" accept="image/*" className="hidden" disabled={off} onChange={e => onPick(e.target.files?.[0] ?? null)} />
+        </label>
+        {value && <span className="text-[11px] text-g700 truncate max-w-full">{value.name} <button type="button" onClick={() => onPick(null)} className="text-red-mrt ml-1" title="Remove">✕</button></span>}
+      </div>
+    </div>
+  );
 
   // max-md: 46px-tall, full-width step buttons on phones (they already share the row with flex-1).
   const btn = `text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px] ${canAct ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`;
@@ -183,6 +208,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                         <Paperclip size={11} /> View LR copy
                       </a>
                     )}
+                    {settled && (s.row?.sticker_photo_path || s.row?.barrel_photo_path) && (
+                      <div className="flex flex-wrap gap-3 mt-0.5">
+                        {s.row?.sticker_photo_path && <a href={lrUrl(s.row.sticker_photo_path)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline"><Camera size={11} /> Sticker photo</a>}
+                        {s.row?.barrel_photo_path && <a href={lrUrl(s.row.barrel_photo_path)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline"><Camera size={11} /> Full barrel photo</a>}
+                      </div>
+                    )}
 
                     {isNow && !d.deleted && (
                       <div className="mt-2 space-y-2">
@@ -194,6 +225,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             <button type="button" disabled={off} title={tip} onClick={() => cameraRef.current?.click()} className={`${second} !flex-none inline-flex items-center gap-1.5`}><Camera size={13} /> Take photo</button>
                             <button type="button" disabled={off} title={tip} onClick={() => fileRef.current?.click()} className={`${second} !flex-none inline-flex items-center gap-1.5`}><Paperclip size={13} /> Choose file</button>
                             {file && <span className="text-[11px] text-g700 truncate max-w-full">{file.name}</span>}
+                          </div>
+                        )}
+                        {s.def.no === 5 && s.state === 'current' && (
+                          <div className="space-y-2">
+                            <PhotoPick label="Barrel sticker photo" value={stickerPhoto} onPick={setStickerPhoto} />
+                            <PhotoPick label="Full barrel photo" value={barrelPhoto} onPick={setBarrelPhoto} />
                           </div>
                         )}
                         {s.def.no === 3 ? (
