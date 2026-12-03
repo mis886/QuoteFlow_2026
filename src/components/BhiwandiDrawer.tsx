@@ -101,7 +101,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
         {/* 2026-12-03 user rule: ONE upload button per photo (phones still offer the camera in the picker). */}
         <label className={`${second} !flex-none inline-flex items-center gap-1.5 cursor-pointer ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
           <Paperclip size={13} /> {value ? 'Change file' : 'Upload'}
-          <input type="file" accept="image/*,application/pdf" className="hidden" disabled={off} onChange={e => { onPick(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+          <input type="file" accept="image/*,application/pdf" className="hidden" disabled={off} onChange={e => { const f = e.target.files?.[0]; if (f) onPick(f); e.target.value = ''; }} />
         </label>
         {value && <span className="text-[11px] text-g700 truncate max-w-full">{value.name} <button type="button" onClick={() => onPick(null)} className="text-red-mrt ml-1" title="Remove">✕</button></span>}
       </div>
