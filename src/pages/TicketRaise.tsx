@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store';
 import { Badge, Button } from '../components/ui';
 import { Upload, Loader2, AlertCircle } from 'lucide-react';
@@ -14,20 +14,95 @@ const inputCls = "w-full font-sans text-[13px] text-blk bg-white border border-g
 const selectCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'10\\' height=\\'6\\'%3E%3Cpath d=\\'M1 1l4 4 4-4\\' stroke=\\'%23888\\' stroke-width=\\'1.5\\' fill=\\'none\\' stroke-linecap=\\'round\\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_9px_center] pr-[26px] cursor-pointer focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt max-md:text-[16px] max-md:py-[10px]";
 const labelCls = "block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px] max-md:text-[11.5px]";
 
-// Shared "raise a ticket" form — used both as the main panel in TicketRaise
-// (everyone) and inside a modal from TicketResolver's "+ New Ticket" button
-// (so admins, who otherwise only see the Resolver view, can still raise one).
+// ── Unsaved draft (2026-12-03) ──────────────────────────────────────────────
+// The text fields are kept in localStorage per login email, so leaving for
+// another module, refreshing or closing the tab doesn't lose them. Cleared only
+// on a successful submit or "Clear draft". The attachment is never saved (a
+// browser can't keep a picked file).
+interface TicketDraft { module: TicketModule; subject: string; priority: TicketPriority; description: string }
+const DEFAULT_DRAFT: TicketDraft = { module: 'Other', subject: '', priority: 'Medium', description: '' };
+const draftKey = (email?: string | null) => {
+  const em = email?.trim().toLowerCase();
+  return em ? `ticketDraft:${em}` : null;
+};
+const isEmptyDraft = (d: TicketDraft) =>
+  !d.subject.trim() && !d.description.trim() && d.module === DEFAULT_DRAFT.module && d.priority === DEFAULT_DRAFT.priority;
+function readDraft(key: string | null): TicketDraft | null {
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    const d: TicketDraft = {
+      module: MODULES.includes(p?.module) ? p.module : DEFAULT_DRAFT.module,
+      subject: typeof p?.subject === 'string' ? p.subject : '',
+      priority: PRIORITIES.includes(p?.priority) ? p.priority : DEFAULT_DRAFT.priority,
+      description: typeof p?.description === 'string' ? p.description : '',
+    };
+    return isEmptyDraft(d) ? null : d;
+  } catch { return null; }
+}
+function writeDraft(key: string | null, d: TicketDraft) {
+  if (!key) return;
+  try {
+    if (isEmptyDraft(d)) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(d));
+  } catch { /* storage full / blocked — the form still works without it */ }
+}
+function removeDraft(key: string | null) {
+  if (!key) return;
+  try { localStorage.removeItem(key); } catch { /* ignore */ }
+}
+
+// Shared "raise a ticket" form — every place that shows it gets the same
+// per-login draft (it lives in here, not in the page).
 export function TicketRaiseForm({ onSubmitted }: { onSubmitted?: () => void }) {
   const { data, user, addTicket, stampName, canSeeEnqQuote } = useAppStore();
+  const key = draftKey(user?.email);
 
-  const [module, setModule] = useState<TicketModule>('Other');
-  const [subject, setSubject] = useState('');
-  const [priority, setPriority] = useState<TicketPriority>('Medium');
-  const [description, setDescription] = useState('');
+  // Restore once, at mount, from this login's draft.
+  const [initial] = useState(() => readDraft(key));
+  const allowedModule = (m: TicketModule) => canSeeEnqQuote || (m !== 'Enquiry' && m !== 'Quotation') ? m : DEFAULT_DRAFT.module;
+  const [module, setModule] = useState<TicketModule>(allowedModule(initial?.module ?? DEFAULT_DRAFT.module));
+  const [subject, setSubject] = useState(initial?.subject ?? '');
+  const [priority, setPriority] = useState<TicketPriority>(initial?.priority ?? DEFAULT_DRAFT.priority);
+  const [description, setDescription] = useState(initial?.description ?? '');
+  const [draftRestored, setDraftRestored] = useState(!!initial);
   const [file, setFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [justSubmitted, setJustSubmitted] = useState(false);
+
+  // Latest values for the flush on leave (unmount / tab close), so the last
+  // keystrokes inside the 300 ms debounce aren't lost.
+  const latest = useRef({ key, draft: { module, subject, priority, description } as TicketDraft });
+  latest.current = { key, draft: { module, subject, priority, description } };
+
+  useEffect(() => {
+    const t = setTimeout(() => writeDraft(key, { module, subject, priority, description }), 300);
+    return () => clearTimeout(t);
+  }, [key, module, subject, priority, description]);
+
+  useEffect(() => {
+    const flush = () => writeDraft(latest.current.key, latest.current.draft);
+    window.addEventListener('pagehide', flush);
+    return () => { window.removeEventListener('pagehide', flush); flush(); };
+  }, []);
+
+  const resetForm = () => {
+    setSubject('');
+    setDescription('');
+    setPriority(DEFAULT_DRAFT.priority);
+    setModule(DEFAULT_DRAFT.module);
+    setFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    setDraftRestored(false);
+    latest.current = { key, draft: DEFAULT_DRAFT };
+    removeDraft(key);
+  };
+
+  const clearDraft = () => { setError(''); resetForm(); };
 
   const ticketId = useMemo(() => generateId('TKT', data.tickets.map(t => t.id)), [data.tickets]);
 
@@ -58,11 +133,8 @@ export function TicketRaiseForm({ onSubmitted }: { onSubmitted?: () => void }) {
         attachmentPath,
         attachmentName,
       });
-      setSubject('');
-      setDescription('');
-      setPriority('Medium');
-      setModule('Other');
-      setFile(null);
+      // Saved — only now is the draft thrown away (a failed save keeps it).
+      resetForm();
       setJustSubmitted(true);
       setTimeout(() => setJustSubmitted(false), 3000);
       onSubmitted?.();
@@ -75,6 +147,15 @@ export function TicketRaiseForm({ onSubmitted }: { onSubmitted?: () => void }) {
 
   return (
     <div className="p-[14px_16px] space-y-3">
+      {draftRestored && (
+        <div className="flex items-center gap-2 text-[11.5px] text-g600 bg-amber-50 border border-amber-200 rounded-[3px] px-2.5 py-1.5 max-md:text-[13px]">
+          <span>Draft restored</span>
+          <button type="button" onClick={clearDraft} className="ml-auto font-semibold text-red-mrt hover:underline max-md:py-1">
+            Clear draft
+          </button>
+        </div>
+      )}
+
       <div>
         <label className={labelCls}>Module</label>
         <select value={module} onChange={e => setModule(e.target.value as TicketModule)} className={selectCls}>
@@ -110,7 +191,7 @@ export function TicketRaiseForm({ onSubmitted }: { onSubmitted?: () => void }) {
 
       <div>
         <label className={labelCls}>Attachment (optional)</label>
-        <input type="file" id="ticket-attachment" className="hidden"
+        <input type="file" id="ticket-attachment" className="hidden" ref={fileInputRef}
           onChange={e => { if (e.target.files?.length) setFile(e.target.files[0]); }}
           accept=".pdf,.jpeg,.jpg,.png,.webp" />
         <label htmlFor="ticket-attachment"
