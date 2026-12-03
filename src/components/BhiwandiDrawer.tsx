@@ -87,7 +87,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       return;
     }
     if (stepNo === 5) {
-      // 2026-12-03 user rule: both photos required for OK and Not OK (remark stays optional).
+      // 2026-12-03 user rule (updated): Not OK needs no photos → goes to Step 6, then back to Step 5.
+      // OK needs both photos, otherwise nothing is saved. Remark stays optional.
+      if (outcome === 'not_ok') {
+        await onComplete(stepNo, outcome, remark, undefined, { sticker: stickerPhoto ?? undefined, barrel: barrelPhoto ?? undefined });
+        return;
+      }
       if (!stickerPhoto && !barrelPhoto) { setLocalErr('Upload the barrel sticker photo and the full barrel photo first.'); return; }
       if (!stickerPhoto) { setLocalErr('Upload the barrel sticker photo first.'); return; }
       if (!barrelPhoto) { setLocalErr('Upload the full barrel photo first.'); return; }
@@ -247,6 +252,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:text-[16px]" />
                         )}
                         <div className={`flex gap-2 ${canAct ? '' : 'cursor-not-allowed'}`} title={tip}>{actions(s)}</div>
+                        {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
                         {!canAct && <div className="text-[10.5px] text-g500">{BHIWANDI_LOCKED_TIP}.</div>}
                       </div>
                     )}
@@ -254,7 +260,8 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                 </div>
               );
             })}
-            {(localErr || error) && <div className="mt-2 text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
+            {/* Errors show under the current step's buttons; this fallback covers DOs with no open step (done / removed). */}
+            {(localErr || error) && (flow.state === 'done' || d.deleted) && <div className="mt-2 text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
           </div>
         </div>
 
