@@ -4,7 +4,7 @@ import { RefreshCw, Search } from 'lucide-react';
 import { useAppStore } from '../store';
 import { normalizeSearchText } from '../lib/utils';
 import {
-  BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf,
+  BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf, isSelfPickupDO,
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
   timeState, undoLastStep, uploadLr,
 } from '../lib/bhiwandiFlow';
@@ -72,7 +72,7 @@ export function Bhiwandi() {
     const byKey = new Map<string, GodownStepRow[]>();
     for (const r of rows) byKey.set(r.movement_key, [...(byKey.get(r.movement_key) || []), r]);
     return dos.filter(d => byKey.has(d.key)).map(d => {
-      const flow = deriveFlow(byKey.get(d.key)!);
+      const flow = deriveFlow(byKey.get(d.key)!, isSelfPickupDO(d));
       return { d, flow, time: timeState(flow, now) };
     });
   }, [dos, rows, now]);

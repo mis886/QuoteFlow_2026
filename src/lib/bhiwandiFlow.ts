@@ -126,15 +126,20 @@ function failedCheck(by: Map<number, GodownStepRow>): 4 | 5 | null {
   return f[0] ?? null;
 }
 
+// 2026-12-03 user rule: Self Pickup DOs show a different Step 3 title (same vehicle no. field + Done).
+const SELF_PICKUP_STEP3_TITLE = 'Is vehicle arrived and informed to office?';
+const stepsFor = (selfPickup: boolean): BhiwandiStepDef[] =>
+  selfPickup ? BHIWANDI_STEPS.map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE } : s) : BHIWANDI_STEPS;
+
 /** Rows of one DO → each step's state, the current step and its planned time. */
-export function deriveFlow(rows: GodownStepRow[]): DoFlow {
+export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
   const by = new Map(rows.map(r => [r.step_no, r]));
   const steps: StepView[] = [];
   let prevDone: string | undefined;
   let current: StepNo | null = null;
   let plannedAt: string | undefined;
   let hold = false;
-  for (const def of BHIWANDI_STEPS) {
+  for (const def of stepsFor(selfPickup)) {
     const r = by.get(def.no);
     if (current !== null || hold) { steps.push({ def, state: 'upcoming', row: r }); continue; }
     // Step 2 only when Step 1 = No (it stays "done" if it was done in an earlier No round).
