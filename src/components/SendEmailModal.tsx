@@ -14,6 +14,9 @@ import { CoaDocRow, coaDocumentsForProduct, searchCoaDocuments, uploadCoaDocumen
 
 const SHISHIR = 'shishir@himalayaterpene.com';
 const BHIWANDI_EMAIL = 'bhiwandi@himalayaterpene.com';
+// 2026-12-03 user rule: a DO from the Wada warehouse goes to the Wada factory
+// instead of Bhiwandi (Dispatch Step 6 "Email to Client" and Stock Movements → Outward).
+const WADA_FACTORY_EMAIL = 'wadafactory@himalayaterpene.com';
 // Fixed customer-feedback form link appended to every Dispatch → Sent email
 // (see DispatchProps below) — the same URL on every send, not per-entry.
 const DISPATCH_FEEDBACK_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScBnStF2lqFUT8KXSRQjefuzEgbU5Zxxt8TtrpU_UJprs0Zbw/viewform';
@@ -176,6 +179,11 @@ export function SendEmailModal(props: Props) {
   // back to the original generic wording.
   const outwardWarehouse = isOutward ? ((props.doc as StockMovement).warehouse || '') : '';
   const outwardPickupContact = isOutwardSelfPickup ? OUTWARD_PICKUP_CONTACTS[outwardWarehouse.trim().toLowerCase()] : undefined;
+  // 2026-12-03: Wada DOs → wadafactory@ (To for Delivery / Direct Transporter /
+  // Warehouse Transfer, CC for Self Pickup); every other warehouse keeps bhiwandi@.
+  const isOutwardWada = isOutward && outwardWarehouse.trim().toLowerCase() === 'wada';
+  const godownEmail = isOutwardWada ? WADA_FACTORY_EMAIL : BHIWANDI_EMAIL;
+  const godownTeam = isOutwardWada ? 'Wada Team' : 'Bhiwandi Team';
 
   // 2026-09-19: mum@ is the account that actually sends these emails (it's
   // the "From"), so it no longer needs to also be CC'd — dropped from both
@@ -187,7 +195,7 @@ export function SendEmailModal(props: Props) {
     ? (isOutwardDelivery
         ? ['accounts@himalayaterpene.com']
         : isOutwardSelfPickup
-        ? [BHIWANDI_EMAIL, 'accounts@himalayaterpene.com']
+        ? [godownEmail, 'accounts@himalayaterpene.com']
         : [])
     : [
         ...((user?.email ?? '').toLowerCase() === SHISHIR
@@ -293,12 +301,12 @@ export function SendEmailModal(props: Props) {
     : isOutward && outwardFulfilmentType === WAREHOUSE_TRANSFER
     // 2026-11-21: Warehouse Transfer — same To/CC as Delivery (Bhiwandi team)
     // but neutral wording: no Self Pickup contacts, no "to your location".
-    ? `Dear Bhiwandi Team,\n\nPlease find the attached DO copy for a warehouse transfer${outwardParty ? ` (${outwardParty})` : ''}.${outwardTransporterName(props.doc as StockMovement) ? ` Kindly arrange the material through ${outwardTransporterName(props.doc as StockMovement)}.` : ''}\n\nThank you.\n\n${DISPATCH_EMAIL_SIGNATURE}`
+    ? `Dear ${godownTeam},\n\nPlease find the attached DO copy for a warehouse transfer${outwardParty ? ` (${outwardParty})` : ''}.${outwardTransporterName(props.doc as StockMovement) ? ` Kindly arrange the material through ${outwardTransporterName(props.doc as StockMovement)}.` : ''}\n\nThank you.\n\n${DISPATCH_EMAIL_SIGNATURE}`
     : isOutwardDelivery
     // 2026-10-26: Delivery DOs go to the Bhiwandi team, naming the
     // transporter saved on the DO (NewStockOutward.tsx won't open this
     // modal for a Delivery DO without one).
-    ? `Dear Bhiwandi Team,\n\nPlease find the attached DO copy. Kindly arrange the material to dispatch through ${outwardTransporterName(props.doc as StockMovement)}.\n\nThank you.\n\n${DISPATCH_EMAIL_SIGNATURE}`
+    ? `Dear ${godownTeam},\n\nPlease find the attached DO copy. Kindly arrange the material to dispatch through ${outwardTransporterName(props.doc as StockMovement)}.\n\nThank you.\n\n${DISPATCH_EMAIL_SIGNATURE}`
     : isOutward
     ? (outwardPickupContact
         // 2026-09-19: Self Pickup at a known warehouse — company-name
@@ -310,7 +318,7 @@ export function SendEmailModal(props: Props) {
     ? `${greeting}\n\nWe have dispatched your goods. We have attached the following \ndocuments for your reference:\n${dispatchDocLines}\n\nWe request you to kindly get in touch with us for any clarifications.\n\nPS: The Tax Invoice is Digitally Signed. Kindly take a printout for your \nrecords. No hard copy will be couriered to you.\n\nImp: Please update any changes to your email ID, Address (Bill To & Ship \nTo), Telephone no., GST No. etc., for updating our records.\n\nWe request you to please fill out this Customer feedback form:\n${DISPATCH_FEEDBACK_FORM_URL}\n\n${DISPATCH_EMAIL_SIGNATURE}`
     : `${greeting}\n\nPlease find attached our Proforma Invoice ${docId} for the requirements discussed.\n\nKindly arrange for the Purchase Order at your earliest convenience.\n\nFor any clarifications, please feel free to contact us.\n\nWarm regards,\n\n${sigBlock}`;
 
-  const [to, setTo]           = useState(isOutwardDelivery ? BHIWANDI_EMAIL : primaryEmail);
+  const [to, setTo]           = useState(isOutwardDelivery ? godownEmail : primaryEmail);
   const [subject, setSubject] = useState(bhiwandiText?.subject ?? defaultSubject);
   const [body, setBody]       = useState(bhiwandiText?.body ?? defaultBody);
   const [toError, setToError] = useState('');
