@@ -52,9 +52,9 @@ export const BHIWANDI_STEPS: BhiwandiStepDef[] = [
   { no: 1, title: 'Confirm stock with godown master', short: 'Confirm stock', tatMin: 60, kind: 'yes_no', note: 'No → Step 2 · Yes → skip Step 2' },
   { no: 2, title: 'Inform office: stock not available', short: 'Stock N/A', tatMin: 30, kind: 'done', note: 'DO goes On hold until Step 1 is marked Yes' },
   { no: 3, title: 'Arrange vehicle', short: 'Vehicle', tatMin: 60, kind: 'done' },
-  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 60, kind: 'ok_not_ok', note: 'Remark needed if Not OK' },
-  { no: 5, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Sticker/seal', tatMin: 60, kind: 'ok_not_ok', note: 'Not OK → Step 6 · OK → skip Step 6' },
-  { no: 6, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done' },
+  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 60, kind: 'ok_not_ok', note: 'Remark needed if Not OK · Not OK → Step 6, then Step 4 again' },
+  { no: 5, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Sticker/seal', tatMin: 60, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 5 again · OK → skip Step 6' },
+  { no: 6, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done', note: 'Done → the Not OK step (4 or 5) is checked again' },
   { no: 7, title: 'Inform office material is ready', short: 'Ready', tatMin: 15, kind: 'done' },
   { no: 8, title: 'Get Invoice / Eway Bill / COA, print, give to driver', short: 'Docs to driver', tatMin: 60, kind: 'done' },
   { no: 9, title: 'Collect LR copy, check party, date, destination, invoice no., qty', short: 'LR copy', tatMin: 24 * 60, kind: 'upload', note: 'Upload the LR photo / PDF' },
@@ -116,6 +116,13 @@ export interface DoFlow { state: DoState; current: StepNo | null; steps: StepVie
 
 const addMin = (iso: string, min: number) => new Date(new Date(iso).getTime() + min * 60_000).toISOString();
 
+/** Step 4 or 5 marked Not OK and waiting for Step 6 (the most recent one), else null. */
+function failedCheck(by: Map<number, GodownStepRow>): 4 | 5 | null {
+  const f = ([4, 5] as const).filter(n => by.get(n)?.status === 'not_ok' && !!by.get(n)?.done_at)
+    .sort((a, b) => by.get(b)!.done_at!.localeCompare(by.get(a)!.done_at!));
+  return f[0] ?? null;
+}
+
 /** Rows of one DO → each step's state, the current step and its planned time. */
 export function deriveFlow(rows: GodownStepRow[]): DoFlow {
   const by = new Map(rows.map(r => [r.step_no, r]));
@@ -132,8 +139,14 @@ export function deriveFlow(rows: GodownStepRow[]): DoFlow {
       steps.push(isSettled(r) ? { def, state: 'done', row: r, plannedAt: r!.planned_at ?? undefined } : { def, state: 'skipped', row: r });
       continue;
     }
-    // Step 6 only when Step 5 = Not OK.
-    if (def.no === 6 && by.get(5)?.status !== 'not_ok') { steps.push({ def, state: 'skipped', row: r }); continue; }
+    // 2026-12-03 user rule: Step 4 Not OK → Step 6 (Step 5 waits); Step 5 Not OK → Step 6.
+    // After Step 6 is done, the Not OK step is checked again (see completeStep).
+    if (def.no === 5 && by.get(4)?.status === 'not_ok') { steps.push({ def, state: 'upcoming', row: r }); continue; }
+    // Step 6 only when Step 4 or Step 5 = Not OK (a Step 6 done in an earlier round stays "done").
+    if (def.no === 6 && failedCheck(by) === null) {
+      steps.push(isSettled(r) ? { def, state: 'done', row: r, plannedAt: r!.planned_at ?? undefined } : { def, state: 'skipped', row: r });
+      continue;
+    }
     if (isSettled(r)) {
       steps.push({ def, state: r!.status as StepState, row: r, plannedAt: r!.planned_at ?? undefined });
       // Step 2 done while Step 1 is still No → On hold.
@@ -327,8 +340,18 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
   if (stepNo === 1) {
     if (outcome === 'yes') { if (!isSettled(by.get(2))) writes.push({ ...blankRow(d, 2), status: 'skipped' }); next = 3; }
     else next = 2;
+  } else if (stepNo === 4) {
+    next = outcome === 'not_ok' ? 6 : 5;   // Not OK → Step 6, then Step 4 again
   } else if (stepNo === 5) {
-    if (outcome === 'ok') { writes.push({ ...blankRow(d, 6), status: 'skipped' }); next = 7; } else next = 6;
+    // OK → skip Step 6 (a Step 6 done in an earlier round is kept as it is).
+    if (outcome === 'ok') { if (!isSettled(by.get(6))) writes.push({ ...blankRow(d, 6), status: 'skipped' }); next = 7; } else next = 6;
+  } else if (stepNo === 6) {
+    // Issues resolved → check the Not OK step (4 or 5) again. Its remark is kept.
+    const again = failedCheck(by);
+    if (again) {
+      writes.push({ ...by.get(again)!, status: 'pending', done_at: null, done_by: null, file_path: null, planned_at: addMin(now, stepDef(again).tatMin) });
+      next = null;
+    }
   } else if (stepNo === 2 || stepNo === 9) next = null;   // 2 → On hold (Step 3 starts on "stock available")
   if (next) writes.push({ ...blankRow(d, next), planned_at: addMin(now, stepDef(next).tatMin) });
   await saveRows(writes);
@@ -363,6 +386,12 @@ export async function undoLastStep(d: BhiwandiDO, expectedStep?: number) {
   const writes: GodownStepRow[] = [backToHold
     ? { ...target, status: 'no', done_at: s2!.planned_at ? addMin(s2!.planned_at, -stepDef(2).tatMin) : s2!.done_at, done_by: null, remark: null }
     : { ...target, status: 'pending', done_at: null, done_by: null, remark: null, file_path: null }];
+  // 2026-12-03: undoing Step 6 → the step it sent back for a re-check (4 or 5) becomes Not OK again
+  // (its time = Step 6's planned − 1h, the moment Not OK was clicked; its remark was kept).
+  const recheck = target.step_no === 6 && target.status === 'done'
+    ? rows.find(r => (r.step_no === 4 || r.step_no === 5) && r.status === 'pending' && r.planned_at === addMin(target.done_at!, stepDef(r.step_no).tatMin))
+    : undefined;
+  if (recheck) writes.push({ ...recheck, status: 'not_ok', done_at: target.planned_at ? addMin(target.planned_at, -stepDef(6).tatMin) : target.done_at, planned_at: recheck.planned_at });
   for (const r of rows) {
     if (r.step_no <= target.step_no || (backToHold && r.step_no === 2)) continue;
     writes.push({ ...blankRow(d, r.step_no) });
