@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAppStore, useVisibleData } from '../store';
 import { formatINR } from '../lib/utils';
-import { Button, Badge } from '../components/ui';
+import { Button } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
 import { PieChart, ArrowRight, Download, Link as LinkIcon, Clock, Map, Layers, Mail, Server, Database, Code, ShieldCheck } from 'lucide-react';
 
@@ -680,7 +680,12 @@ export function Blueprint() {
                     <div className="text-[11px] text-g500 mt-px">{ig.desc}</div>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <Badge status={ig.status.includes('Active') ? 'Won' : 'In Review' as any} />
+                    {/* Integration status pill — same look as the module-card pill above:
+                        green for Active, amber for anything else (e.g. Planned). */}
+                    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] text-[10.5px] font-semibold whitespace-nowrap ${ig.status === 'Active' ? 'bg-sW/10 text-sW' : 'bg-sR/10 text-sR'}`}>
+                      <span className={`w-[5px] h-[5px] rounded-full shrink-0 ${ig.status === 'Active' ? 'bg-sW' : 'bg-sR'}`} />
+                      {ig.status}
+                    </span>
                     <div className="w-[40px] h-[3px] bg-g100 rounded-[2px] overflow-hidden mt-0.5">
                       <div className={`h-full rounded-[2px] ${ig.status.includes('Active') ? 'bg-sW' : 'bg-sR'}`} style={{ width: `${ig.health}%` }} />
                     </div>
