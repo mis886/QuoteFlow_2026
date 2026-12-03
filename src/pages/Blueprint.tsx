@@ -538,7 +538,7 @@ export function Blueprint() {
     ] },
     { date: "December 2026", done: false, event: "In progress — Bhiwandi Godown, Phone Layouts & Accuracy Fixes", parts: [
       { module: "Bhiwandi (new)", text: "godown outward steps per DO (9 steps with TAT and a late-steps badge), Self Pickup / Delivery tabs, Undo and remove-from-module, vehicle number at Step 3 (own Step 3 title for Self Pickup), Step 4/5 Not OK → Step 6 → re-check, Step 5 sticker + full barrel photos, LR upload at Step 9; the bhiwandi@ login sees only this module." },
-      { module: "Phones", text: "mobile layouts across the app — sidebar drawer and topbar, login, Dashboard, Enquiries / Quotations / Orders, Dispatch, Customers and Leads, Stock Register / Movements, Sampling, Follow-Ups, Tickets, History, Doer KPI, Customer Intel, Analytics, the main forms and the FMS workspace." },
+      { module: "Mobile layout", text: "mobile layouts across the app — sidebar drawer and topbar, login, Dashboard, Enquiries / Quotations / Orders, Dispatch, Customers and Leads, Stock Register / Movements, Sampling, Follow-Ups, Tickets, History, Doer KPI, Customer Intel, Analytics, the main forms and the FMS workspace." },
       { module: "Customer Intel", text: "By Product renamed Product Dashboard, a new Customer Dashboard, both visible to mis@ only." },
       { module: "Tickets", text: "the Raise Ticket form keeps an unsaved draft per login; images can be added in the note section by the raiser and admins." },
       { module: "Stock Movements", text: "Wada DO emails go to wadafactory@ instead of bhiwandi@." },
