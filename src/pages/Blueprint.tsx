@@ -174,9 +174,11 @@ export function Blueprint() {
   const countedTables = realTables.filter(s => shownRows(s) !== null);
   const totalRecords = countedTables.reduce((a, s) => a + (shownRows(s) ?? 0), 0);
   const notCounted = realTables.length - countedTables.length;
+  // Short enough for one line, like the other KPI cards. "not countable" = tables this
+  // login can't count (FMS always; Tally for non-DASHBOARD_EMAILS; Enq/Quote for mum@/accounts@).
   const dataEntitiesDelta = !countsLoaded
-    ? '— total records'
-    : `${totalRecords.toLocaleString('en-IN')} total records${notCounted ? ` · ${notCounted} table${notCounted === 1 ? '' : 's'} can't be counted for this login` : ''}`;
+    ? '— records'
+    : `${totalRecords.toLocaleString('en-IN')} records${notCounted ? ` · ${notCounted} not countable` : ''}`;
 
   const integrations = [
     // Integration Map as of Nov 30, 2026 — checked against the code and package.json (unused
@@ -498,6 +500,11 @@ export function Blueprint() {
   // requirementsByModule.length isn't a multiple of 4 (see render below).
   const remainder = requirementsByModule.length % 4;
 
+  const buildPct = Math.round((modules.filter(m => m.status === 'Live').length / modules.length) * 100);
+  // Timeline header badge = the latest completed (✅) timeline entry, e.g. "November 2026 ✓".
+  const latestDone = [...timeline].reverse().find(t => t.date.startsWith('✅'));
+  const latestMilestone = latestDone ? `${latestDone.date.replace('✅', '').trim()} ✓` : '';
+
   const KpiCard = ({ title, value, delta, up }: { title: string, value: string | React.ReactNode, delta: string, up?: boolean }) => (
     <div className="bg-white border border-g200 p-[16px_18px] relative overflow-hidden transition-all duration-300 hover:border-red-mrt hover:shadow-[0_4px_18px_rgba(0,0,0,0.05)] group">
       <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-red-mrt transform scale-x-0 origin-left transition-transform duration-400 group-hover:scale-x-100" />
@@ -531,16 +538,16 @@ export function Blueprint() {
           <KpiCard title="Data Entities" value={<>{realTables.length}<span className="text-[15px] text-red-mrt"> +{jsonLists} JSON</span></>} delta={dataEntitiesDelta} />
           <KpiCard title="Line Items Tracked" value={totalLI + data.quotes.reduce((a,q) => a+q.items.length,0) + data.orders.reduce((a,o) => a+o.items.length,0)} delta="Enquiry + Quote + Order items" />
           {canSeeEnqQuote && (
-          <KpiCard title="SLA Compliance" value={<>{slaRate}<span className="text-[15px] text-red-mrt">%</span></>} delta={`${slaMet}/${slaTotal} within target`} up={slaRate >= 70} />
+          <KpiCard title="SLA Compliance" value={<>{slaRate}<span className={`text-[15px] ${slaRate >= 70 ? 'text-sW' : 'text-red-mrt'}`}>%</span></>} delta={`${slaMet}/${slaTotal} within target`} up={slaRate >= 70} />
           )}
-          <KpiCard title="Build Progress" value={<>{Math.round((modules.filter(m => m.status === 'Live').length / modules.length) * 100)}<span className="text-[15px] text-red-mrt">%</span></>} delta={buildProgressDelta} up={true} />
+          <KpiCard title="Build Progress" value={<>{buildPct}<span className={`text-[15px] ${buildPct === 100 ? 'text-sW' : 'text-red-mrt'}`}>%</span></>} delta={buildProgressDelta} up={buildPct === 100} />
         </div>
         
         {/* PROJECTED TIMELINE */}
         <div className="bg-white border border-g200">
           <div className="p-[11px_18px] border-b border-g200 flex justify-between items-center">
             <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">📅 Projected Implementation Timeline</span>
-            <span className="font-mono text-[10px] text-sW font-bold">V3 Launched ✅ May 20, 2026</span>
+            <span className="font-mono text-[10px] text-sW font-bold">{latestMilestone}</span>
           </div>
           <div className="p-4">
             <div className="space-y-4">
