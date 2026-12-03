@@ -99,6 +99,9 @@ export const BHIWANDI_EMAIL = 'bhiwandi@himalayaterpene.com';
 // Compared against the logged-in Supabase Auth email (user?.email?.toLowerCase()),
 // NOT the self-picked "doer" identity used for KPI attribution elsewhere.
 export const ADMIN_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com', 'anil@himalayaterpene.com'];
+// Who sees Customer Intel's Product Dashboard + Customer Dashboard (Tally sales).
+// Must match the RLS on tally_sales / customer_name_map / product_name_map — change both together.
+export const DASHBOARD_EMAILS = ['mis@himalayaterpene.com'];
 // Logins that don't get the Enquiries and Quotations modules (canSeeEnqQuote).
 export const NO_ENQ_QUOTE_EMAILS = ['mum@himalayaterpene.com', 'accounts@himalayaterpene.com'];
 export const ENQ_QUOTE_PATHS = ['/enquiries', '/quotes', '/followups', '/analytics'];
@@ -220,6 +223,8 @@ interface AppContextType {
   canSeeEnqQuote: boolean;
   // True only for BHIWANDI_ONLY_EMAILS: the app shows just the Bhiwandi page.
   isBhiwandiOnly: boolean;
+  // True only for DASHBOARD_EMAILS: Customer Intel's Product / Customer Dashboard tabs.
+  canSeeDashboards: boolean;
   roleForDoer: (nameOrEmail?: string | null) => DoerRole[];
   // Active doer (post-login identity on a possibly-shared Google login).
   activeDoer: ActiveDoer | null;
@@ -448,6 +453,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const isReadOnlyUser = email === BHIWANDI_EMAIL;
   const canSeeEnqQuote = !email || !NO_ENQ_QUOTE_EMAILS.includes(email);
   const isBhiwandiOnly = !!email && BHIWANDI_ONLY_EMAILS.includes(email.trim());
+  const canSeeDashboards = !!email && DASHBOARD_EMAILS.includes(email.trim());
   const resolvedSignatory: SignatoryResolution = (() => {
     if (!email) return { status: 'unmapped' };
     if (email === SALES_EMAIL) {
@@ -2598,6 +2604,7 @@ const mapEnquiryToDB = (e: any) => {
         isReadOnlyUser,
         canSeeEnqQuote,
         isBhiwandiOnly,
+        canSeeDashboards,
         roleForDoer,
         activeDoer,
         setActiveDoer,

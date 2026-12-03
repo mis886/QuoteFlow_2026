@@ -8,6 +8,7 @@ import { cn } from '../lib/utils';
 import { format, subMonths, startOfMonth, endOfMonth } from 'date-fns';
 import { generateQuotePDF } from '../lib/pdfGenerator';
 import { PinGate } from '../components/PinGate';
+import { flashErrorToast } from '../lib/flashToast';
 import { BulkFollowUpForm } from '../components/BulkFollowUpForm';
 import { SearchableCombobox } from '../components/SearchableCombobox';
 import { loadBuyingPatterns, todayIso, BuyingPatternData, BuyingPatternRow, PatternStatus, Growth } from '../lib/buyingPattern';
@@ -539,7 +540,8 @@ type SortKey = 'pipeline' | 'winrate' | 'enqs';
 type BoardView = 'customers' | 'products' | 'customerDash' | 'quotations';
 
 export function IntelligenceBoard() {
-  const { canSeeEnqQuote } = useAppStore();
+  const { canSeeEnqQuote, canSeeDashboards } = useAppStore();
+  const navigate = useNavigate();
   const data = useVisibleData();
   const pin = data.settings?.intelligence_pin ?? '';
   const [searchParams] = useSearchParams();
@@ -593,6 +595,16 @@ export function IntelligenceBoard() {
     }
   }, [custParam, canSeeEnqQuote]);
 
+  // Product / Customer Dashboard are mis@ only (DASHBOARD_EMAILS). Their tabs are
+  // hidden for everyone else; if one is ever opened anyway → home + "Access denied".
+  const onDashboard = boardView === 'products' || boardView === 'customerDash';
+  const dashboardBlocked = onDashboard && !canSeeDashboards;
+  useEffect(() => {
+    if (!dashboardBlocked) return;
+    flashErrorToast('Access denied');
+    navigate('/', { replace: true });
+  }, [dashboardBlocked]);
+
   const selectedStats = filtered.find(s => s.customer.id === selId) ?? filtered[0] ?? null;
 
   const handleUnlock = () => {
@@ -628,8 +640,7 @@ export function IntelligenceBoard() {
         <div className="flex gap-0.5 bg-g100 rounded-[3px] p-0.5 mb-0.5 max-md:[&>button]:flex-1 max-md:[&>button]:py-2.5 max-md:[&>button]:text-[11px]">
           {([
             ['customers', 'By Customer'],
-            ['products', 'Product Dashboard'],
-            ['customerDash', 'Customer Dashboard'],
+            ...(canSeeDashboards ? [['products', 'Product Dashboard'], ['customerDash', 'Customer Dashboard']] : []),
             ...(canSeeEnqQuote ? [['quotations', 'All Quotations']] : []),
           ] as [BoardView, string][]).map(([v, label]) => (
             <button
@@ -653,7 +664,7 @@ export function IntelligenceBoard() {
       )}
 
       {/* Product Dashboard / Customer Dashboard (Tally sales buying pattern) */}
-      {boardView === 'products' && (
+      {canSeeDashboards && boardView === 'products' && (
         <BuyingPatternDashboard
           mode="product"
           picked={dashProduct}
@@ -661,7 +672,7 @@ export function IntelligenceBoard() {
           onOpenOther={key => { setDashCustomer(key); setBoardView('customerDash'); }}
         />
       )}
-      {boardView === 'customerDash' && (
+      {canSeeDashboards && boardView === 'customerDash' && (
         <BuyingPatternDashboard
           mode="customer"
           picked={dashCustomer}
