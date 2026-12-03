@@ -87,16 +87,20 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       return;
     }
     if (stepNo === 5) {
+      // 2026-12-03 user rule: both photos required for OK and Not OK (remark stays optional).
+      if (!stickerPhoto && !barrelPhoto) { setLocalErr('Upload the barrel sticker photo and the full barrel photo first.'); return; }
+      if (!stickerPhoto) { setLocalErr('Upload the barrel sticker photo first.'); return; }
+      if (!barrelPhoto) { setLocalErr('Upload the full barrel photo first.'); return; }
       await onComplete(stepNo, outcome, remark, undefined, { sticker: stickerPhoto ?? undefined, barrel: barrelPhoto ?? undefined });
       return;
     }
     await onComplete(stepNo, outcome, remark, file ?? undefined);
   };
 
-  // One photo field (Take photo / Choose file) — used twice on Step 5.
+  // One required photo field (single Upload button) — used twice on Step 5.
   const PhotoPick = ({ label, value, onPick }: { label: string; value: File | null; onPick: (f: File | null) => void }) => (
     <div>
-      <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">{label} <span className="normal-case font-normal tracking-normal text-g400">(optional)</span></span>
+      <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">{label} <span className="text-red-mrt">*</span></span>
       <div className="flex flex-wrap items-center gap-2">
         {/* 2026-12-03 user rule: ONE upload button per photo (phones still offer the camera in the picker). */}
         <label className={`${second} !flex-none inline-flex items-center gap-1.5 cursor-pointer ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
