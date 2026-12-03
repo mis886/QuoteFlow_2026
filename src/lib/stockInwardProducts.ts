@@ -284,4 +284,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT04800', name: 'Titanium Recycle', billingName: 'Titanium Recycle' },
   { code: 'HT04900', name: 'TMCM T & B Residue', billingName: 'TMCM T & B Residue' },
   { code: 'HT05000', name: 'Crude Beta Pinene', billingName: 'Crude Beta Pinene' },
+  // 2026-12-03 user: Para Menthane added for Enquiry / Quotation / Order line items (no HSN yet).
+  { code: 'HT05100', name: 'Para Menthane 90', billingName: 'Para Menthane' },
+  { code: 'HT05101', name: 'Para Menthane 80', billingName: 'Para Menthane' },
 ];
