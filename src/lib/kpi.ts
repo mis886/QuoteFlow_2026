@@ -162,12 +162,28 @@ export const ROLE_WEIGHTS: Record<DoerRole, RoleWeight | null> = {
 };
 
 const MS_DAY = 86400000;
+const IST_OFFSET_MS = 5.5 * 3600000;
+
+// IST calendar day ('YYYY-MM-DD') of a value. A date-only value ('2026-11-30') IS
+// that day; a timestamp is converted to India time first. null if unparseable.
+function istDay(iso: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return null;
+  return new Date(t + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+// Period test for every role: the value's IST calendar day is between startDate and
+// endDate, both inclusive (2026-12-03). It used to read the range as UTC midnight
+// (05:30 IST) and allow endDate + 1 day — so 1 Dec quotes counted in November, and
+// timestamps ran 05:30 IST on the 1st → 05:30 IST on the day after the end.
 function inRange(iso: string | null | undefined, range: GlobalDateRangeLike | null): boolean {
   if (!iso) return false;
   if (!range) return true;
-  const t = new Date(iso).getTime();
-  if (range.startDate && t < new Date(range.startDate).getTime()) return false;
-  if (range.endDate && t > new Date(range.endDate).getTime() + MS_DAY) return false;
+  const day = istDay(iso);
+  if (!day) return false;
+  if (range.startDate && day < range.startDate.slice(0, 10)) return false;
+  if (range.endDate && day > range.endDate.slice(0, 10)) return false;
   return true;
 }
 
