@@ -534,8 +534,8 @@ export function Blueprint() {
 
         {/* KPIs */}
         <div className="grid grid-cols-5 gap-2.5">
-          <KpiCard title="Modules Live" value={<>{modules.filter(m => m.status === 'Live').length}<span className="text-[15px] text-red-mrt">/{modules.length}</span></>} delta={`${modules.filter(m => m.status !== 'Live').length} planned for future`} up={true} />
-          <KpiCard title="Data Entities" value={<>{realTables.length}<span className="text-[15px] text-red-mrt"> +{jsonLists} JSON</span></>} delta={dataEntitiesDelta} />
+          <KpiCard title="Modules Live" value={<>{modules.filter(m => m.status === 'Live').length}<span className={`text-[15px] ${modules.every(m => m.status === 'Live') ? 'text-sW' : 'text-red-mrt'}`}>/{modules.length}</span></>} delta={`${modules.filter(m => m.status !== 'Live').length} planned for future`} up={true} />
+          <KpiCard title="Data Entities" value={<>{realTables.length}<span className="text-[15px] text-sW"> +{jsonLists} JSON</span></>} delta={dataEntitiesDelta} />
           <KpiCard title="Line Items Tracked" value={totalLI + data.quotes.reduce((a,q) => a+q.items.length,0) + data.orders.reduce((a,o) => a+o.items.length,0)} delta="Enquiry + Quote + Order items" />
           {canSeeEnqQuote && (
           <KpiCard title="SLA Compliance" value={<>{slaRate}<span className={`text-[15px] ${slaRate >= 70 ? 'text-sW' : 'text-red-mrt'}`}>%</span></>} delta={`${slaMet}/${slaTotal} within target`} up={slaRate >= 70} />
