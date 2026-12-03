@@ -10,6 +10,7 @@ import type {
 } from './types';
 import { DEFAULT_STAGE_TAT_H, DEFAULT_STAGE_ROLE } from './types';
 import { siteLabel, customerOfDoc, fmtTime12 } from './utils';
+import { responseSample } from './sla';
 
 // Shared/admin logins that keep a team_roster row (for the sales@ PIN gate,
 // signatory resolution, etc.) but are deliberately excluded from Doer KPI
@@ -274,8 +275,13 @@ export function computeDoerMetrics(
     }
   }
 
-  // ── Rate Entry: quotes created (volume) + E2Q recv→quote.date (speed) + win ──
+  // ── Rate Entry: quotes created (volume) + E2Q (speed) + win ──
+  // Speed (2026-12-03): the shared response time in lib/sla.ts — quote.created_at −
+  // enquiry.recv (was the date-only quote.date, which dropped most same-day quotes).
+  // The enquiry is found the helper's way (enquiry.qRef, else quote.enqRef). Quotes
+  // answered 60+ days after receipt are still ignored as outliers.
   const enquiryById = new Map(data.enquiries.map(e => [e.id, e]));
+  const enquiryByQuoteId = new Map(data.enquiries.filter(e => e.qRef).map(e => [e.qRef as string, e]));
   const winAcc = new Map<Raw, { won: number; closed: number }>();
   for (const q of data.quotes) {
     if (!inRange(q.date, range)) continue;
@@ -283,10 +289,9 @@ export function computeDoerMetrics(
     if (!raw) continue;
     raw.volume++;
     const enq = q.enqRef ? enquiryById.get(q.enqRef) : undefined;
-    if (enq?.recv && q.date) {
-      const e2q = (new Date(q.date).getTime() - new Date(enq.recv).getTime()) / 3600000;
-      if (e2q >= 0 && e2q < 24 * 60) { raw._speedSum += e2q; raw._speedN++; }
-    }
+    const speedEnq = enquiryByQuoteId.get(q.id) ?? enq;
+    const response = speedEnq ? responseSample(speedEnq, q) : null;
+    if (response && response.hours < 24 * 60) { raw._speedSum += response.hours; raw._speedN++; }
     // Explicit Quote Lap KPI: enquiry punched (created_at) → quote sent (sent_at).
     if (enq?.created_at && q.sent_at) {
       const lap = (new Date(q.sent_at).getTime() - new Date(enq.created_at).getTime()) / 3600000;
