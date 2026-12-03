@@ -12,6 +12,7 @@ import { TicketNoteImages } from './TicketNoteImages';
 import { generateQuotePDF, generatePIPDF } from '../lib/pdfGenerator';
 import { friendlyDeleteError } from '../lib/cascadeDelete';
 import { flashErrorToast, flashSuccessToast } from '../lib/flashToast';
+import { responseSample } from '../lib/sla';
 
 const Section = ({ title, children }: { title: string, children: React.ReactNode }) => (
   <section>
@@ -296,13 +297,16 @@ export function DetailPanel() {
 
               {enq.qRef && (() => {
                 const quote = data.quotes.find(q => q.id === enq.qRef);
-                const qDt = quote?.date ? new Date(quote.date) : null;
+                // Shared E2Q calculation (lib/sla.ts): quote punched-in time − enquiry.recv.
+                // (Was enq.ageH = hours from recv up to NOW, and the date-only quote.date.)
+                const response = responseSample(enq, quote);
+                const qDt = response ? new Date(response.quotedAt) : quote?.date ? new Date(quote.date) : null;
                 return (
                   <div className="relative">
                     <div className="absolute -left-[20px] top-[4px] w-2.5 h-2.5 rounded-full border-2 border-red-mrt bg-white shadow-[0_0_0_2px_#fff]"></div>
                     <div className="font-mono text-[9.5px] text-g500 mb-0.5">
                       {qDt ? fmtIST(qDt, 'dd-MMM-yyyy, hh:mm a') : '—'}
-                      <span className="text-red-mrt font-bold ml-2">E2Q: {Number(enq.ageH).toFixed(2)}h</span>
+                      {response && <span className="text-red-mrt font-bold ml-2">E2Q: {response.hours.toFixed(2)}h</span>}
                     </div>
                     <div className="text-[13px] font-semibold text-blk">Quotation Created — {enq.qRef}</div>
                     <div className="text-[12px] text-g500">Document generated & sent (simulated)</div>

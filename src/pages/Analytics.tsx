@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAppStore } from '../store';
+import { SLA_TARGET_H, responseSamples, slaSummary } from '../lib/sla';
 import { formatINR, cn } from '../lib/utils';
 import { Badge } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
@@ -9,25 +10,19 @@ export function Analytics() {
   const { data } = useAppStore();
   const navigate = useNavigate();
 
-  const slaTargets: Record<string, number> = { Hot: 4, Urgent: 24, Normal: 48, Low: 72 };
+  // Open, unquoted enquiries past their target (age NOW) — the overdue banner below.
+  const slaTargets = SLA_TARGET_H;
 
-  // Real E2Q: diff quote.date − enquiry.recv for each linked enquiry
-  const e2qSamples: { cust: string; hours: number; urg: string; quoteDate: Date }[] = [];
-  for (const enq of data.enquiries) {
-    if (!enq.qRef || !enq.recv) continue;
-    const quote = data.quotes.find(q => q.id === enq.qRef);
-    if (!quote?.date) continue;
-    const diffH = (new Date(quote.date).getTime() - new Date(enq.recv).getTime()) / 3_600_000;
-    if (diffH >= 0) e2qSamples.push({ cust: enq.cust, hours: diffH, urg: enq.urg, quoteDate: new Date(quote.date) });
-  }
-
-  const avgE2Q = e2qSamples.length
-    ? (e2qSamples.reduce((a, s) => a + s.hours, 0) / e2qSamples.length).toFixed(1)
-    : '0';
-
-  // SLA: was E2Q within target hours for that urgency?
-  const slaMet = e2qSamples.filter(s => s.hours <= slaTargets[s.urg]).length;
-  const slaRate = e2qSamples.length ? Math.round((slaMet / e2qSamples.length) * 100) : 0;
+  // E2Q (enquiry → quotation response time) + SLA: the shared calculation in
+  // lib/sla.ts — quote.created_at − enquiry.recv (same numbers as the System Plan).
+  const responses = responseSamples(data.enquiries, data.quotes);
+  const e2qSamples = responses.map(s => ({
+    cust: s.enquiry.cust, hours: s.hours, urg: s.enquiry.urg, withinTarget: s.withinTarget,
+  }));
+  const e2qSummary = slaSummary(responses);
+  const avgE2Q = e2qSummary.avgHours !== null ? e2qSummary.avgHours.toFixed(1) : '0';
+  const slaMet = e2qSummary.met;
+  const slaRate = e2qSummary.rate;
 
   // Authoritative Win Rate = Won quotes ÷ total quotes (same definition the
   // Dashboard uses), so the two screens never disagree. Quote status is the
@@ -250,7 +245,7 @@ export function Analytics() {
             <div className="space-y-4">
               {['Hot', 'Urgent', 'Normal', 'Low'].map(u => {
                 const uSamples = e2qSamples.filter(s => s.urg === u);
-                const uMet = uSamples.filter(s => s.hours <= slaTargets[u]).length;
+                const uMet = uSamples.filter(s => s.withinTarget).length;
                 const uPct = uSamples.length ? Math.round((uMet / uSamples.length) * 100) : null;
                 const uCls = uPct === null ? 'bg-g300' : (uPct >= 80 ? 'bg-[#059669]' : (uPct >= 50 ? 'bg-[#d97706]' : 'bg-red-mrt'));
                 

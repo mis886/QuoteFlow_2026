@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useAppStore } from '../store';
+import { responseSamples } from '../lib/sla';
 import { customerOfDoc, formatINR, cn, getThisWeekRange, localDateStr, siteLabel, fmtIST, fmtTime12 } from '../lib/utils';
 import { Badge, Button } from '../components/ui';
 import { DailySnapshot } from '../components/DailySnapshot';
@@ -96,15 +97,10 @@ export function Dashboard() {
     ? `${openQuotes.length} quotes awaiting PO`
     : 'No sent quotes';
 
-  // Avg E2Q: diff quote.date − enquiry.recv for enquiries that have a linked quote
-  const e2qSamples: number[] = [];
-  for (const enq of data.enquiries) {
-    if (!enq.qRef) continue;
-    const quote = data.quotes.find(q => q.id === enq.qRef);
-    if (!quote?.date || !enq.recv) continue;
-    const diffH = (new Date(quote.date).getTime() - new Date(enq.recv).getTime()) / 3_600_000;
-    if (diffH >= 0) e2qSamples.push(diffH);
-  }
+  // Avg E2Q (enquiry → quotation response time): the shared calculation in
+  // lib/sla.ts — quote.created_at − enquiry.recv (same numbers as Analytics).
+  const responses = useMemo(() => responseSamples(data.enquiries, data.quotes), [data.enquiries, data.quotes]);
+  const e2qSamples = responses.map(s => s.hours);
   const avgE2Q = e2qSamples.length
     ? (e2qSamples.reduce((a, b) => a + b, 0) / e2qSamples.length).toFixed(1)
     : null;
@@ -207,16 +203,9 @@ export function Dashboard() {
   const q2oMonthDelta = r30 !== null && rp30 !== null ? r30 - rp30 : null;
 
   // E2Q average (hours). Compare by avg in window. Inverse: lower is better.
+  // Window = when the quote was punched in (the sample's quotedAt).
   const avgE2QIn = (predicate: (d: string | null | undefined) => boolean): number | null => {
-    const samples: number[] = [];
-    for (const enq of data.enquiries) {
-      if (!enq.qRef) continue;
-      const quote = data.quotes.find(q => q.id === enq.qRef);
-      if (!quote?.date || !enq.recv) continue;
-      if (!predicate(quote.date)) continue;
-      const diffH = (new Date(quote.date).getTime() - new Date(enq.recv).getTime()) / 3_600_000;
-      if (diffH >= 0) samples.push(diffH);
-    }
+    const samples = responses.filter(s => predicate(s.quotedAt)).map(s => s.hours);
     return samples.length ? +(samples.reduce((a, b) => a + b, 0) / samples.length).toFixed(1) : null;
   };
   const e7  = avgE2QIn(d => inLast(d, 7));
@@ -294,14 +283,10 @@ export function Dashboard() {
     if (slaBreached.length > 0)
       tips.push(`${slaBreached.length} enq${slaBreached.length === 1 ? 'uiry' : 'uiries'} past SLA target — quote immediately`);
     const custE2q: Record<string, number[]> = {};
-    for (const enq of data.enquiries) {
-      if (!enq.qRef || !enq.recv) continue;
-      const quote = data.quotes.find(q => q.id === enq.qRef);
-      if (!quote?.date) continue;
-      const h = (new Date(quote.date).getTime() - new Date(enq.recv).getTime()) / 3_600_000;
-      if (h < 0) continue;
-      if (!custE2q[enq.cust]) custE2q[enq.cust] = [];
-      custE2q[enq.cust].push(h);
+    for (const s of responses) {
+      const cust = s.enquiry.cust;
+      if (!custE2q[cust]) custE2q[cust] = [];
+      custE2q[cust].push(s.hours);
     }
     const custAvgs = Object.entries(custE2q)
       .map(([c, hs]) => ({ c, avg: hs.reduce((a, b) => a + b, 0) / hs.length }))
@@ -311,7 +296,7 @@ export function Dashboard() {
     if (tips.length === 0)
       tips.push(`Current avg ${avgE2Q}h — target under 24h for all urgency levels`);
     return tips.slice(0, 3);
-  }, [data.enquiries, data.quotes, avgE2Q]);
+  }, [data.enquiries, responses, avgE2Q]);
 
   const pipelineTips = useMemo((): string[] => {
     const tips: string[] = [];

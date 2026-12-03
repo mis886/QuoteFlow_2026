@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAppStore, useVisibleData } from '../store';
 import { supabase } from '../lib/supabase';
+import { responseSamples, slaSummary } from '../lib/sla';
 import { formatINR } from '../lib/utils';
 import { Button } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
@@ -22,30 +23,9 @@ export function Blueprint() {
     return a + q.items.reduce((s, i) => s + i.total + (i.total * i.gst / 100), 0);
   }, 0);
 
-  // SLA Compliance = enquiry → quotation response time vs the urgency target.
-  // Response = quote.created_at (when the quote was punched in) − enquiry.recv.
-  // NOT e.ageH: that is hours from recv up to NOW, so every older enquiry failed.
-  // (Analytics' E2Q uses quote.date, a date-only column — less precise.)
-  // Only enquiries that have a quotation count. Unknown urgency → Normal (48h).
-  // A quote created before recv (recv set/edited later) counts as 0h.
-  const slaTargets: Record<string, number> = { Hot: 4, Urgent: 24, Normal: 48, Low: 72 };
-  // (Plain objects, not Map — `Map` here is the lucide icon imported above.)
-  const quoteById: Record<string, (typeof data.quotes)[number]> = {};
-  const quoteByEnq: Record<string, (typeof data.quotes)[number]> = {};
-  for (const q of data.quotes) {
-    quoteById[q.id] = q;
-    if (q.enqRef && !quoteByEnq[q.enqRef]) quoteByEnq[q.enqRef] = q;
-  }
-  let slaMet = 0, slaTotal = 0;
-  for (const e of data.enquiries) {
-    const q = (e.qRef ? quoteById[e.qRef] : undefined) ?? quoteByEnq[e.id];
-    const quotedAt = q?.created_at || q?.date;
-    if (!q || !quotedAt || !e.recv) continue;
-    slaTotal++;
-    const hours = Math.max(0, (new Date(quotedAt).getTime() - new Date(e.recv).getTime()) / 3_600_000);
-    if (hours <= (slaTargets[e.urg] ?? slaTargets.Normal)) slaMet++;
-  }
-  const slaRate = slaTotal ? Math.round((slaMet / slaTotal) * 100) : 0;
+  // SLA Compliance = enquiry → quotation response time vs the urgency target —
+  // the shared calculation in lib/sla.ts (same numbers as Analytics).
+  const { met: slaMet, total: slaTotal, rate: slaRate } = slaSummary(responseSamples(data.enquiries, data.quotes));
 
   // dispatchEntries and tickets ARE both exposed in useAppStore()'s central
   // `data` (fetched in the same initial load as enquiries/quotes/orders — see
