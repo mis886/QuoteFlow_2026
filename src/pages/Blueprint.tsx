@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAppStore, useVisibleData } from '../store';
+import { supabase } from '../lib/supabase';
 import { formatINR } from '../lib/utils';
 import { Button } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
 import { PieChart, ArrowRight, Download, Link as LinkIcon, Clock, Map, Layers, Mail, Server, Database, Code, ShieldCheck } from 'lucide-react';
 
 export function Blueprint() {
-  const { canSeeEnqQuote } = useAppStore();
+  const { canSeeEnqQuote, canSeeDashboards } = useAppStore();
   const data = useVisibleData();
   const navigate = useNavigate();
 
@@ -93,55 +94,72 @@ export function Blueprint() {
     { module: "Customer Intel — By Product", status: '✅ Live', features: ["By Product view from Tally sales (Nov 28), replaces the Product_Dashboard sheet", "Pick a product, see every customer who buys it", "kg per financial year, buying pattern and status days", "Tally names matched via customer / product name maps"] },
   ];
 
-  const schema = [
-    { table: 'ENQUIRIES', cols: ['id', 'recv', 'src', 'cust', 'contact', 'email', 'urg', 'status', 'assigned', 'notes', 'ageH', 'qRef', 'created_by'], pk: 'id', fk: 'cust → CUSTOMERS.name', rows: totalEnq },
-    { table: 'ENQ_LINE_ITEMS', cols: ['enqId', 'seq', 'product', 'noBarrels', 'packing', 'totalQty', 'packingType', 'createdBy'], pk: 'enqId+seq', fk: 'enqId → ENQUIRIES.id', rows: totalLI },
-    { table: 'QUOTES', cols: ['id', 'enqRef', 'cust', 'date', 'validity', 'status', 'inco', 'curr', 'pay'], pk: 'id', fk: 'enqRef → ENQUIRIES.id', rows: totalQt },
-    { table: 'QUOTE_ITEMS', cols: ['quoteId', 'seq', 'desc', 'hsn', 'mat', 'qty', 'uom', 'unitPrice', 'gst', 'total', 'noBarrels', 'packing', 'totalQty', 'packingType', 'priceBasis'], pk: 'quoteId+seq', fk: 'quoteId → QUOTES.id', rows: data.quotes.reduce((a, q) => a + q.items.length, 0) },
-    { table: 'ORDERS', cols: ['id', 'quoteRef', 'enqRef', 'cust', 'poNo', 'poDate', 'dlvDate', 'status', 'value', 'insurance', 'received_amount', 'management_notes', 'dispatch_snapshot'], pk: 'id', fk: 'quoteRef → QUOTES.id', rows: totalOrd },
-    { table: 'ORDER_ITEMS', cols: ['orderId', 'seq', 'desc', 'mat', 'qty', 'uom', 'agreedRate', 'gst', 'total', 'remarks'], pk: 'orderId+seq', fk: 'orderId → ORDERS.id', rows: data.orders.reduce((a, o) => a + o.items.length, 0) },
-    { table: 'CUSTOMERS', cols: ['code', 'name', 'seg', 'city', 'gstin', 'pan', 'contact', 'email', 'phone', 'inco', 'curr', 'pay', 'customer_status', 'promoted_at', 'lead_source', 'promoted_by', 'contact4_name', 'contact5_name', 'req_doc_invoice', 'req_doc_lr', 'req_doc_eway_bill', 'req_doc_coa', 'req_doc_supplier_portal'], pk: 'code', fk: '—', rows: totalCust },
-    { table: 'FOLLOWUPS', cols: ['id', 'quote_id', 'owner', 'next_date', 'logs'], pk: 'id', fk: 'quote_id → QUOTES.id', rows: modules.find(m => m.id === 'M08')?.records ? 0 : 0 },
-    // DISPATCH_ENTRIES/TICKETS get real live counts (dispatchEntries/tickets
-    // ARE in useAppStore()'s central `data` — see totalDispatch/totalTickets
-    // above), unlike the rows:0 group below. Column list is the columns that
+  // Live row counts for the Data Schema tables that are NOT in useAppStore()'s central
+  // `data`. One head-only count query per table (no rows downloaded), all in parallel.
+  // null = show "—" (still loading, or the count failed).
+  // Not counted (always "—"): the FMS_* tables — RLS lets only the `fms` edge function
+  // read them, so a browser count would wrongly say 0. The Tally tables are readable only
+  // by DASHBOARD_EMAILS (RLS), so they're counted only for those logins (canSeeDashboards).
+  const [liveCounts, setLiveCounts] = useState<Record<string, number | null>>({});
+  useEffect(() => {
+    let alive = true;
+    const tables = ['followups', 'samples', 'sample_products', 'product_catalog', 'activity_log', 'stock_lots', 'stock_movements', 'dispatch_steps',
+      ...(canSeeDashboards ? ['tally_sales', 'customer_name_map', 'product_name_map', 'tally_sync_log'] : [])];
+    Promise.all(tables.map(async table => {
+      try {
+        const { count, error } = await supabase.from(table).select('*', { count: 'exact', head: true });
+        return [table, error || count == null ? null : count] as const;
+      } catch { return [table, null] as const; }
+    })).then(results => { if (alive) setLiveCounts(Object.fromEntries(results)); });
+    return () => { alive = false; };
+  }, [canSeeDashboards]);
+  const liveCount = (table: string): number | null => liveCounts[table] ?? null;
+
+  const schema: { table: string; cols: string[]; pk: string; fk: string; rows: number | null }[] = [
+    // Column names below are the real Supabase columns. Line items are NOT separate tables:
+    // they are an `items` JSON array on enquiries / quotes / orders (keys shown as stored).
+    { table: 'ENQUIRIES', cols: ['id', 'recv', 'src', 'cust', 'customer_id', 'contact', 'email', 'contact_phone', 'urg', 'status', 'assigned', 'authorized_person', 'customer_tier', 'notes', 'management_notes', 'items', 'attachments', 'age_h', 'q_ref', 'doer', 'created_by'], pk: 'id', fk: 'customer_id → CUSTOMERS.customer_id / q_ref → QUOTES.id', rows: totalEnq },
+    { table: 'ENQUIRIES.items (JSON)', cols: ['seq', 'desc', 'billingName', 'productDetail', 'hsn', 'qty', 'packing', 'packingType', 'uom', 'mat'], pk: 'seq (within the enquiry)', fk: 'stored inside ENQUIRIES', rows: totalLI },
+    { table: 'QUOTES', cols: ['id', 'enq_ref', 'cust', 'customer_id', 'date', 'validity', 'status', 'inco', 'curr', 'pay', 'terms', 'contact', 'email', 'contact_phone', 'authorized_person', 'customer_tier', 'items', 'insurance', 'negotiations', 'notes', 'management_notes', 'attachments', 'sent_at', 'doer'], pk: 'id', fk: 'enq_ref → ENQUIRIES.id / customer_id → CUSTOMERS.customer_id', rows: totalQt },
+    { table: 'QUOTES.items (JSON)', cols: ['seq', 'desc', 'billingName', 'productDetail', 'hsn', 'qty', 'packing', 'packingType', 'uom', 'priceBasis', 'unitPrice', 'gst', 'total', 'rateOverride', 'rateText'], pk: 'seq (within the quote)', fk: 'stored inside QUOTES', rows: data.quotes.reduce((a, q) => a + q.items.length, 0) },
+    { table: 'ORDERS', cols: ['id', 'quote_ref', 'enq_ref', 'cust', 'customer_id', 'po_no', 'po_date', 'dlv_date', 'status', 'pay', 'inco', 'curr', 'terms', 'authorized_person', 'customer_tier', 'items', 'value', 'insurance', 'adjustments', 'received_amount', 'fulfillment_type', 'transporter', 'schedule_date', 'management_notes', 'attachments', 'doer', 'split_from_order_id', 'dispatch_finalized', 'so_number', 'sent_to_dispatch_at', 'dispatch_snapshot'], pk: 'id', fk: 'quote_ref → QUOTES.id / customer_id → CUSTOMERS.customer_id / split_from_order_id → ORDERS.id', rows: totalOrd },
+    { table: 'ORDERS.items (JSON)', cols: ['seq', 'desc', 'billingName', 'productDetail', 'hsn', 'qty', 'packing', 'packingType', 'uom', 'priceBasis', 'unitPrice', 'agreedRate', 'gst', 'total'], pk: 'seq (within the order)', fk: 'stored inside ORDERS', rows: data.orders.reduce((a, o) => a + o.items.length, 0) },
+    { table: 'CUSTOMERS', cols: ['customer_id', 'company_name', 'customer_type', 'customer_status', 'industry_segment', 'tier', 'crm', 'gstin', 'pan', 'city', 'state', 'billing_address', 'dispatch_address', 'primary_contact_name', 'primary_contact_email', 'primary_contact_phone', 'contact2_name', 'contact3_name', 'contact4_name', 'contact5_name', 'incoterms', 'payment_terms', 'currency', 'credit_limit', 'fulfilment_type', 'preferred_transporter', 'notes', 'lead_source', 'promoted_at', 'promoted_by', 'req_doc_invoice', 'req_doc_lr', 'req_doc_eway_bill', 'req_doc_coa', 'req_doc_supplier_portal', 'created_by', 'modified_by'], pk: 'customer_id', fk: '—', rows: totalCust },
+    { table: 'FOLLOWUPS', cols: ['id', 'quote_id', 'owner', 'stage', 'stage_entered_at', 'next_date', 'next_time', 'status', 'outcome', 'logs'], pk: 'id', fk: 'quote_id → QUOTES.id', rows: liveCount('followups') },
+    // DISPATCH_ENTRIES/TICKETS counts come from useAppStore()'s central `data`
+    // (totalDispatch/totalTickets above). Column list is the columns that
     // actually drive Dispatch.tsx today; stages/current_stage_index/
     // doc_link_status/doc_link_url/vehicle_number/num_units/unit/
     // form_filled_by are real columns on the live table but dead — the
     // stage-checklist UI they backed was fully removed (see M10's desc).
     { table: 'DISPATCH_ENTRIES', cols: ['id', 'order_id', 'fulfillment_type', 'items', 'insurance', 'value', 'transporter', 'invoice_number', 'sent_at', 'invoice_eway_bill_url', 'lr_url', 'coa_url', 'created_by', 'updated_by', 'bhiwandi_email_sent_at', 'docs_sent_via'], pk: 'id', fk: 'order_id → ORDERS.id', rows: totalDispatch },
-    { table: 'TICKETS', cols: ['id', 'raised_by_email', 'raised_by_name', 'module', 'subject', 'priority', 'status', 'attachment_path', 'resolved_by', 'resolution_note', 'created_at'], pk: 'id', fk: '—', rows: totalTickets },
-    // rows: 0 for these four — same reason as M09/M12's `records` above: none
-    // of them are fetched into useAppStore()'s central `data`, so there's no
-    // live count for Blueprint to read (samples/sample_products: Sampling.tsx
-    // fetches independently; product_catalog: useProductCatalog.ts fetches
-    // independently; activity_log: HistoryLog.tsx fetches independently,
-    // server-side paginated).
-    { table: 'SAMPLES', cols: ['id', 'cust', 'quote_ref', 'enq_ref', 'products', 'quantity', 'unit', 'status', 'sent_date', 'pod_file', 'coa_file', 'lot_no', 'tracking_number', 'sent_by', 'created_by'], pk: 'id', fk: 'quote_ref → QUOTES.id / enq_ref → ENQUIRIES.id', rows: 0 },
-    { table: 'SAMPLE_PRODUCTS', cols: ['id', 'sample_id', 'product_name', 'grade', 'lot_no', 'coa_url', 'quantity', 'unit', 'sort_order'], pk: 'id', fk: 'sample_id → SAMPLES.id', rows: 0 },
-    { table: 'PRODUCT_CATALOG', cols: ['id', 'product_name', 'hsn_code', 'created_by', 'updated_by', 'active'], pk: 'id', fk: '—', rows: 0 },
-    { table: 'ACTIVITY_LOG', cols: ['id', 'actor_email', 'actor_name', 'module', 'record_id', 'record_label', 'action', 'changes', 'created_at'], pk: 'id', fk: '—', rows: 0 },
+    { table: 'TICKETS', cols: ['id', 'raised_by_email', 'raised_by_name', 'module', 'subject', 'description', 'priority', 'status', 'attachment_path', 'resolved_by', 'resolution_note', 'created_at'], pk: 'id', fk: '—', rows: totalTickets },
+    // Tables below are not in the central `data` — their counts come from liveCount()
+    // (head-only count queries above).
+    { table: 'SAMPLES', cols: ['id', 'cust', 'customer_id', 'quote_ref', 'enq_ref', 'products', 'quantity', 'unit', 'status', 'sent_date', 'followup_due', 'outcome', 'pod_file', 'coa_file', 'lot_no', 'tracking_number', 'sent_by', 'created_by'], pk: 'id', fk: 'customer_id → CUSTOMERS.customer_id / quote_ref → QUOTES.id / enq_ref → ENQUIRIES.id', rows: liveCount('samples') },
+    { table: 'SAMPLE_PRODUCTS', cols: ['id', 'sample_id', 'product_name', 'grade', 'lot_no', 'coa_url', 'quantity', 'unit', 'sort_order'], pk: 'id', fk: 'sample_id → SAMPLES.id', rows: liveCount('sample_products') },
+    { table: 'PRODUCT_CATALOG', cols: ['id', 'product_name', 'hsn_code', 'created_by', 'updated_by', 'active'], pk: 'id', fk: '—', rows: liveCount('product_catalog') },
+    { table: 'ACTIVITY_LOG', cols: ['id', 'actor_email', 'actor_name', 'module', 'record_id', 'record_label', 'action', 'changes', 'created_at'], pk: 'id', fk: '—', rows: liveCount('activity_log') },
     // September 2026 tables (STOCK_LOTS backs the Stock Register module, renamed from
-    // Stockbook in Oct 2026) — rows: 0 for the same reason as the group above
-    // (fetched by their own pages, not via useAppStore()'s central `data`).
-    { table: 'STOCK_LOTS', cols: ['id', 'wh_lot_no', 'fact_lot_no', 'product_code', 'product_name', 'inward_date', 'sample_off', 'coa_file', 'coa_url', 'qty_hariom', 'qty_reliable', 'qty_swastik', 'qty_balaji', 'no_of_barrels', 'mou', 'packing_type', 'quantity', 'make', 'remark', 'is_finished'], pk: 'id', fk: '—', rows: 0 },
-    { table: 'STOCK_MOVEMENTS', cols: ['id', 'type', 'warehouse', 'wh_lot_no', 'fact_lot_no', 'product_name', 'inward_date', 'no_of_barrels', 'mou', 'packing_type', 'total_qty', 'do_number', 'party_name', 'transporter', 'fulfilment_type', 'sample_off', 'coa_url', 'created_by', 'updated_by', 'email_sent_at', 'billing_name', 'order_id', 'dispatch_round', 'do_line_no', 'order_line_seq', 'product_code'], pk: 'id', fk: 'wh_lot_no → STOCK_LOTS.wh_lot_no / order_id → ORDERS.id', rows: 0 },
-    { table: 'DISPATCH_STEPS', cols: ['id', 'order_id', 'round', 'step_no', 'status', 'planned_at', 'done_at', 'done_by', 'remark', 'entry_id'], pk: 'id', fk: 'order_id → ORDERS.id / entry_id → DISPATCH_ENTRIES.id', rows: 0 },
-    // October/November 2026 tables — rows: 0, same reason as above (each is fetched
-    // by its own page: FMS workspace, Customer Intel By Product).
-    { table: 'FMS_USERS', cols: ['id', 'emp_code', 'name', 'email', 'role', 'is_coordinator', 'can_create_workflows', 'manager_id', 'active', 'pin_hash', 'must_change_pin', 'last_login_at'], pk: 'id', fk: 'manager_id → FMS_USERS.id', rows: 0 },
-    { table: 'FMS_WORKFLOWS', cols: ['id', 'name', 'description', 'status', 'start_access', 'created_by', 'created_at', 'updated_at'], pk: 'id', fk: 'created_by → FMS_USERS.id', rows: 0 },
-    { table: 'FMS_WORKFLOW_STEPS', cols: ['id', 'workflow_id', 'position', 'what', 'how', 'tat_minutes', 'owner_id'], pk: 'id', fk: 'workflow_id → FMS_WORKFLOWS.id', rows: 0 },
-    { table: 'FMS_WORKFLOW_INSTANCES', cols: ['id', 'workflow_id', 'workflow_name', 'reference', 'status', 'started_by', 'started_at', 'completed_at', 'cancelled_reason'], pk: 'id', fk: 'workflow_id → FMS_WORKFLOWS.id', rows: 0 },
-    { table: 'FMS_TASKS', cols: ['id', 'source', 'title', 'instructions', 'owner_id', 'scored_owner_id', 'assigned_by', 'status', 'counts_in_mis', 'tat_minutes', 'released_at', 'due_at', 'completed_at', 'remarks', 'instance_id', 'step_id', 'seq', 'template_id', 'occurrence_date'], pk: 'id', fk: 'instance_id → FMS_WORKFLOW_INSTANCES.id / template_id → FMS_RECURRING_TEMPLATES.id', rows: 0 },
-    { table: 'FMS_RECURRING_TEMPLATES', cols: ['id', 'title', 'instructions', 'owner_id', 'created_by', 'weekdays', 'due_minute', 'active', 'created_at'], pk: 'id', fk: 'owner_id → FMS_USERS.id', rows: 0 },
-    { table: 'FMS_APP_SETTINGS', cols: ['id', 'work_start', 'work_end', 'lunch_start', 'lunch_end', 'weekly_offs', 'mis_green_limit', 'mis_amber_limit', 'updated_at'], pk: 'id', fk: '—', rows: 0 },
-    { table: 'FMS_HOLIDAYS', cols: ['day', 'name'], pk: 'day', fk: '—', rows: 0 },
-    { table: 'FMS_ACTIVITY_LOG', cols: ['id', 'at', 'actor_id', 'action', 'entity', 'entity_id', 'detail'], pk: 'id', fk: 'actor_id → FMS_USERS.id', rows: 0 },
-    { table: 'TALLY_SALES', cols: ['id', 'upload_id', 'row_no', 'company_name', 'product_name', 'quantity_text', 'qty_num', 'unit', 'invoice_date', 'price', 'value', 'credit_period', 'norm_company', 'norm_product', 'created_at'], pk: 'id', fk: 'upload_id → TALLY_SYNC_LOG.id', rows: 0 },
-    { table: 'CUSTOMER_NAME_MAP', cols: ['tally_name_key', 'tally_name', 'customer_label', 'customer_id', 'ignored', 'updated_at', 'updated_by'], pk: 'tally_name_key', fk: 'customer_id → CUSTOMERS.customer_id', rows: 0 },
-    { table: 'PRODUCT_NAME_MAP', cols: ['tally_name_key', 'tally_name', 'product_label', 'product_id', 'ignored', 'updated_at', 'updated_by'], pk: 'tally_name_key', fk: 'product_id → PRODUCT_CATALOG.id', rows: 0 },
-    { table: 'TALLY_SYNC_LOG', cols: ['id', 'uploaded_at', 'uploaded_by', 'file_name', 'row_count', 'min_date', 'max_date', 'notes'], pk: 'id', fk: '—', rows: 0 },
+    // Stockbook in Oct 2026).
+    { table: 'STOCK_LOTS', cols: ['id', 'wh_lot_no', 'fact_lot_no', 'product_code', 'product_name', 'inward_date', 'sample_off', 'coa_file', 'coa_url', 'qty_hariom', 'qty_reliable', 'qty_swastik', 'qty_balaji', 'no_of_barrels', 'mou', 'packing_type', 'quantity', 'make', 'remark', 'is_finished'], pk: 'id', fk: '—', rows: liveCount('stock_lots') },
+    { table: 'STOCK_MOVEMENTS', cols: ['id', 'type', 'warehouse', 'wh_lot_no', 'fact_lot_no', 'product_name', 'inward_date', 'no_of_barrels', 'mou', 'packing_type', 'total_qty', 'do_number', 'party_name', 'transporter', 'fulfilment_type', 'sample_off', 'coa_url', 'created_by', 'updated_by', 'email_sent_at', 'billing_name', 'order_id', 'dispatch_round', 'do_line_no', 'order_line_seq', 'product_code'], pk: 'id', fk: 'wh_lot_no → STOCK_LOTS.wh_lot_no / order_id → ORDERS.id', rows: liveCount('stock_movements') },
+    { table: 'DISPATCH_STEPS', cols: ['id', 'order_id', 'round', 'step_no', 'status', 'planned_at', 'done_at', 'done_by', 'remark', 'entry_id'], pk: 'id', fk: 'order_id → ORDERS.id / entry_id → DISPATCH_ENTRIES.id', rows: liveCount('dispatch_steps') },
+    // October/November 2026 tables. FMS_* rows: null ("—") — only the `fms` edge function
+    // can read them. Tally tables: counted for DASHBOARD_EMAILS logins only (RLS).
+    { table: 'FMS_USERS', cols: ['id', 'emp_code', 'name', 'email', 'role', 'is_coordinator', 'can_create_workflows', 'manager_id', 'active', 'pin_hash', 'must_change_pin', 'last_login_at'], pk: 'id', fk: 'manager_id → FMS_USERS.id', rows: null },
+    { table: 'FMS_WORKFLOWS', cols: ['id', 'name', 'description', 'status', 'start_access', 'created_by', 'created_at', 'updated_at'], pk: 'id', fk: 'created_by → FMS_USERS.id', rows: null },
+    { table: 'FMS_WORKFLOW_STEPS', cols: ['id', 'workflow_id', 'position', 'what', 'how', 'tat_minutes', 'owner_id'], pk: 'id', fk: 'workflow_id → FMS_WORKFLOWS.id', rows: null },
+    { table: 'FMS_WORKFLOW_INSTANCES', cols: ['id', 'workflow_id', 'workflow_name', 'reference', 'status', 'started_by', 'started_at', 'completed_at', 'cancelled_reason'], pk: 'id', fk: 'workflow_id → FMS_WORKFLOWS.id', rows: null },
+    { table: 'FMS_TASKS', cols: ['id', 'source', 'title', 'instructions', 'owner_id', 'scored_owner_id', 'assigned_by', 'status', 'counts_in_mis', 'tat_minutes', 'released_at', 'due_at', 'completed_at', 'remarks', 'instance_id', 'step_id', 'seq', 'template_id', 'occurrence_date'], pk: 'id', fk: 'instance_id → FMS_WORKFLOW_INSTANCES.id / template_id → FMS_RECURRING_TEMPLATES.id', rows: null },
+    { table: 'FMS_RECURRING_TEMPLATES', cols: ['id', 'title', 'instructions', 'owner_id', 'created_by', 'weekdays', 'due_minute', 'active', 'created_at'], pk: 'id', fk: 'owner_id → FMS_USERS.id', rows: null },
+    { table: 'FMS_APP_SETTINGS', cols: ['id', 'work_start', 'work_end', 'lunch_start', 'lunch_end', 'weekly_offs', 'mis_green_limit', 'mis_amber_limit', 'updated_at'], pk: 'id', fk: '—', rows: null },
+    { table: 'FMS_HOLIDAYS', cols: ['day', 'name'], pk: 'day', fk: '—', rows: null },
+    { table: 'FMS_ACTIVITY_LOG', cols: ['id', 'at', 'actor_id', 'action', 'entity', 'entity_id', 'detail'], pk: 'id', fk: 'actor_id → FMS_USERS.id', rows: null },
+    { table: 'TALLY_SALES', cols: ['id', 'upload_id', 'row_no', 'company_name', 'product_name', 'quantity_text', 'qty_num', 'unit', 'invoice_date', 'price', 'value', 'credit_period', 'norm_company', 'norm_product', 'created_at'], pk: 'id', fk: 'upload_id → TALLY_SYNC_LOG.id', rows: liveCount('tally_sales') },
+    { table: 'CUSTOMER_NAME_MAP', cols: ['tally_name_key', 'tally_name', 'customer_label', 'customer_id', 'ignored', 'updated_at', 'updated_by'], pk: 'tally_name_key', fk: 'customer_id → CUSTOMERS.customer_id', rows: liveCount('customer_name_map') },
+    { table: 'PRODUCT_NAME_MAP', cols: ['tally_name_key', 'tally_name', 'product_label', 'product_id', 'ignored', 'updated_at', 'updated_by'], pk: 'tally_name_key', fk: 'product_id → PRODUCT_CATALOG.id', rows: liveCount('product_name_map') },
+    { table: 'TALLY_SYNC_LOG', cols: ['id', 'uploaded_at', 'uploaded_by', 'file_name', 'row_count', 'min_date', 'max_date', 'notes'], pk: 'id', fk: '—', rows: liveCount('tally_sync_log') },
   ];
 
   const integrations = [
@@ -663,7 +681,7 @@ export function Blueprint() {
                     </td>
                     <td className="p-[10px_13px] font-mono text-[10px] text-sQ font-bold">{s.pk}</td>
                     <td className="p-[10px_13px] font-mono text-[10px] text-g500">{s.fk}</td>
-                    <td className="p-[10px_13px] text-right font-mono font-bold">{!canSeeEnqQuote && /^(ENQ|QUOTE)/.test(s.table) ? '—' : s.rows}</td>
+                    <td className="p-[10px_13px] text-right font-mono font-bold">{(!canSeeEnqQuote && /^(ENQ|QUOTE)/.test(s.table)) || s.rows === null ? '—' : s.rows}</td>
                   </tr>
                 ))}
               </tbody>
