@@ -536,7 +536,7 @@ function CustomerDetail({ stats, allFollowups }: {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 type SortKey = 'pipeline' | 'winrate' | 'enqs';
-type BoardView = 'customers' | 'products' | 'quotations';
+type BoardView = 'customers' | 'products' | 'customerDash' | 'quotations';
 
 export function IntelligenceBoard() {
   const { canSeeEnqQuote } = useAppStore();
@@ -558,6 +558,10 @@ export function IntelligenceBoard() {
   // Phones only: the customer list and the detail take turns full width (desktop shows both).
   const isPhone = useIsPhone();
   const [phoneDetail, setPhoneDetail] = useState(false);
+  // Product / Customer Dashboard: which product and which customer is picked.
+  // Kept here so a click in one dashboard can open the other on the right item.
+  const [dashProduct, setDashProduct] = useState('');
+  const [dashCustomer, setDashCustomer] = useState('');
 
   // Customer Master only — Customer Leads (small / IndiaMART buyers) are left out.
   const masterCustomers = useMemo(() => data.customers.filter(c => !isLead(c)), [data.customers]);
@@ -624,7 +628,8 @@ export function IntelligenceBoard() {
         <div className="flex gap-0.5 bg-g100 rounded-[3px] p-0.5 mb-0.5 max-md:[&>button]:flex-1 max-md:[&>button]:py-2.5 max-md:[&>button]:text-[11px]">
           {([
             ['customers', 'By Customer'],
-            ['products', 'By Product'],
+            ['products', 'Product Dashboard'],
+            ['customerDash', 'Customer Dashboard'],
             ...(canSeeEnqQuote ? [['quotations', 'All Quotations']] : []),
           ] as [BoardView, string][]).map(([v, label]) => (
             <button
@@ -647,8 +652,23 @@ export function IntelligenceBoard() {
         <AllQuotationsView quotes={data.quotes} customers={data.customers} initialSearch={quotationSearch} />
       )}
 
-      {/* By Product view (Tally sales buying pattern) */}
-      {boardView === 'products' && <ByProductView />}
+      {/* Product Dashboard / Customer Dashboard (Tally sales buying pattern) */}
+      {boardView === 'products' && (
+        <BuyingPatternDashboard
+          mode="product"
+          picked={dashProduct}
+          onPick={setDashProduct}
+          onOpenOther={key => { setDashCustomer(key); setBoardView('customerDash'); }}
+        />
+      )}
+      {boardView === 'customerDash' && (
+        <BuyingPatternDashboard
+          mode="customer"
+          picked={dashCustomer}
+          onPick={setDashCustomer}
+          onOpenOther={name => { setDashProduct(name); setBoardView('products'); }}
+        />
+      )}
 
       {/* Two-panel board — Customer view (also the fallback if a no-Enq/Quote login lands on 'quotations') */}
       {(boardView === 'customers' || (!canSeeEnqQuote && boardView === 'quotations')) && <div className="flex flex-1 overflow-hidden max-md:flex-col">
@@ -752,8 +772,10 @@ export function IntelligenceBoard() {
   );
 }
 
-// ── By Product view ───────────────────────────────────────────────────────────
-// Buying pattern per customer for one product, from Tally sales (src/lib/buyingPattern.ts).
+// ── Product Dashboard / Customer Dashboard ───────────────────────────────────────────────────────────
+// Buying pattern from Tally sales (src/lib/buyingPattern.ts).
+// Product Dashboard = one product, every customer who buys it.
+// Customer Dashboard = one customer, every product they buy.
 
 // Loaded once per page visit and kept, so switching tabs doesn't refetch ~12k rows.
 let buyingPatternCache: Promise<BuyingPatternData> | null = null;
@@ -812,10 +834,17 @@ function statusText(r: BuyingPatternRow, today: string): string {
   return r.status;
 }
 
-function ByProductView() {
+type DashMode = 'product' | 'customer';
+
+function BuyingPatternDashboard({ mode, picked, onPick, onOpenOther }: {
+  mode: DashMode;
+  picked: string;                       // product name (product mode) or customer key (customer mode)
+  onPick: (v: string) => void;
+  onOpenOther: (v: string) => void;     // open the other dashboard on this customer key / product name
+}) {
+  const isProduct = mode === 'product';
   const [data, setData] = useState<BuyingPatternData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [product, setProduct] = useState('');
   const [typed, setTyped] = useState('');
 
   // Load the Tally data (once; later visits reuse the cached result).
@@ -831,42 +860,64 @@ function ByProductView() {
     return () => { cancelled = true; };
   }, []);
 
-  // Default product = the one with the most kg in the current FY.
+  // Customer list for the Customer Dashboard picker: key → name, A → Z.
+  // If two customers share a name, the key is added so both can be picked.
+  const customers = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const r of data?.rows ?? []) byKey.set(r.customerKey, r.customerName);
+    const nameCount = new Map<string, number>();
+    for (const n of byKey.values()) nameCount.set(n, (nameCount.get(n) ?? 0) + 1);
+    const list = [...byKey].map(([key, name]) => ({
+      key, label: (nameCount.get(name) ?? 0) > 1 ? `${name} [${key}]` : name,
+    }));
+    list.sort((a, b) => a.label.localeCompare(b.label));
+    return list;
+  }, [data]);
+  const labelToKey = useMemo(() => new Map(customers.map(c => [c.label, c.key])), [customers]);
+  const keyToLabel = useMemo(() => new Map(customers.map(c => [c.key, c.label])), [customers]);
+
+  const options = isProduct ? (data?.productList ?? []) : customers.map(c => c.label);
+  const pickedLabel = isProduct ? picked : (keyToLabel.get(picked) ?? '');
+
+  // Default pick = the product / customer with the most kg in the current FY.
   useEffect(() => {
-    if (!data || product || !data.rows.length) return;
-    const kgByProduct = new Map<string, number>();
+    if (!data || !data.rows.length) return;
+    if (picked && (isProduct ? data.productList.includes(picked) : keyToLabel.has(picked))) return;
+    const kgBy = new Map<string, number>();
     for (const r of data.rows) {
+      const k = isProduct ? r.product : r.customerKey;
       const cur = r.fyVolumes.find(v => v.isCurrent)?.kg ?? 0;
-      kgByProduct.set(r.product, (kgByProduct.get(r.product) ?? 0) + cur);
+      kgBy.set(k, (kgBy.get(k) ?? 0) + cur);
     }
-    let best = data.productList[0] ?? '';
-    for (const [p, kg] of kgByProduct) if (kg > (kgByProduct.get(best) ?? 0)) best = p;
-    setProduct(best);
-    setTyped(best);
-  }, [data, product]);
+    let best = '';
+    for (const [k, kg] of kgBy) if (!best || kg > (kgBy.get(best) ?? 0)) best = k;
+    onPick(best);
+  }, [data, picked, isProduct, keyToLabel]);
 
-  const productSet = useMemo(() => new Set(data?.productList ?? []), [data]);
+  // Keep the search box text in step with the picked item.
+  useEffect(() => { setTyped(pickedLabel); }, [pickedLabel]);
 
-  // Rows for the chosen product, sorted by status then newest last order.
+  // Rows for the picked item, sorted by status then newest last order.
   const rows: BuyingPatternRow[] = useMemo(() => {
-    if (!data || !product) return [];
+    if (!data || !picked) return [];
     return data.rows
-      .filter(r => r.product === product)
+      .filter(r => (isProduct ? r.product : r.customerKey) === picked)
       .sort((a, b) =>
         PATTERN_ORDER[a.status] - PATTERN_ORDER[b.status] ||
         b.lastOrderDate.localeCompare(a.lastOrderDate));
-  }, [data, product]);
+  }, [data, picked, isProduct]);
 
   const totals = useMemo(() => {
-    let kg = 0, lts = 0, overdue = 0, lost = 0;
+    let kg = 0, lts = 0, overdue = 0, lost = 0, lastOrder = '';
     for (const r of rows) {
       const cur = r.fyVolumes.find(v => v.isCurrent);
       kg += cur?.kg ?? 0;
       lts += cur?.lts ?? 0;
       if (r.status === 'Overdue') overdue++;
       if (r.status === 'Lost?') lost++;
+      if (r.lastOrderDate > lastOrder) lastOrder = r.lastOrderDate;
     }
-    return { kg, lts, overdue, lost };
+    return { kg, lts, overdue, lost, lastOrder };
   }, [rows]);
 
   if (error) {
@@ -894,7 +945,7 @@ function ByProductView() {
   const today = todayIso();
   // Volume columns: last 3 completed FYs + current FY (YTD).
   const fyHeads = (rows[0]?.fyVolumes ?? []).slice(-4);
-  // Show lts only if this product has any lts at all.
+  // Show lts only if any row here has lts at all.
   const hasLts = rows.some(r => r.fyVolumes.some(v => v.lts > 0));
   // Growth: only the latest completed FY vs the one before.
   const growthHead = rows[0]?.growth[rows[0].growth.length - 1]?.label ?? '';
@@ -902,25 +953,40 @@ function ByProductView() {
   const th = 'px-[9px] py-[9px] text-[9px] font-bold tracking-[1px] uppercase text-g400 whitespace-nowrap';
   const td = 'px-[9px] py-[10px] whitespace-nowrap align-middle';
 
+  // What the first column shows, and what clicking it opens.
+  const rowName = (r: BuyingPatternRow) => (isProduct ? r.customerName : r.product);
+  const rowKey = (r: BuyingPatternRow) => (isProduct ? r.customerKey : r.product);
+  const openOther = (r: BuyingPatternRow) => onOpenOther(isProduct ? r.customerKey : r.product);
+  const openTitle = isProduct ? 'Open in Customer Dashboard' : 'Open in Product Dashboard';
+
   const stats = [
-    { label: 'Customers buying', value: rows.length.toLocaleString('en-IN'), sub: product, color: 'text-blk' },
+    isProduct
+      ? { label: 'Customers buying', value: rows.length.toLocaleString('en-IN'), sub: picked, color: 'text-blk' }
+      : { label: 'Products bought', value: rows.length.toLocaleString('en-IN'),
+          sub: `last order ${fmtDMY(totals.lastOrder || null)}`, color: 'text-blk' },
     { label: `Current FY total${curFy ? ` (${curFy})` : ''}`, value: `${fmtQty(totals.kg)} kg`,
       sub: totals.lts ? `${fmtQty(totals.lts)} lts` : 'year to date', color: 'text-blk' },
     { label: 'Overdue calls', value: totals.overdue.toLocaleString('en-IN'), sub: 'call date passed', color: 'text-red-600' },
     { label: 'Likely lost', value: totals.lost.toLocaleString('en-IN'), sub: 'no order for 3× usual gap', color: 'text-amber-700' },
   ];
 
+  const pickedTitle = isProduct ? picked : pickedLabel;
+
   return (
     <div className="flex-1 overflow-y-auto bg-cream p-4 space-y-4 phone-readable phone-inputs">
-      {/* Top card: product picker (left) + 4 stats (right) */}
+      {/* Top card: picker (left) + 4 stats (right) */}
       <div className="bg-white border border-g200 rounded-[4px] p-4 flex flex-col lg:flex-row lg:items-center gap-4">
         <div className="w-full lg:w-80 shrink-0">
-          <div className="text-[9px] font-bold tracking-[1.5px] uppercase text-g400 mb-1.5">Product</div>
+          <div className="text-[9px] font-bold tracking-[1.5px] uppercase text-g400 mb-1.5">{isProduct ? 'Product' : 'Customer'}</div>
           <SearchableCombobox
             value={typed}
-            options={data.productList}
-            placeholder="Search product…"
-            onChange={v => { setTyped(v); if (productSet.has(v)) setProduct(v); }}
+            options={options}
+            placeholder={isProduct ? 'Search product…' : 'Search customer…'}
+            onChange={v => {
+              setTyped(v);
+              if (isProduct) { if (data.productList.includes(v)) onPick(v); }
+              else { const k = labelToKey.get(v); if (k) onPick(k); }
+            }}
             className="w-full text-[12.5px] bg-g50 border border-g200 rounded-[3px] px-2.5 py-1.5 outline-none focus:border-g400 placeholder:text-g400"
           />
           <div className="text-[10.5px] text-g400 mt-1.5">
@@ -941,16 +1007,22 @@ function ByProductView() {
       {/* Table card */}
       <div className="bg-white border border-g200 rounded-[4px] overflow-hidden">
         <div className="px-4 py-3 border-b border-g200">
-          <div className="text-[10px] font-bold tracking-[1.5px] uppercase text-blk truncate">Who buys {product || '…'}</div>
-          <div className="text-[10.5px] text-g400 mt-0.5">From Tally sales · overdue first</div>
+          <div className="text-[10px] font-bold tracking-[1.5px] uppercase text-blk truncate">
+            {isProduct ? `Who buys ${pickedTitle || '…'}` : `What ${pickedTitle || '…'} buys`}
+          </div>
+          <div className="text-[10.5px] text-g400 mt-0.5">
+            From Tally sales · overdue first · click a {isProduct ? 'customer' : 'product'} to open its dashboard
+          </div>
         </div>
 
         {rows.length === 0 ? (
           <div className="px-4 py-8 text-center text-[12px] text-g400 italic">
-            {product ? 'No customer has bought this product yet.' : 'Pick a product to see its buyers.'}
+            {picked
+              ? (isProduct ? 'No customer has bought this product yet.' : 'This customer has no Tally sales yet.')
+              : (isProduct ? 'Pick a product to see its buyers.' : 'Pick a customer to see what they buy.')}
           </div>
         ) : (<>
-          {/* Phones: one card per buyer with the key numbers (the wide table is hidden). */}
+          {/* Phones: one card per row with the key numbers (the wide table is hidden). */}
           <div className="md:hidden divide-y divide-g100">
             {rows.map(r => {
               const cur = r.fyVolumes[r.fyVolumes.length - 1];
@@ -959,9 +1031,12 @@ function ByProductView() {
                 <div className="min-w-0"><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">{label}</div><div className="text-[13px] font-mono text-blk">{value}</div></div>
               );
               return (
-                <div key={r.customerKey} className="p-3">
+                <div key={rowKey(r)} className="p-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="text-[14px] font-semibold text-blk leading-snug break-words min-w-0">{r.customerName}</div>
+                    <button type="button" onClick={() => openOther(r)} title={openTitle}
+                      className="text-left text-[14px] font-semibold text-blk leading-snug break-words min-w-0 hover:text-blue-600 hover:underline">
+                      {rowName(r)}
+                    </button>
                     <span className={`shrink-0 text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${PATTERN_BADGE[r.status]}`}>{statusText(r, today)}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-x-2 gap-y-2 mt-2">
@@ -983,7 +1058,7 @@ function ByProductView() {
             <table className="min-w-full text-[12.5px] text-blk">
               <thead className="bg-g50 border-b border-g200 sticky top-0 z-20">
                 <tr>
-                  <th className={cn(th, 'text-left sticky left-0 bg-g50 z-30')}>Customer</th>
+                  <th className={cn(th, 'text-left sticky left-0 bg-g50 z-30')}>{isProduct ? 'Customer' : 'Product'}</th>
                   <th className={cn(th, 'text-center')}>Last order</th>
                   <th className={cn(th, 'text-center')}>Avg gap (days)</th>
                   <th className={cn(th, 'text-center')}>Orders</th>
@@ -1004,9 +1079,11 @@ function ByProductView() {
                   const vols = r.fyVolumes.slice(-4);
                   const lastGrowth = r.growth[r.growth.length - 1]?.value ?? '—';
                   return (
-                    <tr key={r.customerKey} className="border-b border-g100 hover:bg-g50 group">
-                      <td className={cn(td, 'sticky left-0 z-10 bg-white group-hover:bg-g50 font-semibold max-w-[260px] truncate')} title={r.customerName}>
-                        {r.customerName}
+                    <tr key={rowKey(r)} className="border-b border-g100 hover:bg-g50 group">
+                      <td className={cn(td, 'sticky left-0 z-10 bg-white group-hover:bg-g50 font-semibold max-w-[260px] truncate')} title={`${rowName(r)} · ${openTitle}`}>
+                        <button type="button" onClick={() => openOther(r)} className="max-w-full truncate text-left hover:text-blue-600 hover:underline">
+                          {rowName(r)}
+                        </button>
                       </td>
                       <td className={cn(td, 'text-center font-mono')}>{fmtDMY(r.lastOrderDate)}</td>
                       <td className={cn(td, 'text-center font-mono')}>{r.avgGapDays ?? <span className="text-g300">—</span>}</td>
