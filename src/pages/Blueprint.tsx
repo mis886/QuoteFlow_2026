@@ -22,9 +22,29 @@ export function Blueprint() {
     return a + q.items.reduce((s, i) => s + i.total + (i.total * i.gst / 100), 0);
   }, 0);
 
+  // SLA Compliance = enquiry → quotation response time vs the urgency target.
+  // Response = quote.created_at (when the quote was punched in) − enquiry.recv.
+  // NOT e.ageH: that is hours from recv up to NOW, so every older enquiry failed.
+  // (Analytics' E2Q uses quote.date, a date-only column — less precise.)
+  // Only enquiries that have a quotation count. Unknown urgency → Normal (48h).
+  // A quote created before recv (recv set/edited later) counts as 0h.
   const slaTargets: Record<string, number> = { Hot: 4, Urgent: 24, Normal: 48, Low: 72 };
-  const slaMet = data.enquiries.filter(e => e.qRef && e.ageH <= slaTargets[e.urg]).length;
-  const slaTotal = data.enquiries.filter(e => e.qRef).length;
+  // (Plain objects, not Map — `Map` here is the lucide icon imported above.)
+  const quoteById: Record<string, (typeof data.quotes)[number]> = {};
+  const quoteByEnq: Record<string, (typeof data.quotes)[number]> = {};
+  for (const q of data.quotes) {
+    quoteById[q.id] = q;
+    if (q.enqRef && !quoteByEnq[q.enqRef]) quoteByEnq[q.enqRef] = q;
+  }
+  let slaMet = 0, slaTotal = 0;
+  for (const e of data.enquiries) {
+    const q = (e.qRef ? quoteById[e.qRef] : undefined) ?? quoteByEnq[e.id];
+    const quotedAt = q?.created_at || q?.date;
+    if (!q || !quotedAt || !e.recv) continue;
+    slaTotal++;
+    const hours = Math.max(0, (new Date(quotedAt).getTime() - new Date(e.recv).getTime()) / 3_600_000);
+    if (hours <= (slaTargets[e.urg] ?? slaTargets.Normal)) slaMet++;
+  }
   const slaRate = slaTotal ? Math.round((slaMet / slaTotal) * 100) : 0;
 
   // dispatchEntries and tickets ARE both exposed in useAppStore()'s central
@@ -101,6 +121,7 @@ export function Blueprint() {
   // read them, so a browser count would wrongly say 0. The Tally tables are readable only
   // by DASHBOARD_EMAILS (RLS), so they're counted only for those logins (canSeeDashboards).
   const [liveCounts, setLiveCounts] = useState<Record<string, number | null>>({});
+  const [countsLoaded, setCountsLoaded] = useState(false);
   useEffect(() => {
     let alive = true;
     const tables = ['followups', 'samples', 'sample_products', 'product_catalog', 'activity_log', 'stock_lots', 'stock_movements', 'dispatch_steps',
@@ -110,7 +131,7 @@ export function Blueprint() {
         const { count, error } = await supabase.from(table).select('*', { count: 'exact', head: true });
         return [table, error || count == null ? null : count] as const;
       } catch { return [table, null] as const; }
-    })).then(results => { if (alive) setLiveCounts(Object.fromEntries(results)); });
+    })).then(results => { if (alive) { setLiveCounts(Object.fromEntries(results)); setCountsLoaded(true); } });
     return () => { alive = false; };
   }, [canSeeDashboards]);
   const liveCount = (table: string): number | null => liveCounts[table] ?? null;
@@ -161,6 +182,21 @@ export function Blueprint() {
     { table: 'PRODUCT_NAME_MAP', cols: ['tally_name_key', 'tally_name', 'product_label', 'product_id', 'ignored', 'updated_at', 'updated_by'], pk: 'tally_name_key', fk: 'product_id → PRODUCT_CATALOG.id', rows: liveCount('product_name_map') },
     { table: 'TALLY_SYNC_LOG', cols: ['id', 'uploaded_at', 'uploaded_by', 'file_name', 'row_count', 'min_date', 'max_date', 'notes'], pk: 'id', fk: '—', rows: liveCount('tally_sync_log') },
   ];
+
+  // What the Data Schema table shows for a row: null = "—" (can't be counted for this
+  // login, still loading, or Enq/Quote rows hidden from mum@ / accounts@).
+  const shownRows = (s: (typeof schema)[number]): number | null =>
+    (!canSeeEnqQuote && /^(ENQ|QUOTE)/.test(s.table)) ? null : s.rows;
+  // Data Entities KPI: real tables only — the 3 "items (JSON)" rows are lists stored
+  // inside enquiries / quotes / orders (they're in Line Items Tracked instead).
+  const realTables = schema.filter(s => !s.table.endsWith('(JSON)'));
+  const jsonLists = schema.length - realTables.length;
+  const countedTables = realTables.filter(s => shownRows(s) !== null);
+  const totalRecords = countedTables.reduce((a, s) => a + (shownRows(s) ?? 0), 0);
+  const notCounted = realTables.length - countedTables.length;
+  const dataEntitiesDelta = !countsLoaded
+    ? '— total records'
+    : `${totalRecords.toLocaleString('en-IN')} total records${notCounted ? ` · ${notCounted} table${notCounted === 1 ? '' : 's'} can't be counted for this login` : ''}`;
 
   const integrations = [
     // Integration Map as of Nov 30, 2026 — checked against the code and package.json (unused
@@ -512,8 +548,8 @@ export function Blueprint() {
         {/* KPIs */}
         <div className="grid grid-cols-5 gap-2.5">
           <KpiCard title="Modules Live" value={<>{modules.filter(m => m.status === 'Live').length}<span className="text-[15px] text-red-mrt">/{modules.length}</span></>} delta={`${modules.filter(m => m.status !== 'Live').length} planned for future`} up={true} />
-          <KpiCard title="Data Entities" value={schema.length.toString()} delta={`${totalEnq + totalQt + totalOrd + totalCust} total records`} />
-          <KpiCard title="Line Items Tracked" value={totalLI + data.quotes.reduce((a,q) => a+q.items.length,0) + data.orders.reduce((a,o) => a+o.items.length,0)} delta="Across all modules" />
+          <KpiCard title="Data Entities" value={<>{realTables.length}<span className="text-[15px] text-red-mrt"> +{jsonLists} JSON</span></>} delta={dataEntitiesDelta} />
+          <KpiCard title="Line Items Tracked" value={totalLI + data.quotes.reduce((a,q) => a+q.items.length,0) + data.orders.reduce((a,o) => a+o.items.length,0)} delta="Enquiry + Quote + Order items" />
           {canSeeEnqQuote && (
           <KpiCard title="SLA Compliance" value={<>{slaRate}<span className="text-[15px] text-red-mrt">%</span></>} delta={`${slaMet}/${slaTotal} within target`} up={slaRate >= 70} />
           )}
@@ -681,7 +717,7 @@ export function Blueprint() {
                     </td>
                     <td className="p-[10px_13px] font-mono text-[10px] text-sQ font-bold">{s.pk}</td>
                     <td className="p-[10px_13px] font-mono text-[10px] text-g500">{s.fk}</td>
-                    <td className="p-[10px_13px] text-right font-mono font-bold">{(!canSeeEnqQuote && /^(ENQ|QUOTE)/.test(s.table)) || s.rows === null ? '—' : s.rows}</td>
+                    <td className="p-[10px_13px] text-right font-mono font-bold">{shownRows(s) ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>
