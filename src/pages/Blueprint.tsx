@@ -524,29 +524,60 @@ export function Blueprint() {
           <div className="p-[11px_18px] border-b border-g200 flex items-center gap-2">
             <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">🏗️ Core Principle — Enter Once, Use Everywhere</span>
           </div>
-          <div className="p-4">
-            <div className="flex items-center gap-2 flex-wrap mb-2">
-              <div className="bg-sW/10 border border-sW/20 text-sW p-[7px_12px] rounded-[3px] text-[11.5px] font-medium whitespace-nowrap">
-                <strong>📥 ENQ Logged</strong><br/><span className="text-[10px] text-g600 opacity-80 font-normal">Line items entered once</span>
+          <div className="p-4 space-y-4">
+            {/* The real flow as of Nov 30, 2026 (the Bhiwandi godown module came in December).
+                link = where the stock side joins Dispatch: Step 6 opens the Outward DO form for the
+                order + round, and the DO email completes Step 6. Box classes = the original box styles. */}
+            {([
+              { label: "Sales → Delivery", boxes: [
+                { title: "👤 Customer / Lead", sub: "Entered once · Lead → Promote", tone: 'green' },
+                { title: "📥 Enquiry", sub: "Customer auto-fill · product list + HSN", tone: 'grey' },
+                { title: "📄 Quotation", sub: "Items auto-fill · PDF + HTML email", tone: 'red' },
+                { title: "📞 Follow-Up & Negotiation", sub: "Stages → Mark Won / Lost", tone: 'grey' },
+                { title: "📦 Order Confirmed", sub: "Quote auto-fill · advance: Payment Received", tone: 'green' },
+                { title: "🚚 Sent to Dispatch", sub: "SO no. auto · order details frozen", tone: 'grey' },
+                { title: "✅ Steps 1–5", sub: "Payment, overdue bills, material", tone: 'grey' },
+                { title: "🏷️ Step 6 · Transporter & DO", sub: "⤵ DO from stock · done on DO email", tone: 'link' },
+                { title: "🚛 Step 7 · Pickup", sub: "Dispatch entry opens after pickup", tone: 'grey' },
+                { title: "🧾 Steps 8–10", sub: "Invoice no. · to Bhiwandi · LR", tone: 'grey' },
+                { title: "✉️ Step 11 · Email to Client", sub: "Documents attached · or WhatsApp", tone: 'grey' },
+                { title: "🏁 Delivered", sub: "Automatic when every round is sent", tone: 'green' },
+              ] },
+              { label: "Stock side", boxes: [
+                { title: "📦 Stock Inward", sub: "Adds / updates the lot", tone: 'green' },
+                { title: "🏷️ Stock Register", sub: "Lots by godown", tone: 'grey' },
+                { title: "🚛 Outward DO", sub: "Lot picked by product · order line linked", tone: 'link' },
+                { title: "📉 Stock reduced", sub: "Lot barrels go down automatically", tone: 'grey' },
+                { title: "⤴ Dispatch Step 6", sub: "DO email completes the step", tone: 'link' },
+              ] },
+              { label: "Side branch — Sampling", boxes: [
+                { title: "📥 Enquiry / 📄 Quotation", sub: "+ Sample: customer + product filled", tone: 'grey' },
+                { title: "🧪 Sample", sub: "Linked to the ENQ / Quote ref", tone: 'grey' },
+                { title: "📦 Convert to Order", sub: "From an approved sample", tone: 'green' },
+              ] },
+            ] as { label: string; boxes: { title: string; sub: string; tone: 'green' | 'grey' | 'red' | 'link' }[] }[]).map(row => (
+              <div key={row.label}>
+                <div className="font-mono text-[8.5px] font-bold tracking-[2px] uppercase text-g400 mb-1.5">{row.label}</div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {row.boxes.map((b, i) => {
+                    const box = b.tone === 'green' ? 'bg-sW/10 border border-sW/20 text-sW'
+                      : b.tone === 'red' ? 'bg-red-mrt border border-red-mrt text-white'
+                      : b.tone === 'link' ? 'bg-sQ/10 border border-sQ/30 text-sQ'
+                      : 'bg-g100 border border-g200 text-blk';
+                    const sub = b.tone === 'red' ? 'text-white/70' : b.tone === 'grey' ? 'text-g500' : 'text-g600 opacity-80';
+                    return (
+                      <React.Fragment key={b.title}>
+                        {i > 0 && <ArrowRight size={16} className="text-g400" />}
+                        <div className={`${box} p-[7px_12px] rounded-[3px] text-[11.5px] font-medium whitespace-nowrap`}>
+                          <strong>{b.title}</strong><br/><span className={`text-[10px] ${sub} font-normal`}>{b.sub}</span>
+                        </div>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
               </div>
-              <ArrowRight size={16} className="text-g400" />
-              <div className="bg-g100 border border-g200 text-blk p-[7px_12px] rounded-[3px] text-[11.5px] font-medium whitespace-nowrap">
-                <strong>🔍 Review & SLA</strong><br/><span className="text-[10px] text-g500 font-normal">Timer starts, urgency set</span>
-              </div>
-              <ArrowRight size={16} className="text-g400" />
-              <div className="bg-red-mrt border border-red-mrt text-white p-[7px_12px] rounded-[3px] text-[11.5px] font-medium whitespace-nowrap">
-                <strong>📄 Quote Created</strong><br/><span className="text-[10px] text-white/70 font-normal">Items auto-fill + pricing</span>
-              </div>
-              <ArrowRight size={16} className="text-g400" />
-              <div className="bg-g100 border border-g200 text-blk p-[7px_12px] rounded-[3px] text-[11.5px] font-medium whitespace-nowrap">
-                <strong>🖨️ PDF + Email</strong><br/><span className="text-[10px] text-g500 font-normal">One-click send</span>
-              </div>
-              <ArrowRight size={16} className="text-g400" />
-              <div className="bg-sW/10 border border-sW/20 text-sW p-[7px_12px] rounded-[3px] text-[11.5px] font-medium whitespace-nowrap">
-                <strong>📦 Order Confirmed</strong><br/><span className="text-[10px] opacity-80 font-normal">Amend if PO differs</span>
-              </div>
-            </div>
-            <div className="text-[12px] text-g500 mt-3">Total data entry per cycle: <strong className="text-blk font-semibold">One time only.</strong> Line items flow forward automatically.</div>
+            ))}
+            <div className="text-[12px] text-g500">Total data entry per cycle: <strong className="text-blk font-semibold">One time only.</strong> Customer, items and prices are entered once and flow from Enquiry to Delivery automatically; the DO takes its product and barrels from the stock lot and the order line.</div>
           </div>
         </div>
 
