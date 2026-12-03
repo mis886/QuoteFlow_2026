@@ -470,14 +470,82 @@ export function Blueprint() {
     },
   ];
 
-  const timeline = [
-    { date: '✅ May 20, 2026', event: 'V3 Launched', desc: 'All core modules live. Supabase-backed, authenticated, deployed to Cloudflare.' },
-    { date: '✅ June 2026', event: 'V3 Stabilization Sprint — All Core Modules', desc: 'Enquiry: schema alignment with Supabase, created_by tracking. Quotation: Billing Name/HSN auto-fill, Insurance row, Payment Terms/Incoterms auto-fill, PDF/DOCX letterhead overhaul with default signatory, per-user Gmail OAuth. Order: GST/Insurance calc matched to quotation, Taxes & Charges section built, full auto-populate from customer/quote. Customers: PAN auto-extract from GSTIN, dynamic segment dropdown, auto-save contact details. Sampling: module built from scratch (tracker + log form + feedback recording). Packing Types: DB-backed persistence shipped across all 3 modules. Role-restricted deletes (mis@/shishir@) added across Enquiry/Quotation/Order.' },
-    { date: '✅ July 2026', event: 'Phase 7 — Sampling, Negotiation & Cross-Module Rollout', desc: 'Sampling: full status lifecycle, POD/COA/Lot No uploads, multi-product records, tracking number, email dispatch template. Quotation: Negotiation Rounds shipped end-to-end (form → register → PDF/DOCX), Authorized Signatory panel, Customer Tier badge. Enquiry: Authorized Signatory panel, Customer Tier badge. Order: Payment Terms field, Order Confirmed status, PO upload fix, Customer Tier badge. Customer Master: created_by/modified_by tracking, restricted delete, improved search. Follow-Up CRM: new Negotiation stage with quick-action chips and 7-day TAT. Packing Types finalized to a fixed 26-item list. Enquiry→Quotation→Order cascade-delete FKs added then reverted to independent per-module deletes (SET NULL) after the cascade UI got stuck. CI/CD moved to GitHub Actions + direct Wrangler deploy.' },
-    { date: '✅ August 2026', event: 'Phase 8 — Dispatch Control, Ticketing & Doer KPI Overhaul', desc: "Three new modules shipped: Dispatch Control (Order → Dispatch tracking split Self Pickup/Delivery, auto-populated New Dispatch Entry, its own line-item/insurance/value snapshot, automatic order splitting on partial dispatch via a one-way dispatch_finalized flag, dead stage-checklist system fully removed), Tickets (internal issue-tracking, Raise/Resolver views gated by admin email, attachments, resolution workflow), and History Log (system-wide activity_log audit trail, app-code instrumented, hard-scoped to CRM modules). Orders: Payment Received/Complete buttons restricted per role (accounts@/mum@), GSTIN added to the letterhead, Fulfillment Type/Transporter auto-fill from the customer record, \"Processing\" status renamed to \"Order Pending for Payment\". Quotation: Negotiation Rounds' price carry-forward and running-total math fixed across four rounds of bugs; a searchable COA/GC document library was added then narrowed to COA only. Customer Master: multi-email/multi-phone chips per contact, a unique customer_id constraint with auto-retry fixing a duplicate-customer race condition, CRM/Tier dropdowns, and search narrowed to company name then punctuation-normalized and extended to Enquiries/Quotes/Orders/Sampling. Doer KPI: a full attribution audit across every role — live roster lookup, mis@/shared logins excluded, and several roles' cards/deals no longer silently miscounted. sales@ shared-login PIN gate hardened (race condition, flaky per-role PINs, sign-out). Customer Tier auto-derivation from order value was tried and reverted back to the manual dropdown. System Plan: month-by-week build history accordion added, folded into the Phase 7 roadmap entry." },
-    { date: '✅ September 2026', event: 'Phase 9 — Stock Management, Dispatch Rework & Customer Leads', desc: "Two new modules shipped: Stockbook (lot-wise godown stock migrated from the Stock Lot Godown Wise sheet, made read-only so stock only changes through movements, COA PDFs linked, Opening Stock column, WADA columns dropped) and Stock Movements (replaces the Stock Inward Google Form - Inward with auto Product Code and Total Quantity, Outward Delivery Orders auto-filled from the lot with unique warehouse-prefixed DO Numbers and a PDF/DOCX matching the pre-printed pad plus Email to Client, and a Finished Lots tab). Dispatch: reworked into Order Pending for Dispatch / Dispatched / Email Sent tabs with auto SO numbers, a Documents Attachment card (Invoice/Eway Bill, LR, COA), manual Invoice Number and Email to Client, partial dispatch keeping the same Order and SO No., Bhiwandi login view-only except LR, and on Sep 30 the new Dispatch Board with step columns, TAT timers and a detail drawer. Orders: Received Amount with Balance Due, Won/Lost statuses, strict one-quote-per-enquiry and one-order-per-quote rules, and an Order Pending for Dispatch hand-off button. Customers: Notes from Management and a Customer Lead section with Promote to Customer Master. Enquiries: Not Qualified status and leaner register. Dashboard: Today tab with Daily Snapshot. All modules: per-module Entry Date filter, floating scrollbars, and Created/Updated By on stock and dispatch rows." },
-    { date: "✅ October 2026", event: "Phase 10 — Dispatch List & Steps, Stock Register, Customer Cleanup", desc: "Dispatch: the board was replaced on Oct 19 by a List view with step tiles, progress dots and drawer actions, plus Partially Dispatched and Delivered tabs and Ordered / Dispatched / Remaining columns; Step 6 opens the DO form as a full page and completes on the DO email; Steps 8–10 became manual and blocked until the invoice no., LR and email exist; customers' required documents block Save; deleting an entry restarts its round and removes its DOs with stock put back; a new Step 9 Send Invoice to Bhiwandi made it 11 steps, with the Bhiwandi email merged into Email to Client; order details are frozen into a dispatch snapshot when sent. Stock: Stockbook renamed to Stock Register with Stock Summary and Stock Book tabs, and stock can never go below zero. Stock Movements: Saved / Email Sent tabs and a DO form driven by the lot and the order (barrels only, Billing Name, order and round link). Customers: multi-site removed so each branch is its own customer, Lead Promote and MIS-only Merge, up to 5 contacts. Registers slimmed, Notes from Management carried Enquiry → Quote → Order, 12-hour times and thick scrollbars app-wide, and deploys moved to Cloudflare's own build from GitHub main." },
-    { date: "✅ November 2026", event: "Phase 11 — Multi-line DOs, FMS Workspace, Product Master & Auto-Delivered Orders", desc: "Two new modules: the FMS workspace (workflows, runs, tasks, recurring tasks and a weekly MIS score) replaced Production, and Customer Intel got a By Product view built from Tally sales. Product master list: strict Product Name with HSN auto-fill, old names re-mapped, Grade / Spec removed, a Billing Name column and an optional Description printed on the PI and Quotation. Delivery Orders: one DO with many product lines and several lots per order line, a Wada no-stock warehouse with W- numbers, JPEG download and email, and continuing manual DO sequences. Dispatch: Direct Delivery, Direct Transporter and Warehouse Transfer, Step 11 Send through WhatsApp, Undo and order-card Delete that remove DOs and restore stock, and orders auto-marked Delivered when dispatch finishes (back to Order Confirmed if barrels become pending again). Access: Enquiries / Quotations hidden and Orders view-only for mum@ / accounts@; ticket content never editable, with step-by-step status buttons. Quotation emails now carry the quotation as an HTML body, a daily MIS report is emailed Mon–Sat at 7 PM, Stock Summary got COA cards, totals and CSV, and every table now loads past the 1000-row limit." },
+  // Timeline entries: `done` = completed month (✅, used for the header badge); `parts` =
+  // one line per module (bold module name), `desc` = a single line for short entries.
+  interface TimelineEntry { date: string; done: boolean; event: string; desc?: string; parts?: { module: string; text: string }[] }
+  const timeline: TimelineEntry[] = [
+    { date: "May 20, 2026", done: true, event: "V3 Launched", desc: "All core modules live. Supabase-backed, authenticated, deployed to Cloudflare." },
+    { date: "June 2026", done: true, event: "V3 Stabilization Sprint — All Core Modules", parts: [
+      { module: "Enquiry", text: "schema alignment with Supabase, created_by tracking." },
+      { module: "Quotation", text: "Billing Name/HSN auto-fill, Insurance row, Payment Terms/Incoterms auto-fill, PDF/DOCX letterhead overhaul with default signatory, per-user Gmail OAuth." },
+      { module: "Order", text: "GST/Insurance calc matched to quotation, Taxes & Charges section built, full auto-populate from customer/quote." },
+      { module: "Customers", text: "PAN auto-extract from GSTIN, dynamic segment dropdown, auto-save contact details." },
+      { module: "Sampling", text: "module built from scratch (tracker + log form + feedback recording)." },
+      { module: "Packing Types", text: "DB-backed persistence shipped across all 3 modules." },
+      { module: "Deletes", text: "Role-restricted deletes (mis@/shishir@) added across Enquiry/Quotation/Order." },
+    ] },
+    { date: "July 2026", done: true, event: "Phase 7 — Sampling, Negotiation & Cross-Module Rollout", parts: [
+      { module: "Sampling", text: "full status lifecycle, POD/COA/Lot No uploads, multi-product records, tracking number, email dispatch template." },
+      { module: "Quotation", text: "Negotiation Rounds shipped end-to-end (form → register → PDF/DOCX), Authorized Signatory panel, Customer Tier badge." },
+      { module: "Enquiry", text: "Authorized Signatory panel, Customer Tier badge." },
+      { module: "Order", text: "Payment Terms field, Order Confirmed status, PO upload fix, Customer Tier badge." },
+      { module: "Customer Master", text: "created_by/modified_by tracking, restricted delete, improved search." },
+      { module: "Follow-Up CRM", text: "new Negotiation stage with quick-action chips and 7-day TAT." },
+      { module: "Packing Types", text: "finalized to a fixed 26-item list." },
+      { module: "Deletes", text: "Enquiry→Quotation→Order cascade-delete FKs added then reverted to independent per-module deletes (SET NULL) after the cascade UI got stuck." },
+      { module: "CI/CD", text: "moved to GitHub Actions + direct Wrangler deploy." },
+    ] },
+    { date: "August 2026", done: true, event: "Phase 8 — Dispatch Control, Ticketing & Doer KPI Overhaul", parts: [
+      { module: "Dispatch Control (new)", text: "Order → Dispatch tracking split Self Pickup/Delivery, auto-populated New Dispatch Entry, its own line-item/insurance/value snapshot, automatic order splitting on partial dispatch via a one-way dispatch_finalized flag, dead stage-checklist system fully removed." },
+      { module: "Tickets (new)", text: "internal issue-tracking, Raise/Resolver views gated by admin email, attachments, resolution workflow." },
+      { module: "History Log (new)", text: "system-wide activity_log audit trail, app-code instrumented, hard-scoped to CRM modules." },
+      { module: "Orders", text: "Payment Received/Complete buttons restricted per role (accounts@/mum@), GSTIN added to the letterhead, Fulfillment Type/Transporter auto-fill from the customer record, \"Processing\" status renamed to \"Order Pending for Payment\"." },
+      { module: "Quotation", text: "Negotiation Rounds' price carry-forward and running-total math fixed across four rounds of bugs; a searchable COA/GC document library was added then narrowed to COA only." },
+      { module: "Customer Master", text: "multi-email/multi-phone chips per contact, a unique customer_id constraint with auto-retry fixing a duplicate-customer race condition, CRM/Tier dropdowns, and search narrowed to company name then punctuation-normalized and extended to Enquiries/Quotes/Orders/Sampling. Customer Tier auto-derivation from order value was tried and reverted back to the manual dropdown." },
+      { module: "Doer KPI", text: "a full attribution audit across every role — live roster lookup, mis@/shared logins excluded, and several roles' cards/deals no longer silently miscounted." },
+      { module: "sales@ login", text: "shared-login PIN gate hardened (race condition, flaky per-role PINs, sign-out)." },
+      { module: "System Plan", text: "month-by-week build history accordion added, folded into the Phase 7 roadmap entry." },
+    ] },
+    { date: "September 2026", done: true, event: "Phase 9 — Stock Management, Dispatch Rework & Customer Leads", parts: [
+      { module: "Stockbook (new)", text: "lot-wise godown stock migrated from the Stock Lot Godown Wise sheet, made read-only so stock only changes through movements, COA PDFs linked, Opening Stock column, WADA columns dropped." },
+      { module: "Stock Movements (new)", text: "replaces the Stock Inward Google Form - Inward with auto Product Code and Total Quantity, Outward Delivery Orders auto-filled from the lot with unique warehouse-prefixed DO Numbers and a PDF/DOCX matching the pre-printed pad plus Email to Client, and a Finished Lots tab." },
+      { module: "Dispatch", text: "reworked into Order Pending for Dispatch / Dispatched / Email Sent tabs with auto SO numbers, a Documents Attachment card (Invoice/Eway Bill, LR, COA), manual Invoice Number and Email to Client, partial dispatch keeping the same Order and SO No., Bhiwandi login view-only except LR, and on Sep 30 the new Dispatch Board with step columns, TAT timers and a detail drawer." },
+      { module: "Orders", text: "Received Amount with Balance Due, Won/Lost statuses, strict one-quote-per-enquiry and one-order-per-quote rules, and an Order Pending for Dispatch hand-off button." },
+      { module: "Customers", text: "Notes from Management and a Customer Lead section with Promote to Customer Master." },
+      { module: "Enquiries", text: "Not Qualified status and leaner register." },
+      { module: "Dashboard", text: "Today tab with Daily Snapshot." },
+      { module: "All modules", text: "per-module Entry Date filter, floating scrollbars, and Created/Updated By on stock and dispatch rows." },
+    ] },
+    { date: "October 2026", done: true, event: "Phase 10 — Dispatch List & Steps, Stock Register, Customer Cleanup", parts: [
+      { module: "Dispatch", text: "the board was replaced on Oct 19 by a List view with step tiles, progress dots and drawer actions, plus Partially Dispatched and Delivered tabs and Ordered / Dispatched / Remaining columns; Step 6 opens the DO form as a full page and completes on the DO email; Steps 8–10 became manual and blocked until the invoice no., LR and email exist; customers' required documents block Save; deleting an entry restarts its round and removes its DOs with stock put back; a new Step 9 Send Invoice to Bhiwandi made it 11 steps, with the Bhiwandi email merged into Email to Client; order details are frozen into a dispatch snapshot when sent." },
+      { module: "Stock", text: "Stockbook renamed to Stock Register with Stock Summary and Stock Book tabs, and stock can never go below zero." },
+      { module: "Stock Movements", text: "Saved / Email Sent tabs and a DO form driven by the lot and the order (barrels only, Billing Name, order and round link)." },
+      { module: "Customers", text: "multi-site removed so each branch is its own customer, Lead Promote and MIS-only Merge, up to 5 contacts." },
+      { module: "All modules", text: "Registers slimmed, Notes from Management carried Enquiry → Quote → Order, 12-hour times and thick scrollbars app-wide." },
+      { module: "Deploys", text: "moved to Cloudflare's own build from GitHub main." },
+    ] },
+    { date: "November 2026", done: true, event: "Phase 11 — Multi-line DOs, FMS Workspace, Product Master & Auto-Delivered Orders", parts: [
+      { module: "FMS Workspace (new)", text: "workflows, runs, tasks, recurring tasks and a weekly MIS score — replaced Production." },
+      { module: "Customer Intel", text: "got a By Product view built from Tally sales." },
+      { module: "Product master list", text: "strict Product Name with HSN auto-fill, old names re-mapped, Grade / Spec removed, a Billing Name column and an optional Description printed on the PI and Quotation." },
+      { module: "Delivery Orders", text: "one DO with many product lines and several lots per order line, a Wada no-stock warehouse with W- numbers, JPEG download and email, and continuing manual DO sequences." },
+      { module: "Dispatch", text: "Direct Delivery, Direct Transporter and Warehouse Transfer, Step 11 Send through WhatsApp, Undo and order-card Delete that remove DOs and restore stock, and orders auto-marked Delivered when dispatch finishes (back to Order Confirmed if barrels become pending again)." },
+      { module: "Access", text: "Enquiries / Quotations hidden and Orders view-only for mum@ / accounts@; ticket content never editable, with step-by-step status buttons." },
+      { module: "Quotation", text: "emails now carry the quotation as an HTML body." },
+      { module: "Daily MIS report", text: "emailed Mon–Sat at 7 PM." },
+      { module: "Stock Summary", text: "got COA cards, totals and CSV." },
+      { module: "Data loading", text: "every table now loads past the 1000-row limit." },
+    ] },
+    { date: "December 2026", done: false, event: "In progress — Bhiwandi Godown, Phone Layouts & Accuracy Fixes", parts: [
+      { module: "Bhiwandi (new)", text: "godown outward steps per DO (9 steps with TAT and a late-steps badge), Self Pickup / Delivery tabs, Undo and remove-from-module, vehicle number at Step 3 (own Step 3 title for Self Pickup), Step 4/5 Not OK → Step 6 → re-check, Step 5 sticker + full barrel photos, LR upload at Step 9; the bhiwandi@ login sees only this module." },
+      { module: "Phones", text: "mobile layouts across the app — sidebar drawer and topbar, login, Dashboard, Enquiries / Quotations / Orders, Dispatch, Customers and Leads, Stock Register / Movements, Sampling, Follow-Ups, Tickets, History, Doer KPI, Customer Intel, Analytics, the main forms and the FMS workspace." },
+      { module: "Customer Intel", text: "By Product renamed Product Dashboard, a new Customer Dashboard, both visible to mis@ only." },
+      { module: "Tickets", text: "the Raise Ticket form keeps an unsaved draft per login; images can be added in the note section by the raiser and admins." },
+      { module: "Delivery Orders", text: "Wada DO emails go to wadafactory@ instead of bhiwandi@." },
+      { module: "Product list", text: "plain Pine Oil and Para Menthane 90 / 80 added; an exact name match shows first." },
+      { module: "SLA & Doer KPI", text: "response time measured from quote creation (one shared calculation for System Plan, Analytics and Dashboard); Rate Entry speed uses it, and KPI periods use IST calendar days." },
+      { module: "System Plan", text: "brought up to date through November, with live record counts, real column names and a corrected Integration Map." },
+    ] },
   ];
 
   const [expandedWeeks, setExpandedWeeks] = useState<Set<string>>(new Set());
@@ -502,8 +570,8 @@ export function Blueprint() {
 
   const buildPct = Math.round((modules.filter(m => m.status === 'Live').length / modules.length) * 100);
   // Timeline header badge = the latest completed (✅) timeline entry, e.g. "November 2026 ✓".
-  const latestDone = [...timeline].reverse().find(t => t.date.startsWith('✅'));
-  const latestMilestone = latestDone ? `${latestDone.date.replace('✅', '').trim()} ✓` : '';
+  const latestDone = [...timeline].reverse().find(t => t.done);
+  const latestMilestone = latestDone ? `${latestDone.date} ✓` : '';
 
   const KpiCard = ({ title, value, delta, up }: { title: string, value: string | React.ReactNode, delta: string, up?: boolean }) => (
     <div className="bg-white border border-g200 p-[16px_18px] relative overflow-hidden transition-all duration-300 hover:border-red-mrt hover:shadow-[0_4px_18px_rgba(0,0,0,0.05)] group">
@@ -552,13 +620,26 @@ export function Blueprint() {
           <div className="p-4">
             <div className="space-y-4">
               {timeline.map((item, i) => (
-                <div key={i} className="flex gap-4 group">
-                  <div className="w-[120px] shrink-0">
-                    <div className="font-mono text-[11px] font-bold text-red-mrt bg-red-lt rounded px-2 py-1 inline-block">{item.date}</div>
+                // Phones: the date badge stacks above the text.
+                <div key={i} className="flex gap-4 group max-md:flex-col max-md:gap-1.5">
+                  <div className="w-[150px] shrink-0 max-md:w-auto">
+                    <div className={`font-mono text-[11px] font-bold rounded px-2 py-1 inline-block whitespace-nowrap ${item.done ? 'text-red-mrt bg-red-lt' : 'text-amber-700 bg-amber-50 border border-amber-200'}`}>
+                      {item.done ? `✅ ${item.date}` : `⏳ ${item.date}`}
+                    </div>
                   </div>
-                  <div className="flex-1 pb-4 border-b border-g100 group-last:border-0 border-dashed">
+                  <div className="flex-1 min-w-0 pb-4 border-b border-g100 group-last:border-0 border-dashed">
                     <div className="text-[13.5px] font-bold text-blk">{item.event}</div>
-                    <div className="text-[12px] text-g500 mt-0.5">{item.desc}</div>
+                    {item.parts ? (
+                      <div className="mt-1 space-y-1">
+                        {item.parts.map((p, j) => (
+                          <div key={j} className="text-[12px] text-g500 leading-snug">
+                            <strong className="font-bold">{p.module}:</strong> {p.text}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[12px] text-g500 mt-0.5">{item.desc}</div>
+                    )}
                   </div>
                 </div>
               ))}
