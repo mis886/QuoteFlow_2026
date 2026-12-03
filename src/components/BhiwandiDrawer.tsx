@@ -98,13 +98,10 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
     <div>
       <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">{label} <span className="normal-case font-normal tracking-normal text-g400">(optional)</span></span>
       <div className="flex flex-wrap items-center gap-2">
+        {/* 2026-12-03 user rule: ONE upload button per photo (phones still offer the camera in the picker). */}
         <label className={`${second} !flex-none inline-flex items-center gap-1.5 cursor-pointer ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
-          <Camera size={13} /> Take photo
-          <input type="file" accept="image/*" capture="environment" className="hidden" disabled={off} onChange={e => onPick(e.target.files?.[0] ?? null)} />
-        </label>
-        <label className={`${second} !flex-none inline-flex items-center gap-1.5 cursor-pointer ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
-          <Paperclip size={13} /> Choose file
-          <input type="file" accept="image/*" className="hidden" disabled={off} onChange={e => onPick(e.target.files?.[0] ?? null)} />
+          <Paperclip size={13} /> {value ? 'Change file' : 'Upload'}
+          <input type="file" accept="image/*,application/pdf" className="hidden" disabled={off} onChange={e => { onPick(e.target.files?.[0] ?? null); e.target.value = ''; }} />
         </label>
         {value && <span className="text-[11px] text-g700 truncate max-w-full">{value.name} <button type="button" onClick={() => onPick(null)} className="text-red-mrt ml-1" title="Remove">✕</button></span>}
       </div>
