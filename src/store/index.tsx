@@ -102,6 +102,11 @@ export const ADMIN_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene
 // Logins that don't get the Enquiries and Quotations modules (canSeeEnqQuote).
 export const NO_ENQ_QUOTE_EMAILS = ['mum@himalayaterpene.com', 'accounts@himalayaterpene.com'];
 export const ENQ_QUOTE_PATHS = ['/enquiries', '/quotes', '/followups', '/analytics'];
+// 2026-12-03: logins that see ONLY the Bhiwandi module (isBhiwandiOnly). Every
+// other path redirects to BHIWANDI_PATH (App.tsx AuthWrapper); Sidebar/Topbar
+// hide everything else. Screen-only, no RLS change. See docs/bhiwandi_only_login.md.
+export const BHIWANDI_ONLY_EMAILS = ['bhiwandi@himalayaterpene.com'];
+export const BHIWANDI_PATH = '/bhiwandi';
 export const SALES_SIGNATORY_NAMES = ['Nimisha Pawar', 'Ruby'] as const;
 export type SalesSignatoryName = typeof SALES_SIGNATORY_NAMES[number];
 
@@ -211,6 +216,8 @@ interface AppContextType {
   // carve-out locally (see NewDispatchEntry.tsx).
   isReadOnlyUser: boolean;
   canSeeEnqQuote: boolean;
+  // True only for BHIWANDI_ONLY_EMAILS: the app shows just the Bhiwandi page.
+  isBhiwandiOnly: boolean;
   roleForDoer: (nameOrEmail?: string | null) => DoerRole[];
   // Active doer (post-login identity on a possibly-shared Google login).
   activeDoer: ActiveDoer | null;
@@ -438,6 +445,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = !!email && ADMIN_EMAILS.includes(email);
   const isReadOnlyUser = email === BHIWANDI_EMAIL;
   const canSeeEnqQuote = !email || !NO_ENQ_QUOTE_EMAILS.includes(email);
+  const isBhiwandiOnly = !!email && BHIWANDI_ONLY_EMAILS.includes(email.trim());
   const resolvedSignatory: SignatoryResolution = (() => {
     if (!email) return { status: 'unmapped' };
     if (email === SALES_EMAIL) {
@@ -2496,11 +2504,12 @@ const mapEnquiryToDB = (e: any) => {
     const freq = data.settings?.gmail_sync_freq ?? 0;
     const enabled = data.settings?.gmail_enabled ?? false;
     if (syncIntervalRef.current) clearInterval(syncIntervalRef.current);
-    if (enabled && freq > 0) {
+    // No background Gmail enquiry sync on a Bhiwandi-only login.
+    if (enabled && freq > 0 && !isBhiwandiOnly) {
       syncIntervalRef.current = setInterval(() => syncGmailEnquiries(true), freq * 60 * 1000);
     }
     return () => { if (syncIntervalRef.current) clearInterval(syncIntervalRef.current); };
-  }, [data.settings?.gmail_enabled, data.settings?.gmail_sync_freq]);
+  }, [data.settings?.gmail_enabled, data.settings?.gmail_sync_freq, isBhiwandiOnly]);
 
   const logout = async () => {
     await signOut();
@@ -2560,6 +2569,7 @@ const mapEnquiryToDB = (e: any) => {
         isAdmin,
         isReadOnlyUser,
         canSeeEnqQuote,
+        isBhiwandiOnly,
         roleForDoer,
         activeDoer,
         setActiveDoer,

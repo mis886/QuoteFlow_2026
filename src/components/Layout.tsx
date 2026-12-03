@@ -11,7 +11,7 @@ import { useAppStore, ENQ_QUOTE_PATHS } from '../store';
 import { Loader2 } from 'lucide-react';
 
 export function Layout() {
-  const { loading, attachmentModal, closeAttachmentModal, isReadOnlyUser, canSeeEnqQuote } = useAppStore();
+  const { loading, attachmentModal, closeAttachmentModal, isReadOnlyUser, canSeeEnqQuote, isBhiwandiOnly } = useAppStore();
   const { collapsed, setCollapsed } = useSidebarCollapse();
   const location = useLocation();
   // Phones (< md): the sidebar is a slide-in drawer opened from the Topbar's ☰,
@@ -66,8 +66,9 @@ export function Layout() {
         isOpen={!!attachmentModal.type}
         onClose={closeAttachmentModal}
       />
-      <AppTour />
-      <MilestoneConfetti />
+      {/* Bhiwandi-only login: no app tour or milestone confetti (both are about other modules). */}
+      {!isBhiwandiOnly && <AppTour />}
+      {!isBhiwandiOnly && <MilestoneConfetti />}
       <SalesIdentityGate />
     </div>
   );

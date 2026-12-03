@@ -1,6 +1,6 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AppProvider } from './store';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { AppProvider, BHIWANDI_PATH } from './store';
 import { Layout } from './components/Layout';
 import { Dashboard } from './pages/Dashboard';
 import { Enquiries } from './pages/Enquiries';
@@ -48,7 +48,15 @@ import { CoordinatorPage as FmsCoordinator } from './fms/pages/Coordinator';
 import { AdminUsersPage as FmsAdminUsers, AdminUserPage as FmsAdminUser, AdminSettingsPage as FmsAdminSettings } from './fms/pages/Admin';
 
 function AuthWrapper({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAppStore();
+  const { user, loading, isBhiwandiOnly } = useAppStore();
+  const location = useLocation();
+
+  // Bhiwandi-only login (docs/bhiwandi_only_login.md): every path except the
+  // Bhiwandi page — including "/" after login and the /fms workspace, which
+  // sits outside Layout — goes to the Bhiwandi page.
+  if (user && isBhiwandiOnly && location.pathname !== BHIWANDI_PATH) {
+    return <Navigate to={BHIWANDI_PATH} replace />;
+  }
 
   if (loading) {
     return (

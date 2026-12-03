@@ -25,11 +25,12 @@ export function Sidebar({ collapsed: collapsedSetting, onToggle, mobileOpen = fa
   // On a phone the drawer always shows full labels (never the 48px icon rail).
   const isPhone = useIsPhone();
   const collapsed = isPhone ? false : collapsedSetting;
-  const { data, user, logout, isAdmin, canSeeEnqQuote } = useAppStore();
+  const { data, user, logout, isAdmin, canSeeEnqQuote, isBhiwandiOnly } = useAppStore();
   const [logoError, setLogoError] = useState(false);
 
   const [overdueSamplesCount, setOverdueSamplesCount] = useState(0);
   useEffect(() => {
+    if (isBhiwandiOnly) return; // Sampling isn't shown to a Bhiwandi-only login.
     const today = new Date().toISOString().slice(0, 10);
     supabase
       .from('samples')
@@ -37,10 +38,10 @@ export function Sidebar({ collapsed: collapsedSetting, onToggle, mobileOpen = fa
       .lt('followup_due', today)
       .is('outcome', null)
       .then(({ count }) => { if (count) setOverdueSamplesCount(count); });
-  }, []);
+  }, [isBhiwandiOnly]);
 
   // Bhiwandi: number of DOs whose current step is late (refreshed on every page change + every 5 min).
-  const showBhiwandi = canViewBhiwandi(user?.email);
+  const showBhiwandi = isBhiwandiOnly || canViewBhiwandi(user?.email);
   const [bhiwandiLate, setBhiwandiLate] = useState(0);
   useEffect(() => {
     if (!showBhiwandi) return;
@@ -113,7 +114,15 @@ export function Sidebar({ collapsed: collapsedSetting, onToggle, mobileOpen = fa
         )}
       </div>
 
-      {/* Nav */}
+      {/* Nav — a Bhiwandi-only login gets just the Bhiwandi item (docs/bhiwandi_only_login.md). */}
+      {isBhiwandiOnly ? (
+      <div className="flex-1 py-3 overflow-y-auto overflow-x-hidden">
+        <div className={cn("mb-4", collapsed && "mt-1")}>
+          <NavItem to="/bhiwandi" icon={<Warehouse size={15} />} label="Bhiwandi" active={isActive('/bhiwandi')} collapsed={collapsed}
+            badge={bhiwandiLate > 0 ? { text: bhiwandiLate.toString(), className: 'bg-red-mrt' } : undefined} />
+        </div>
+      </div>
+      ) : (
       <div className="flex-1 py-3 overflow-y-auto overflow-x-hidden">
         {/* Section label — hidden when collapsed */}
         {!collapsed && (
@@ -158,6 +167,7 @@ export function Sidebar({ collapsed: collapsedSetting, onToggle, mobileOpen = fa
           <NavItem to="/history" icon={<History size={15} />} label="History" active={isActive('/history')} collapsed={collapsed} />
         </div>
       </div>
+      )}
 
       {/* Footer */}
       <div className={cn(

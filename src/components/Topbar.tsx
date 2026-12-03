@@ -44,7 +44,7 @@ function pageTitle(pathname: string): string {
 
 export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const location = useLocation();
-  const { globalSearchQuery, setGlobalSearchQuery, syncGmailEnquiries, data, activeDoer, user, salesIdentity, setSalesIdentity, canSeeEnqQuote } = useAppStore();
+  const { globalSearchQuery, setGlobalSearchQuery, syncGmailEnquiries, data, activeDoer, user, salesIdentity, setSalesIdentity, canSeeEnqQuote, isBhiwandiOnly } = useAppStore();
   const [isSyncing, setIsSyncing] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   // Phones: the search box is a 🔍 button that opens a full-width search row.
@@ -77,6 +77,8 @@ export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
         <span className="max-md:hidden">Himalaya TerpenesEQ <span className="text-g300 mx-1">/</span> </span><strong className="text-blk font-semibold">{title}</strong>
       </div>
 
+      {/* Bhiwandi-only login: no search, Gmail sync, FMS switch or bell — they all lead to other modules. */}
+      {!isBhiwandiOnly && (<>
       {/* Phones: 🔍 button instead of the search box. */}
       <button type="button" onClick={() => setPhoneSearchOpen(true)} aria-label="Search" title="Search everywhere"
         className="md:hidden ml-auto w-10 h-10 flex items-center justify-center rounded-[5px] text-g600 hover:bg-g100 shrink-0">
@@ -132,8 +134,10 @@ export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
         )}
       </div>
 
+      </>)}
+
       {/* Gmail sync pill — only shown when gmail is enabled */}
-      {gmailEnabled && canSeeEnqQuote && (
+      {gmailEnabled && canSeeEnqQuote && !isBhiwandiOnly && (
         <button
           onClick={handleSync}
           disabled={isSyncing}
@@ -188,9 +192,9 @@ export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
         </div>
       )}
 
-      <WorkspaceSwitcher />
+      {!isBhiwandiOnly && <WorkspaceSwitcher />}
 
-      <SlaNotificationBell />
+      {!isBhiwandiOnly && <SlaNotificationBell />}
     </header>
   );
 }
