@@ -74,7 +74,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
 
   const click = async (stepNo: StepNo, outcome: StepOutcome) => {
     setLocalErr('');
-    if (stepNo === 4 && outcome === 'not_ok' && !remark.trim()) { setLocalErr('Write what is wrong with the barrels (remark) before Not OK.'); return; }
+    // 2026-12-03 user rule: remark is optional everywhere, also for Step 4 Not OK.
     if (stepNo === 9 && !file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
     if (stepNo === 3) {
       // Step 3: vehicle number is a required single-line field, saved as the step remark.
@@ -205,7 +205,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                           </label>
                         ) : (
                           <textarea value={remark} onChange={e => setRemark(e.target.value)} rows={2} disabled={off}
-                            placeholder={s.def.no === 4 ? 'Remark (needed if Not OK)' : 'Remark (optional)'}
+                            placeholder="Remark (optional)"
                             className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:text-[16px]" />
                         )}
                         <div className={`flex gap-2 ${canAct ? '' : 'cursor-not-allowed'}`} title={tip}>{actions(s)}</div>

@@ -52,7 +52,7 @@ export const BHIWANDI_STEPS: BhiwandiStepDef[] = [
   { no: 1, title: 'Confirm stock with godown master', short: 'Confirm stock', tatMin: 60, kind: 'yes_no', note: 'No → Step 2 · Yes → skip Step 2' },
   { no: 2, title: 'Inform office: stock not available', short: 'Stock N/A', tatMin: 30, kind: 'done', note: 'DO goes On hold until Step 1 is marked Yes' },
   { no: 3, title: 'Arrange vehicle', short: 'Vehicle', tatMin: 60, kind: 'done' },
-  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 60, kind: 'ok_not_ok', note: 'Remark needed if Not OK · Not OK → Step 6, then Step 4 again' },
+  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 60, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 4 again' },
   { no: 5, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Sticker/seal', tatMin: 60, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 5 again · OK → skip Step 6' },
   { no: 6, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done', note: 'Done → the Not OK step (4 or 5) is checked again' },
   { no: 7, title: 'Inform office material is ready', short: 'Ready', tatMin: 15, kind: 'done' },
