@@ -600,7 +600,12 @@ export function Blueprint() {
                       <div className="text-[13.5px] font-semibold text-blk">{m.name}</div>
                     </div>
                   </div>
-                  <Badge status={m.status === 'Live' ? 'Won' : 'In Review' as any} />
+                  {/* Module status pill: same look as the shared Badge, but shows the module's own
+                      status (Live) — Badge only knows Enquiry/Quote/Order/Ticket statuses. */}
+                  <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[3px] text-[10.5px] font-semibold whitespace-nowrap ${m.status === 'Live' ? 'bg-sW/10 text-sW' : 'bg-sR/10 text-sR'}`}>
+                    <span className={`w-[5px] h-[5px] rounded-full shrink-0 ${m.status === 'Live' ? 'bg-sW' : 'bg-sR'}`} />
+                    {m.status}
+                  </span>
                 </div>
                 
                 <p className="text-[11.5px] text-g600 leading-[1.55] mb-3 flex-1">{m.desc}</p>
