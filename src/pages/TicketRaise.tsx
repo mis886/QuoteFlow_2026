@@ -5,6 +5,7 @@ import { Upload, Loader2, AlertCircle } from 'lucide-react';
 import { generateId, fmtIST } from '../lib/utils';
 import { uploadToS3 } from '../lib/s3';
 import { TicketModule, TicketPriority } from '../lib/types';
+import { TicketNoteImages } from '../components/TicketNoteImages';
 
 const MODULES: TicketModule[] = ['Enquiry', 'Quotation', 'Order', 'Dispatch', 'Customer', 'Sampling', 'Other'];
 const PRIORITIES: TicketPriority[] = ['Low', 'Medium', 'High'];
@@ -270,12 +271,12 @@ export function TicketRaise() {
                       <span>{t.created_at ? fmtIST(new Date(t.created_at), 'dd MMM yyyy') : ''}</span>
                       <span className="ml-auto uppercase font-mono text-[9px] font-bold text-g400 max-md:text-[11px]">{t.priority}</span>
                     </div>
-                    {t.resolutionNote && (
-                      <div className="mt-2 pt-2 border-t border-g100">
-                        <div className="font-mono text-[9px] font-bold text-sW uppercase tracking-wide mb-0.5 max-md:text-[11px]">Resolution</div>
-                        <div className="text-[11.5px] text-g600 max-md:text-[13px]">{t.resolutionNote}</div>
-                      </div>
-                    )}
+                    {/* 2026-12-03: note section — admin's note (read-only here) + images both sides can add. */}
+                    <div className="mt-2 pt-2 border-t border-g100 space-y-1.5">
+                      <div className="font-mono text-[9px] font-bold text-sW uppercase tracking-wide max-md:text-[11px]">Note</div>
+                      {t.resolutionNote && <div className="text-[11.5px] text-g600 whitespace-pre-wrap max-md:text-[13px]">{t.resolutionNote}</div>}
+                      <TicketNoteImages ticket={t} canUpload compact />
+                    </div>
                   </div>
                 ))}
               </div>

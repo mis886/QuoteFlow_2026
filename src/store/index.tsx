@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { MergeResult, Customer, Site, Contact, DataStore, Enquiry, Order, OrderItem, Quote, FollowUp, FollowUpLog, AuthorizedSignatory, CompanyUnit, BankAccount, PipelineStage, PipelineOutcome, TeamMember, DoerRole, EnqStatus, DispatchEntry, DispatchFulfillmentType, Ticket } from '../lib/types';
+import type { MergeResult, Customer, Site, Contact, DataStore, Enquiry, Order, OrderItem, Quote, FollowUp, FollowUpLog, AuthorizedSignatory, CompanyUnit, BankAccount, PipelineStage, PipelineOutcome, TeamMember, DoerRole, EnqStatus, DispatchEntry, DispatchFulfillmentType, Ticket, TicketNoteImage } from '../lib/types';
 import { supabase, signOut, getSettings } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { uploadToS3 } from '../lib/s3';
@@ -208,6 +208,8 @@ interface AppContextType {
   addTicket: (t: Ticket) => Promise<void>;
   // 2026-11-18: resolver fields only — a ticket's content is never editable.
   updateTicket: (id: string, updates: TicketResolverUpdate) => Promise<void>;
+  // 2026-12-03: add images to a ticket's note section (raiser or admin; add-only).
+  addTicketNoteImages: (id: string, files: File[]) => Promise<void>;
   // Whether the logged-in Supabase Auth email is one of ADMIN_EMAILS.
   isAdmin: boolean;
   // Whole-app view-only mode: true only for BHIWANDI_EMAIL. Layout.tsx and
@@ -865,6 +867,7 @@ const mapEnquiryToDB = (e: any) => {
     attachmentName: t.attachment_name || undefined,
     resolvedBy: t.resolved_by || undefined,
     resolutionNote: t.resolution_note || undefined,
+    noteImages: Array.isArray(t.note_images) ? t.note_images : [],
     created_at: t.created_at,
     updated_at: t.updated_at,
   });
@@ -1581,7 +1584,31 @@ const mapEnquiryToDB = (e: any) => {
     }
   };
 
-  const fixPhone = (v: any): string => {
+  // 2026-12-03: note-section images. Separate from updateTicket (which only takes
+  // resolver fields). Uploads the files, then appends them to note_images on the
+  // latest copy of the row, so two people adding images at once don't wipe each
+  // other. The database only lets the raiser or an admin do this, and only by adding.
+  const addTicketNoteImages = async (id: string, files: File[]) => {
+    if (files.length === 0) return;
+    const added: TicketNoteImage[] = [];
+    for (const f of files) {
+      const safeName = f.name.replace(/[^a-zA-Z0-9.-]/g, '_');
+      const path = await uploadToS3(f, `tickets/${id}/note/${Date.now()}_${safeName}`);
+      if (!path) throw new Error(`Could not upload ${f.name}`);
+      added.push({ path, name: f.name, by: stampName(), byEmail: user?.email || '', at: new Date().toISOString() });
+    }
+    const { data: row, error: readErr } = await supabase.from('tickets').select('note_images').eq('id', id).single();
+    if (readErr) throw readErr;
+    const noteImages = [...(Array.isArray(row?.note_images) ? row.note_images : []), ...added];
+    const { error } = await supabase.from('tickets').update({ note_images: noteImages, updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) { console.error('Error adding ticket note images:', error); throw error; }
+    setData(prev => ({ ...prev, tickets: prev.tickets.map(t => t.id === id ? { ...t, noteImages } : t) }));
+    const before = data.tickets.find(t => t.id === id);
+    logActivity({ module: 'tickets', recordId: id, recordLabel: before?.subject || id, action: 'update',
+      before: { noteImages: before?.noteImages || [] }, after: { noteImages } });
+  };
+
+  const fixPhone =(v: any): string => {
     if (v == null) return '';
     const s = String(v).trim();
     if (/^[0-9.]+[eE][+\-]?[0-9]+$/.test(s)) return String(Math.round(Number(s)));
@@ -2566,6 +2593,7 @@ const mapEnquiryToDB = (e: any) => {
         deleteTeamMember,
         addTicket,
         updateTicket,
+        addTicketNoteImages,
         isAdmin,
         isReadOnlyUser,
         canSeeEnqQuote,

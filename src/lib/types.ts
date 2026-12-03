@@ -665,8 +665,18 @@ export interface Ticket {
   attachmentName?: string;
   resolvedBy?: string;
   resolutionNote?: string;
+  // 2026-12-03: images added in the note section by the raiser or an admin (add-only).
+  noteImages?: TicketNoteImage[];
   created_at?: string;
   updated_at?: string;
+}
+
+export interface TicketNoteImage {
+  path: string;      // Docs bucket path: tickets/<ticket id>/note/<time>_<file name>
+  name: string;      // original file name
+  by: string;        // display name of who uploaded it
+  byEmail: string;
+  at: string;        // ISO time
 }
 
 // Stock Summary module — lot-wise raw-material stock ledger, migrated from the

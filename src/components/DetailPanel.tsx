@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { getS3SignedUrl } from '../lib/s3';
 import { FollowUpSummary } from './FollowUpSummary';
 import { NegotiationRounds } from './NegotiationRounds';
+import { TicketNoteImages } from './TicketNoteImages';
 import { generateQuotePDF, generatePIPDF } from '../lib/pdfGenerator';
 import { friendlyDeleteError } from '../lib/cascadeDelete';
 import { flashErrorToast, flashSuccessToast } from '../lib/flashToast';
@@ -933,6 +934,9 @@ export function DetailPanel() {
                 placeholder="Resolution note for the person who raised this ticket..."
                 className="w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt resize-none"
               />
+              {/* 2026-12-03: note images — admin or the raiser can add; saved straight away (no Save Note needed). */}
+              <TicketNoteImages ticket={t}
+                canUpload={isAdmin || (!!user?.email && t.raisedByEmail?.toLowerCase() === user.email.toLowerCase())} />
               {t.resolvedBy && (
                 <div className="text-[10.5px] text-g500">Resolved by {t.resolvedBy}</div>
               )}
