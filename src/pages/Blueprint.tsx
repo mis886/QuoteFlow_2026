@@ -65,7 +65,10 @@ export function Blueprint() {
   // like the timeline. `records` reuses counts already loaded: the central `data`, or
   // liveCount() from the Data Schema's head-only queries — never a new query. cnt() shows
   // "—" while those are loading or when this login can't count them.
-  const cnt = (n: number | null, label: string) => `${n == null ? '—' : n.toLocaleString('en-IN')} ${label}`;
+  // Singular when the count is exactly 1 ("1 unit", "1 open"); `many` defaults to `one` for labels that
+  // don't change ("delivery", "open").
+  const plural = (n: number | null, one: string, many: string = one) => n === 1 ? one : many;
+  const cnt = (n: number | null, one: string, many: string = one) => `${n == null ? '—' : n.toLocaleString('en-IN')} ${plural(n, one, many)}`;
   const modules: { id: string; name: string; icon: string; status: string; progress: number; base: string; notes: [string, string][]; entities: string; records: string; color: string; bg: string }[] = [
     { id: 'M01', name: 'Enquiries', icon: '📥', status: 'Live', progress: 100,
       base: "Formerly Enquiry Register. Multi-line-item enquiry logging with auto-numbering, SLA timer, urgency levels, source tracking, creator email tracking and inline item expansion. Line items: Product Name, No of Barrels, Packing, Total QTY, Packing Type. Authorized Signatory panel (replaces Assigned To). Customer Tier badge.",
@@ -74,7 +77,7 @@ export function Blueprint() {
         ['October', "Notes from Management now carry from Enquiry to Quote to Order, and ENQ No. and Age share one line."],
         ['November', "Product Name is a strict pick from the product master list with HSN auto-fill, a Billing Name column and an optional Description per line were added, and Enquiries are hidden from mum@ and accounts@."],
       ],
-      entities: 'ENQUIRIES, LINE_ITEMS', records: cnt(canSeeEnqQuote ? totalEnq : null, 'enquiries') + ' · ' + cnt(canSeeEnqQuote ? totalLI : null, 'line items'), color: 'text-red-mrt border-red-mrt', bg: 'bg-red-mrt' },
+      entities: 'ENQUIRIES, LINE_ITEMS', records: cnt(canSeeEnqQuote ? totalEnq : null, 'enquiry', 'enquiries') + ' · ' + cnt(canSeeEnqQuote ? totalLI : null, 'line item', 'line items'), color: 'text-red-mrt border-red-mrt', bg: 'bg-red-mrt' },
     { id: 'M02', name: 'Quotations', icon: '📄', status: 'Live', progress: 100,
       base: "Formerly Quotation Engine. One-click ENQ→Quote conversion; items auto-populate. Billing Name product search with HSN auto-fill. Insurance (0.15%), GST, Grand Total rounding. PDF/DOCX downloads with a hardcoded company header. Sent through Gmail with dynamic CC and signatory. Negotiation Rounds — per-line-item revised price/discount with full line-item detail (HSN/packing/GST), a dedicated Negotiation follow-up stage, included in PDF/DOCX exports. Customer Tier badge + snapshot.",
       notes: [
@@ -82,7 +85,7 @@ export function Blueprint() {
         ['October', "the Items column was removed and Quote No. and ENQ Ref sit on one line."],
         ['November', "the quotation email now carries the full quotation as an HTML body (no PDF) with COA/GC attachments, products come from the master list with Billing Name and HSN, a Description column prints on the PDF/DOCX/email, and Quotations are hidden from mum@ and accounts@."],
       ],
-      entities: 'QUOTES, QUOTE_ITEMS', records: canSeeEnqQuote ? cnt(totalQt, 'quotes') + ' · ' + formatINR(Math.round(pipeline)) + ' pipeline' : cnt(null, 'quotes'), color: 'text-sQ border-sQ', bg: 'bg-sQ' },
+      entities: 'QUOTES, QUOTE_ITEMS', records: canSeeEnqQuote ? cnt(totalQt, 'quote', 'quotes') + ' · ' + formatINR(Math.round(pipeline)) + ' pipeline' : cnt(null, 'quote', 'quotes'), color: 'text-sQ border-sQ', bg: 'bg-sQ' },
     { id: 'M03', name: 'Orders', icon: '📦', status: 'Live', progress: 100,
       base: "Formerly Order Management. Convert Won quotes to orders. Insurance and GST calculations match the quotation; Order Value rounded. PO number tracking, pro-forma invoice, delivery scheduling. Payment Terms prefilled from the source quotation; Advance/100% Advance terms require Accounts to confirm payment before Order Confirmed and gate PI generation.",
       notes: [
@@ -91,7 +94,7 @@ export function Blueprint() {
         ['October', "order details are frozen into a dispatch snapshot when sent to Dispatch, partial-dispatch numbers are protected by an edit lock, Punched At shows date and time, and the Items and Schedule Date columns were removed."],
         ['November', "Direct Transporter and Warehouse Transfer fulfilment types, orders auto-marked Delivered when their whole dispatch is finished (and back to Order Confirmed if barrels become pending again), Complete button removed with manual Delivered for mis@/shishir@ only, mum@/accounts@ view-only with a VIEW button while everyone else can edit and upload Docs, and a Description column on the PI."],
       ],
-      entities: 'ORDERS, ORDER_ITEMS', records: cnt(totalOrd, 'orders'), color: 'text-sW border-sW', bg: 'bg-sW' },
+      entities: 'ORDERS, ORDER_ITEMS', records: cnt(totalOrd, 'order', 'orders'), color: 'text-sW border-sW', bg: 'bg-sW' },
     { id: 'M04', name: 'Customers', icon: '👤', status: 'Live', progress: 100,
       base: "Formerly Customer Master (still the name of the main customer list). Single source of truth — GSTIN, Incoterms, currency, payment terms, segment. Auto-populates all downstream forms. created_by/modified_by tracking. Restricted delete (mis@/shishir@ only). Case-insensitive, ranked search — matches contact name/email too.",
       notes: [
@@ -99,7 +102,7 @@ export function Blueprint() {
         ['October', "multi-site removed so each branch is its own customer, Customer Lead source tracking with one-step Promote and an MIS-only Merge that fills missing details, the 1 lakh promote threshold removed, up to 5 contact persons, the same GSTIN allowed for a different unit, and per-customer required dispatch documents (Invoice, LR, Eway Bill, COA, Supplier Portal)."],
         ['November', "one valid email per box with every To/CC checked before sending; a duplicate email is now a warning, not a block."],
       ],
-      entities: 'CUSTOMERS', records: cnt(totalCust, 'customers'), color: 'text-sN border-sN', bg: 'bg-sN' },
+      entities: 'CUSTOMERS', records: cnt(totalCust, 'customer', 'customers'), color: 'text-sN border-sN', bg: 'bg-sN' },
     { id: 'M05', name: 'Analytics', icon: '📊', status: 'Live', progress: 100,
       base: "Formerly Analytics Engine. 5 KPI cards (Avg E2Q Time, SLA Compliance, Win Rate, Total Line Items, Total Pipeline) and 4 chart panels: E2Q time by customer, conversion funnel (Enquiries → Quoted → Won → Ordered), enquiry sources, and SLA compliance by urgency. All computed live.",
       notes: [
@@ -117,14 +120,14 @@ export function Blueprint() {
       notes: [
         ['Not working yet', "the Gmail Integration tab's auto-import settings (on/off, labels, frequency) and the Integrations tab's Google Sheets URL and Drive folder can't be saved — app_settings has no columns for them (see the Integration Map). Units & Bank still has a letterhead upload, but the PDFs don't use it: the header is hardcoded (M06)."],
       ],
-      entities: 'APP_SETTINGS, COMPANY_UNITS, BANK_ACCOUNTS, AUTHORIZED_SIGNATORIES, TEAM_ROSTER', records: `${cnt(data.units.length, 'units')} · ${cnt(data.bankAccounts.length, 'bank accounts')} · ${cnt(data.signatories.length, 'signatories')} · ${cnt(data.roster.length, 'on roster')}`, color: 'text-sW border-sW', bg: 'bg-sW' },
+      entities: 'APP_SETTINGS, COMPANY_UNITS, BANK_ACCOUNTS, AUTHORIZED_SIGNATORIES, TEAM_ROSTER', records: `${cnt(data.units.length, 'unit', 'units')} · ${cnt(data.bankAccounts.length, 'bank account', 'bank accounts')} · ${cnt(data.signatories.length, 'signatory', 'signatories')} · ${cnt(data.roster.length, 'on roster')}`, color: 'text-sW border-sW', bg: 'bg-sW' },
     { id: 'M08', name: 'Follow-Ups', icon: '📞', status: 'Live', progress: 100,
       base: "Formerly Follow-Up CRM. Queue view: a split-panel Command Centre for quote follow-ups — log activity, schedule next steps and track overdue responses. Board view: every quote in its pipeline lane, coloured against the lane TAT set in Settings → Pipeline TAT.",
       notes: [
         ['July', "new Negotiation stage (explicit, not auto-advanced; own quick-action chips and 7-day TAT), tied to Quotation Negotiation Rounds."],
         ['November', "hidden from mum@ and accounts@."],
       ],
-      entities: 'FOLLOWUPS', records: cnt(liveCount('followups'), 'follow-ups'), color: 'text-sW border-sW', bg: 'bg-sW' },
+      entities: 'FOLLOWUPS', records: cnt(liveCount('followups'), 'follow-up', 'follow-ups'), color: 'text-sW border-sW', bg: 'bg-sW' },
     { id: 'M09', name: 'Sampling', icon: '🧪', status: 'Live', progress: 100,
       base: "Formerly Sampling Module. Sample tracker and log form, linked to the ENQ / Quote ref: multi-product samples per record, POD/COA/Lot No file uploads, a single-status lifecycle (pending → dispatched → delivered → approved/rejected) driving tab membership, tracking number + Sent By autocomplete, and a standardized Email Sample Dispatch template.",
       notes: [
@@ -134,7 +137,7 @@ export function Blueprint() {
         ['October', "thick scrollbar on the list."],
         ['November', "saved product names re-mapped to the product master list, and each sample now shows in exactly one status tab."],
       ],
-      entities: 'SAMPLES, SAMPLE_PRODUCTS', records: cnt(liveCount('samples'), 'samples') + ' · ' + cnt(liveCount('sample_products'), 'sample products'), color: 'text-[#0D9488] border-[#0D9488]', bg: 'bg-[#0D9488]' },
+      entities: 'SAMPLES, SAMPLE_PRODUCTS', records: cnt(liveCount('samples'), 'sample', 'samples') + ' · ' + cnt(liveCount('sample_products'), 'sample product', 'sample products'), color: 'text-[#0D9488] border-[#0D9488]', bg: 'bg-[#0D9488]' },
     { id: 'M10', name: 'Dispatch', icon: '🚚', status: 'Live', progress: 100,
       base: "Formerly Dispatch Control. Every order sent from Orders (with its SO number) runs through 11 steps, in rounds for partial dispatches, on a List view filtered by Delivery / Self Pickup / Direct Transporter / Warehouse Transfer. After pickup (Step 7) the drawer's Create Dispatch Entry button opens the full-page entry form, auto-filled with Customer & Contact, Delivery Terms and the lines still left to dispatch; an order can have several entries and keeps its Order No. and SO No. Each entry's line items, Insurance and Value are its own snapshot, independent of the order's confirmed totals. Click-to-expand line items with a Sub-Total/GST/Grand summary. Admin-only delete.",
       notes: [
@@ -143,14 +146,14 @@ export function Blueprint() {
         ['October', "Step 6 opens the DO form as a full page and completes on the DO email; on Oct 19 the board became a List view (step tiles, progress dots, actions in a drawer) with Ordered/Dispatched/Remaining, Partially Dispatched and Delivered tabs; Steps 8 to 10 became manual with prerequisites (invoice no., LR, email), customers' required documents block Save, deleting an entry restarts its round and removes its DOs with stock put back, and a new Step 9 Send Invoice to Bhiwandi made it 11 steps."],
         ['November', "Undo of Step 6 deletes the round's DOs, Step 11 Send through WhatsApp, Direct Delivery (skips Step 7, LR optional), Direct Transporter and Warehouse Transfer types, Step 9 skipped for Wada DOs, order-card Delete removes an order from Dispatch, auto-Delivered orders, and an editable Notes from Management box in the drawer."],
       ],
-      entities: 'DISPATCH_ENTRIES', records: cnt(totalDispatch, 'dispatch entries') + ' · ' + cnt(deliveryDispatch, 'delivery') + ' · ' + cnt(selfPickupDispatch, 'self pickup'), color: 'text-[#4F46E5] border-[#4F46E5]', bg: 'bg-[#4F46E5]' },
+      entities: 'DISPATCH_ENTRIES', records: cnt(totalDispatch, 'dispatch entry', 'dispatch entries') + ' · ' + cnt(deliveryDispatch, 'delivery') + ' · ' + cnt(selfPickupDispatch, 'self pickup'), color: 'text-[#4F46E5] border-[#4F46E5]', bg: 'bg-[#4F46E5]' },
     { id: 'M11', name: 'Tickets', icon: '🎫', status: 'Live', progress: 100,
       base: "Internal issue-tracking for staff to report problems with any module (Enquiry/Quotation/Order/Dispatch/Customer/Sampling/Other). Same /tickets route for everyone: a split-panel Raise a Ticket view (form + My Tickets) for regular staff, or the full Ticket Resolver register — sortable columns, status tabs (All/Open/In Progress/Resolved/Closed), free-text search — for admins, gated by email (ADMIN_EMAILS), independent of the doer identity used for KPI attribution. Optional attachment (PDF/JPEG/PNG/WEBP) with inline image preview and download in the slide-in Detail Panel. Resolution workflow: a resolution note, with resolvedBy stamped when a ticket is resolved.",
       notes: [
         ['August', "launched with a status dropdown and a Mark Resolved action."],
         ['November', "an owner-edit feature was added and removed the same day, so ticket content is never editable; status moves by one-click buttons in strict order (Open, In Progress, Resolved, Closed), the resolution note is optional, and the All tab is first with Open as the default."],
       ],
-      entities: 'TICKETS', records: cnt(totalTickets, 'tickets') + ' · ' + cnt(openTickets, 'open'), color: 'text-[#DB2777] border-[#DB2777]', bg: 'bg-[#DB2777]' },
+      entities: 'TICKETS', records: cnt(totalTickets, 'ticket', 'tickets') + ' · ' + cnt(openTickets, 'open'), color: 'text-[#DB2777] border-[#DB2777]', bg: 'bg-[#DB2777]' },
     { id: 'M12', name: 'History', icon: '📜', status: 'Live', progress: 100,
       base: "Formerly History Log. System-wide audit trail of every insert/update/delete performed through the app, written by application code (a shared logActivity() helper) rather than DB triggers — modeled directly on the WADA / Himalaya Terpene Quality & Lab System's own activity_log table. Hard-scoped to an allowlist of CRM modules (Enquiries, Quotations, Orders, Customers, Follow-Ups, Sampling, plus Signatories/Team Roster/Company Units/Bank Accounts, Dispatch Board step clicks and Stock Movements DO emails); the separate FMS workspace (formerly /production) is deliberately excluded. Server-side paginated (50/page) with Module and Staff filters, a From/To date range, and a debounced search across Customer Name and Module No. (e.g. 'ORD-2026-476'). Expandable row shows a field-by-field Old→New diff for updates, or a full-row snapshot for inserts/deletes.",
       notes: [
@@ -158,7 +161,7 @@ export function Blueprint() {
         ['October', "Outward DO Email to Client sends are logged under Stock Movements."],
         ['November', "Enquiry, Quotation and Follow-Up history hidden from mum@ and accounts@."],
       ],
-      entities: 'ACTIVITY_LOG', records: cnt(liveCount('activity_log'), 'log entries'), color: 'text-[#475569] border-[#475569]', bg: 'bg-[#475569]' },
+      entities: 'ACTIVITY_LOG', records: cnt(liveCount('activity_log'), 'log entry', 'log entries'), color: 'text-[#475569] border-[#475569]', bg: 'bg-[#475569]' },
     { id: 'M13', name: 'Stock Register', icon: '🏷️', status: 'Live', progress: 100,
       base: "Lot-wise raw-material stock ledger by godown (Hariom / Reliable / Swastik / Balaji): Lot No, Factory Lot Number, Product Code/Name, Inward Date, Sample Off, COA (clickable PDFs from Supabase Storage), Opening Stock, per-godown barrel counts, Packing, MOU, Packing Type, Total Quantity, Make and Remark. Quantities are read-only — stock only changes through Stock Movements (Inward adds/updates a lot, Outward reduces it, a lot is removed when it reaches zero).",
       notes: [
@@ -166,7 +169,7 @@ export function Blueprint() {
         ['October', "on Oct 6 Stockbook was renamed Stock Summary, then became Stock Register with two tabs, Stock Summary (the lot ledger) and Stock Book (inward entries); old /stock-summary links redirect, and stock can no longer go below zero."],
         ['November', "COA-missing cards with an add-COA popup (admins can replace or remove a COA), warehouse filter pills with a totals row, COA not required for Tops/Residue, and a Download CSV button."],
       ],
-      entities: 'STOCK_LOTS', records: cnt(liveCount('stock_lots'), 'lots'), color: 'text-[#B45309] border-[#B45309]', bg: 'bg-[#B45309]' },
+      entities: 'STOCK_LOTS', records: cnt(liveCount('stock_lots'), 'lot', 'lots'), color: 'text-[#B45309] border-[#B45309]', bg: 'bg-[#B45309]' },
     { id: 'M14', name: 'Stock Movements', icon: '🔄', status: 'Live', progress: 100,
       base: "Inward, Outward (Delivery Orders) and Finished Lots tabs. Inward: full-page New Inward form (Inward Date, Warehouse, Product Name with auto Product Code, No of Barrels x Packing = auto Total Quantity, MOU, Packing Type, Factory Lot Number, Sample Off Yes/No, COA picker) that creates or updates the lot. Outward: Delivery Order form auto-filled from the lot, warehouse-prefixed unique DO Numbers, Party Name from customers with Transporter and Fulfilment Type auto-filled, and Email to Client with warehouse-specific pickup details.",
       notes: [
@@ -174,7 +177,7 @@ export function Blueprint() {
         ['October', "Outward got Saved / Email Sent tabs, the DO form takes packing, type and MOU from the lot (only barrels editable), saves the order's Billing Name and links to the order and dispatch round, and never takes more stock than a warehouse has."],
         ['November', "one DO with many product lines (several lots per order line), DO numbers continue each warehouse's manual sequence, a Wada no-stock warehouse with W- numbers, one Outward row per DO, JPEG download and JPEG-only email, Direct Transporter and Warehouse Transfer types, and a lot picker that searches by Product Name."],
       ],
-      entities: 'STOCK_MOVEMENTS', records: cnt(liveCount('stock_movements'), 'movements'), color: 'text-[#0369A1] border-[#0369A1]', bg: 'bg-[#0369A1]' },
+      entities: 'STOCK_MOVEMENTS', records: cnt(liveCount('stock_movements'), 'movement', 'movements'), color: 'text-[#0369A1] border-[#0369A1]', bg: 'bg-[#0369A1]' },
     { id: 'M15', name: 'FMS Workspace', icon: '🗂️', status: 'Live', progress: 100,
       base: "Its own workspace (route /fms, reached from the FMS pill in the topbar) with its own layout and sidebar: workflows (steps with what/how, TAT and owner), workflow runs, one-off and recurring tasks, a coordinator view, team and person pages, a weekly MIS score with green/amber limits, and admin pages for users (PIN login) and work-hour/holiday settings.",
       notes: [
@@ -187,14 +190,14 @@ export function Blueprint() {
       notes: [
         ['November', "became the master list on Nov 14; old saved names were re-mapped to the list and Grade/Spec were removed; strict again from Nov 19, when a Billing Name column was added to line items with HSN taken from it."],
       ],
-      entities: 'PRODUCT_CATALOG', records: cnt(liveCount('product_catalog'), 'products'), color: 'text-[#65A30D] border-[#65A30D]', bg: 'bg-[#65A30D]' },
+      entities: 'PRODUCT_CATALOG', records: cnt(liveCount('product_catalog'), 'product', 'products'), color: 'text-[#65A30D] border-[#65A30D]', bg: 'bg-[#65A30D]' },
     { id: 'M17', name: 'Customer Intel', icon: '🧠', status: 'Live', progress: 100,
       base: "The Customer Intel Board, behind the PIN set in Settings → Intelligence. Three views: By Customer (Customer Master ranked by pipeline, win rate or enquiries, with KPIs, a conversion funnel and 6-month revenue; leads left out), By Product and All Quotations.",
       notes: [
         ['November', "new By Product view (Nov 28), built from Tally sales data and replacing the Product_Dashboard Google Sheet: pick a product to see every customer who buys it, with kg per financial year, buying pattern and status days. Tally company and product names are matched through name map tables. mum@ and accounts@ see only By Customer, with Won Revenue and GSTIN."],
       ],
       // tally_sales is readable only by DASHBOARD_EMAILS logins, so others see "—".
-      entities: 'TALLY_SALES, CUSTOMER_NAME_MAP, PRODUCT_NAME_MAP', records: cnt(liveCount('tally_sales'), 'Tally sales rows'), color: 'text-[#0F766E] border-[#0F766E]', bg: 'bg-[#0F766E]' },
+      entities: 'TALLY_SALES, CUSTOMER_NAME_MAP, PRODUCT_NAME_MAP', records: cnt(liveCount('tally_sales'), 'Tally sales row', 'Tally sales rows'), color: 'text-[#0F766E] border-[#0F766E]', bg: 'bg-[#0F766E]' },
     { id: 'M18', name: 'Dashboard', icon: '🏠', status: 'Live', progress: 100,
       base: "The home page. Overview tab: 5 KPI cards (Avg E2Q Time, Open Pipeline, Q→O Conversion, Quotes Sent, Quote Value), Needs Attention, Open Quote Value by Customer, Recent Enquiries and Recent Quotations, and the sales pipeline funnel. This Week tab: open enquiries, quotes pending PO and orders processing, the week's activity feed, and follow-ups due / overdue enquiries / quotes awaiting decision / orders due lists. Calendar tab: a week of follow-ups due, overdue enquiries, order deliveries and quotes awaiting PO. Today tab: the Daily Snapshot.",
       notes: [
@@ -210,10 +213,10 @@ export function Blueprint() {
       ],
       entities: 'TEAM_ROSTER + computed from ENQUIRIES, QUOTES, FOLLOWUPS, ORDERS', records: cnt(data.roster.filter(m => m.active).length, 'active on Team Roster'), color: 'text-[#C026D3] border-[#C026D3]', bg: 'bg-[#C026D3]' },
     { id: 'M20', name: 'System Plan', icon: '🧭', status: 'Live', progress: 100,
-      base: "This page (route /blueprint; its heading still reads System Blueprint): KPI strip, implementation timeline by month, the Enter Once, Use Everywhere flow, this Module Registry, the Data Schema with live row counts, Integration Map, Phased Build Roadmap, functional requirements per module and the tech stack. Export Blueprint prints it.",
+      base: "This page (route /blueprint): KPI strip, implementation timeline by month, the Enter Once, Use Everywhere flow, this Module Registry, the Data Schema with live row counts, Integration Map, Phased Build Roadmap, functional requirements per module and the tech stack. Export System Plan prints it.",
       notes: [
         ['August', "month-by-week build history accordion added to the roadmap."],
-        ['November', "brought up to date through November, with live record counts, real column names and a corrected Integration Map."],
+        ['December (in progress)', "brought up to date through November, with live record counts, real column names and a corrected Integration Map."],
       ],
       entities: 'Computed from all modules', records: 'Timeline · Registry · Schema · Integrations · Roadmap', color: 'text-[#57534E] border-[#57534E]', bg: 'bg-[#57534E]' },
   ];
@@ -239,7 +242,7 @@ export function Blueprint() {
     { module: "Customer Intel", status: '✅ Live', features: ["PIN-gated (Settings → Intelligence)", "By Customer: ranked by pipeline / win rate / enquiries, KPIs, conversion funnel, 6-month revenue", "All Quotations view", "By Product view from Tally sales (Nov 28), replaces the Product_Dashboard sheet", "Pick a product, see every customer who buys it", "kg per financial year, buying pattern and status days", "Tally names matched via customer / product name maps", "mum@ / accounts@: By Customer only (Nov)"] },
     { module: "Settings", status: '✅ Live', features: ["Units & Bank: company units, signature image, bank accounts", "Signatories + default PDF signatory", "Product Catalog (product master list)", "Pipeline TAT: days + hours and owner role per lane", "Team Roster (doers + roles)", "Intelligence PIN, also guarding Team Roster / Pipeline TAT / Integrations", "Replay App Tour", "Gmail auto-import + Google Sheets settings can't be saved yet (no app_settings columns)", "Pricing Mechanism placeholder"] },
     { module: "Doer KPI", status: '✅ Live', features: ["Scorecards per active Team Roster doer, last 30 days vs the 30 before", "Role-specific main + secondary metrics, weighted composite", "Team pulse: volume, on-time, due next 7 days, win rate", "Warning flags, trend chart, bulk-log panel", "Detail page per doer with work history", "Shared logins excluded (Aug)", "mum@ / accounts@: orders-per-person table only (Nov)"] },
-    { module: "System Plan", status: '✅ Live', features: ["KPI strip and monthly implementation timeline", "Core Principle flow", "Module Registry with live record counts", "Data Schema with live row counts", "Integration Map and Phased Build Roadmap", "Functional requirements per module", "Export Blueprint (print)"] },
+    { module: "System Plan", status: '✅ Live', features: ["KPI strip and monthly implementation timeline", "Core Principle flow", "Module Registry with live record counts", "Data Schema with live row counts", "Integration Map and Phased Build Roadmap", "Functional requirements per module", "Export System Plan (print)"] },
   ];
 
   const schema: { table: string; cols: string[]; pk: string; fk: string; rows: number | null }[] = [
@@ -304,7 +307,7 @@ export function Blueprint() {
   // login can't count (FMS always; Tally for non-DASHBOARD_EMAILS; Enq/Quote for mum@/accounts@).
   const dataEntitiesDelta = !countsLoaded
     ? '— records'
-    : `${totalRecords.toLocaleString('en-IN')} records${notCounted ? ` · ${notCounted} not countable` : ''}`;
+    : `${cnt(totalRecords, 'record', 'records')}${notCounted ? ` · ${notCounted} not countable` : ''}`;
 
   const integrations = [
     // Integration Map as of Nov 30, 2026 — checked against the code and package.json (unused
@@ -688,7 +691,7 @@ export function Blueprint() {
   const nextPhase = phases.find(p => p.status !== 'Complete');
   const buildProgressDelta = nextPhase
     ? `${nextPhase.tag} in pipeline`
-    : `${phases.length}/${phases.length} phases complete`;
+    : `${phases.length}/${phases.length} ${plural(phases.length, 'phase', 'phases')} complete`;
 
   // Fixes the trailing-row gap in the Functional Requirements 4-col grid when
   // requirementsByModule.length isn't a multiple of 4 (see render below).
@@ -714,12 +717,12 @@ export function Blueprint() {
         <div className="flex justify-between items-start">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">System Architecture</div>
-            <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight mb-2">System <em className="italic text-red-mrt">Blueprint</em></h1>
+            <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight mb-2">System <em className="italic text-red-mrt">Plan</em></h1>
             <p className="text-xs text-g500 font-light max-w-2xl">Complete module registry, React architecture, integrations, SLA engine, and phased roadmap for the Himalaya TerpenesEQ System.</p>
           </div>
           <div className="flex gap-2">
             <Button variant="secondary" className={canSeeEnqQuote ? undefined : 'hidden'} onClick={() => navigate('/analytics')}>← Analytics</Button>
-            <Button variant="primary" onClick={() => window.print()}>Export Blueprint</Button>
+            <Button variant="primary" onClick={() => window.print()}>Export System Plan</Button>
           </div>
         </div>
       </div>
@@ -840,7 +843,7 @@ export function Blueprint() {
         {/* MODULE REGISTRY */}
         <div className="bg-white border border-g200">
           <div className="p-[11px_18px] border-b border-g200 flex justify-between items-center">
-            <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">📦 Module Registry — {modules.length} Modules</span>
+            <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">📦 Module Registry — {cnt(modules.length, 'Module', 'Modules')}</span>
             <span className="text-[11px] text-g500">{modules.filter(m => m.status === 'Live').length} Live · {modules.filter(m => m.status !== 'Live').length} Planned</span>
           </div>
           <div className="p-4 grid grid-cols-2 gap-3">
@@ -912,7 +915,7 @@ export function Blueprint() {
         {/* DATA SCHEMA */}
         <div className="bg-white border border-g200">
           <div className="p-[11px_18px] border-b border-g200 flex justify-between items-center">
-            <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">🗄️ Data Schema — {schema.length} Entities</span>
+            <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">🗄️ Data Schema — {cnt(schema.length, 'Entity', 'Entities')}</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-[12.5px] border-collapse">
