@@ -536,7 +536,7 @@ export function Blueprint() {
       { module: "Stock Register", text: "got COA cards, totals and CSV." },
       { module: "Data loading", text: "every table now loads past the 1000-row limit." },
     ] },
-    { date: "December 2026", done: false, event: "In progress — Bhiwandi Godown, Phone Layouts & Accuracy Fixes", parts: [
+    { date: "December 2026", done: false, event: "In progress — Bhiwandi Godown, Mobile Layout & Accuracy Fixes", parts: [
       { module: "Bhiwandi (new)", text: "godown outward steps per DO (9 steps with TAT and a late-steps badge), Self Pickup / Delivery tabs, Undo and remove-from-module, vehicle number at Step 3 (own Step 3 title for Self Pickup), Step 4/5 Not OK → Step 6 → re-check, Step 5 sticker + full barrel photos, LR upload at Step 9; the bhiwandi@ login sees only this module." },
       { module: "Mobile layout", text: "mobile layouts across the app — sidebar drawer and topbar, login, Dashboard, Enquiries / Quotations / Orders, Dispatch, Customers and Leads, Stock Register / Movements, Sampling, Follow-Ups, Tickets, History, Doer KPI, Customer Intel, Analytics, the main forms and the FMS workspace." },
       { module: "Customer Intel", text: "By Product renamed Product Dashboard, a new Customer Dashboard, both visible to mis@ only." },
