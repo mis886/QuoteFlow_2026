@@ -1172,34 +1172,40 @@ export function Blueprint() {
         {/* TECH STACK */}
         <div className="grid grid-cols-3 gap-3.5">
           <div className="bg-white border border-g200 p-[16px_18px]">
-            <div className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt mb-[10px]">Frontend Typography</div>
+            {/* Checked against package.json, src/index.css and the code on Dec 4, 2026 — same
+                facts as the Integration Map above. "(Dec)" = after Nov 30. */}
+            <div className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt mb-[10px]">Frontend</div>
             <div className="text-[12px] text-g600 leading-[1.8]">
-              <div><strong className="text-blk">Display:</strong> Instrument Serif</div>
+              <div><strong className="text-blk">Display:</strong> El Messiri (headings)</div>
               <div><strong className="text-blk">Body:</strong> Outfit</div>
               <div><strong className="text-blk">Mono:</strong> JetBrains Mono</div>
-              <div className="mt-2 border-t border-g100 pt-2"><strong className="text-blk">React 18</strong> + Vite</div>
-              <div><strong className="text-blk">Tailwind CSS</strong></div>
+              <div className="mt-2 border-t border-g100 pt-2"><strong className="text-blk">React 19</strong> + Vite 6, TypeScript 5.8</div>
+              <div><strong className="text-blk">Tailwind CSS 4</strong></div>
+              <div><strong className="text-blk">Recharts</strong> — charts · <strong className="text-blk">Lucide</strong> — icons</div>
+              <div><strong className="text-blk">Mobile layout</strong> — across the app (Dec); desktop-first before</div>
             </div>
           </div>
           <div className="bg-white border border-g200 p-[16px_18px]">
             <div className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-sQ mb-[10px]">Backend & Storage</div>
             <div className="text-[12px] text-g600 leading-[1.8]">
-              <div><strong className="text-blk">Supabase</strong> — PostgreSQL DB</div>
-              <div><strong className="text-blk">Supabase Storage</strong> — File S3</div>
-              <div><strong className="text-blk">Local Engine</strong> — Browser Cache fallback</div>
-              <div><strong className="text-blk">jsPDF</strong> — PDF &amp; DOCX Generation</div>
-              <div className="mt-2 border-t border-g100 pt-2"><strong className="text-blk">GitHub Actions + Wrangler</strong> — CI/CD, direct Cloudflare deploy</div>
-              <div><strong className="text-blk">product_catalog</strong> — moved from hardcoded JS list to a real Supabase table</div>
+              <div><strong className="text-blk">Supabase PostgreSQL</strong> — all business data; DO and dispatch-delete logic as database functions</div>
+              <div><strong className="text-blk">Supabase Auth</strong> — Google sign-in, company-domain check</div>
+              <div><strong className="text-blk">Supabase Storage</strong> — attachments, POD / COA, PO and dispatch documents</div>
+              <div><strong className="text-blk">Supabase Edge Functions</strong> — fms (FMS workspace); gmail (email sending, Dec)</div>
+              <div><strong className="text-blk">product_catalog</strong> — the master product list, a Supabase table</div>
+              <div className="mt-2 border-t border-g100 pt-2"><strong className="text-blk">Cloudflare</strong> — builds and deploys from GitHub main on every push (since Oct 13)</div>
+              <div><strong className="text-blk">Cloudflare Worker</strong> — daily MIS report, Mon–Sat 7 PM</div>
+              <div><strong className="text-blk">Browser storage</strong> — only small per-browser settings (sales@ pick, tour flag, ticket draft)</div>
             </div>
           </div>
           <div className="bg-white border border-g200 p-[16px_18px]">
             <div className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-sW mb-[10px]">Architecture</div>
             <div className="text-[12px] text-g600 leading-[1.8]">
-              <div><strong className="text-blk">React Router</strong> — Single Page App</div>
-              <div><strong className="text-blk">Context API</strong> — Realtime State</div>
-              <div><strong className="text-blk">Migrations</strong> — supabase/migrations, timestamped &amp; CLI-managed</div>
-              <div><strong className="text-blk">Event-Driven</strong> — SLA Engine</div>
-              <div><strong className="text-blk">Responsive</strong> — Desktop First</div>
+              <div><strong className="text-blk">React Router 7</strong> — single-page app; /fms has its own layout</div>
+              <div><strong className="text-blk">Central store</strong> (React Context) — loads all CRM data at sign-in, updates screens after each save; no realtime push</div>
+              <div><strong className="text-blk">Documents in the browser</strong> — jsPDF + AutoTable (PDFs), docx (Word), pdf.js (DO JPEG, RFQ reading)</div>
+              <div><strong className="text-blk">SLA rules</strong> — urgency targets and one shared response-time calculation (lib/sla.ts), worked out in the browser</div>
+              <div><strong className="text-blk">Migrations</strong> — supabase/migrations: a written record of every schema change, applied by hand (no CLI runner)</div>
             </div>
           </div>
         </div>
