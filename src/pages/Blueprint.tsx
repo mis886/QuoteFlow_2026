@@ -48,6 +48,7 @@ export function Blueprint() {
   useEffect(() => {
     let alive = true;
     const tables = ['followups', 'samples', 'sample_products', 'product_catalog', 'activity_log', 'stock_lots', 'stock_movements', 'dispatch_steps',
+      'app_settings', 'packing_types', 'coa_document', 'sample_status_history', 'po_submissions',
       ...(canSeeDashboards ? ['tally_sales', 'customer_name_map', 'product_name_map', 'tally_sync_log'] : [])];
     Promise.all(tables.map(async table => {
       try {
@@ -275,11 +276,24 @@ export function Blueprint() {
     { table: 'STOCK_LOTS', cols: ['id', 'wh_lot_no', 'fact_lot_no', 'product_code', 'product_name', 'inward_date', 'sample_off', 'coa_file', 'coa_url', 'qty_hariom', 'qty_reliable', 'qty_swastik', 'qty_balaji', 'no_of_barrels', 'mou', 'packing_type', 'quantity', 'make', 'remark', 'is_finished'], pk: 'id', fk: '—', rows: liveCount('stock_lots') },
     { table: 'STOCK_MOVEMENTS', cols: ['id', 'type', 'warehouse', 'wh_lot_no', 'fact_lot_no', 'product_name', 'inward_date', 'no_of_barrels', 'mou', 'packing_type', 'total_qty', 'do_number', 'party_name', 'transporter', 'fulfilment_type', 'sample_off', 'coa_url', 'created_by', 'updated_by', 'email_sent_at', 'billing_name', 'order_id', 'dispatch_round', 'do_line_no', 'order_line_seq', 'product_code'], pk: 'id', fk: 'wh_lot_no → STOCK_LOTS.wh_lot_no / order_id → ORDERS.id', rows: liveCount('stock_movements') },
     { table: 'DISPATCH_STEPS', cols: ['id', 'order_id', 'round', 'step_no', 'status', 'planned_at', 'done_at', 'done_by', 'remark', 'entry_id'], pk: 'id', fk: 'order_id → ORDERS.id / entry_id → DISPATCH_ENTRIES.id', rows: liveCount('dispatch_steps') },
+    // Settings, reference and supporting tables (all in use by Nov 30, 2026; columns as in the
+    // live database). Signatories / units / bank accounts / roster are loaded in full by the
+    // central store, so their counts come from `data`; the rest use liveCount() above.
+    { table: 'APP_SETTINGS', cols: ['id', 'header_url', 'sig_name', 'sig_des', 'sig_phone', 'sig_url', 'bank_name', 'bank_acc', 'bank_ifsc', 'bank_swift', 'updated_at', 'pipeline_tat', 'pipeline_tat_h', 'signatory_name', 'signatory_title', 'signatory_phone'], pk: 'id', fk: '—', rows: liveCount('app_settings') },
+    { table: 'AUTHORIZED_SIGNATORIES', cols: ['id', 'name', 'designation', 'phone', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: '—', rows: data.signatories.length },
+    { table: 'COMPANY_UNITS', cols: ['id', 'name', 'gstin', 'address', 'signatory_id', 'header_url', 'sig_url', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: 'signatory_id → AUTHORIZED_SIGNATORIES.id', rows: data.units.length },
+    { table: 'BANK_ACCOUNTS', cols: ['id', 'unit_id', 'beneficiary', 'bank_name', 'branch_address', 'account_no', 'ifsc', 'branch_code', 'micr', 'swift', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: 'unit_id → COMPANY_UNITS.id', rows: data.bankAccounts.length },
+    { table: 'TEAM_ROSTER', cols: ['email', 'role', 'display_name', 'active', 'aliases', 'password_hash', 'created_at', 'updated_at', 'gmail_refresh_token'], pk: 'email + role + display_name', fk: '—', rows: data.roster.length },
+    { table: 'PACKING_TYPES', cols: ['id', 'name', 'created_at', 'sort_order'], pk: 'id', fk: '—', rows: liveCount('packing_types') },
+    { table: 'COA_DOCUMENT', cols: ['id', 'product_name', 'lot_no', 'doc_type', 'file_name', 'storage_path', 'file_size', 'uploaded_by', 'notes', 'created_at'], pk: 'id', fk: '— (matched by product_name + lot_no)', rows: liveCount('coa_document') },
+    { table: 'SAMPLE_STATUS_HISTORY', cols: ['id', 'sample_id', 'status', 'changed_at'], pk: 'id', fk: 'sample_id → SAMPLES.id', rows: liveCount('sample_status_history') },
+    { table: 'PO_SUBMISSIONS', cols: ['id', 'quote_id', 'storage_path', 'linked', 'created_at'], pk: 'id', fk: '— (quote_id holds a QUOTES.id, no constraint)', rows: liveCount('po_submissions') },
     // October/November 2026 tables. FMS_* rows: null ("—") — only the `fms` edge function
     // can read them. Tally tables: counted for DASHBOARD_EMAILS logins only (RLS).
     { table: 'FMS_USERS', cols: ['id', 'emp_code', 'name', 'email', 'role', 'is_coordinator', 'can_create_workflows', 'manager_id', 'active', 'pin_hash', 'must_change_pin', 'last_login_at'], pk: 'id', fk: 'manager_id → FMS_USERS.id', rows: null },
     { table: 'FMS_WORKFLOWS', cols: ['id', 'name', 'description', 'status', 'start_access', 'created_by', 'created_at', 'updated_at'], pk: 'id', fk: 'created_by → FMS_USERS.id', rows: null },
     { table: 'FMS_WORKFLOW_STEPS', cols: ['id', 'workflow_id', 'position', 'what', 'how', 'tat_minutes', 'owner_id'], pk: 'id', fk: 'workflow_id → FMS_WORKFLOWS.id', rows: null },
+    { table: 'FMS_WORKFLOW_STARTERS', cols: ['workflow_id', 'user_id'], pk: 'workflow_id + user_id', fk: 'workflow_id → FMS_WORKFLOWS.id / user_id → FMS_USERS.id', rows: null },
     { table: 'FMS_WORKFLOW_INSTANCES', cols: ['id', 'workflow_id', 'workflow_name', 'reference', 'status', 'started_by', 'started_at', 'completed_at', 'cancelled_reason'], pk: 'id', fk: 'workflow_id → FMS_WORKFLOWS.id', rows: null },
     { table: 'FMS_TASKS', cols: ['id', 'source', 'title', 'instructions', 'owner_id', 'scored_owner_id', 'assigned_by', 'status', 'counts_in_mis', 'tat_minutes', 'released_at', 'due_at', 'completed_at', 'remarks', 'instance_id', 'step_id', 'seq', 'template_id', 'occurrence_date'], pk: 'id', fk: 'instance_id → FMS_WORKFLOW_INSTANCES.id / template_id → FMS_RECURRING_TEMPLATES.id', rows: null },
     { table: 'FMS_RECURRING_TEMPLATES', cols: ['id', 'title', 'instructions', 'owner_id', 'created_by', 'weekdays', 'due_minute', 'active', 'created_at'], pk: 'id', fk: 'owner_id → FMS_USERS.id', rows: null },
@@ -296,6 +310,15 @@ export function Blueprint() {
   // login, still loading, or Enq/Quote rows hidden from mum@ / accounts@).
   const shownRows = (s: (typeof schema)[number]): number | null =>
     (!canSeeEnqQuote && /^(ENQ|QUOTE)/.test(s.table)) ? null : s.rows;
+  // Why a row shows "—" (tooltip on the dash; the same text sits under the table).
+  const FMS_DASH_NOTE = "FMS tables are only readable by the FMS server, so they can't be counted here.";
+  const TALLY_DASH_NOTE = "Tally tables are readable only by the logins that can see the Tally dashboards, so this login can't count them.";
+  const isTallyTable = (t: string) => /^(TALLY_|CUSTOMER_NAME_MAP|PRODUCT_NAME_MAP)/.test(t);
+  const dashReason = (s: (typeof schema)[number]): string =>
+    s.table.startsWith('FMS_') ? FMS_DASH_NOTE
+      : isTallyTable(s.table) && !canSeeDashboards ? TALLY_DASH_NOTE
+      : !canSeeEnqQuote && /^(ENQ|QUOTE)/.test(s.table) ? 'Enquiry and quotation data is hidden for this login.'
+      : 'Still loading, or the count could not be read.';
   // Data Entities KPI: real tables only — the 3 "items (JSON)" rows are lists stored
   // inside enquiries / quotes / orders (they're in Line Items Tracked instead).
   const realTables = schema.filter(s => !s.table.endsWith('(JSON)'));
@@ -915,7 +938,7 @@ export function Blueprint() {
         {/* DATA SCHEMA */}
         <div className="bg-white border border-g200">
           <div className="p-[11px_18px] border-b border-g200 flex justify-between items-center">
-            <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">🗄️ Data Schema — {cnt(schema.length, 'Entity', 'Entities')}</span>
+            <span className="font-mono text-[9px] font-bold tracking-[2.5px] uppercase text-g500">🗄️ Data Schema — {cnt(realTables.length, 'table', 'tables')} + {cnt(jsonLists, 'JSON list', 'JSON lists')}</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-[12.5px] border-collapse">
@@ -945,11 +968,19 @@ export function Blueprint() {
                     </td>
                     <td className="p-[10px_13px] font-mono text-[10px] text-sQ font-bold">{s.pk}</td>
                     <td className="p-[10px_13px] font-mono text-[10px] text-g500">{s.fk}</td>
-                    <td className="p-[10px_13px] text-right font-mono font-bold">{shownRows(s) ?? '—'}</td>
+                    <td className="p-[10px_13px] text-right font-mono font-bold">
+                      {shownRows(s) == null
+                        ? <span title={dashReason(s)} className="cursor-help">—</span>
+                        : shownRows(s)!.toLocaleString('en-IN')}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="px-[13px] py-2.5 border-t border-g100 text-[11px] text-g500 leading-snug space-y-0.5">
+            <div><strong className="font-mono text-g700">—</strong> {FMS_DASH_NOTE}</div>
+            <div><strong className="font-mono text-g700">—</strong> {TALLY_DASH_NOTE.replace('this login', 'other logins')} (TALLY_SALES, the two name maps and TALLY_SYNC_LOG)</div>
           </div>
         </div>
 
