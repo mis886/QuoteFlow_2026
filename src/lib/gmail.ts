@@ -1,6 +1,9 @@
-// Gmail API via Google Identity Services (browser OAuth2 – no backend needed)
-// Requires VITE_GOOGLE_CLIENT_ID + VITE_GOOGLE_CLIENT_SECRET in Cloudflare Pages env vars.
-// VITE_GOOGLE_CLIENT_SECRET is exposed in the JS bundle; acceptable for an internal-only tool.
+// Gmail for EnqBoss.
+// SENDING (2026-12-04, security fix): emails are built here exactly as before, then sent by
+// the `gmail` Supabase edge function (supabase/functions/gmail). The Google client secret and
+// the saved Gmail permissions (team_roster.gmail_refresh_token) live only on the server; the
+// browser only needs VITE_GOOGLE_CLIENT_ID (public) to show Google's one-time connect popup.
+// READING (enquiry auto-import, legacy): Google's browser-only token popup, no secret needed.
 
 import { supabase } from './supabase';
 
@@ -74,108 +77,21 @@ function signInPopupError(err: any, who: string): Error {
   return new Error(`Google sign-in for ${who} did not finish (${type || err?.message || 'unknown reason'}). Click Send again.`);
 }
 
-// ── Per-user in-memory access token cache ────────────────────────────────────
-// Keyed by lowercase email. Cleared on page refresh; DB refresh tokens persist.
-const _userTokenCache = new Map<string, { token: string; expiry: number }>();
-
-export function hasActiveToken(email?: string): boolean {
-  if (email) {
-    const c = _userTokenCache.get(email.toLowerCase());
-    return !!c && Date.now() < c.expiry;
-  }
-  // Legacy: check any cached token (used by the sync status indicator)
-  for (const c of _userTokenCache.values()) {
-    if (Date.now() < c.expiry) return true;
-  }
-  return false;
-}
-
-function cacheUserToken(email: string, token: string, expiresIn: number) {
-  _userTokenCache.set(email.toLowerCase(), { token, expiry: Date.now() + expiresIn * 1000 - 60_000 });
-}
-
-// ── Token exchange helpers (call Google's token endpoint from browser) ────────
-function googleTokenError(data: any, fallback: string): Error {
-  const e = new Error(data.error_description ?? data.error ?? fallback);
-  (e as any).code = data.error; // e.g. 'invalid_client', 'invalid_grant'
-  return e;
-}
-
-async function exchangeCodeForTokens(code: string): Promise<{ access_token: string; refresh_token?: string; expires_in: number }> {
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string;
-  const clientSecret = import.meta.env.VITE_GOOGLE_CLIENT_SECRET as string;
-  if (!clientSecret) throw new Error('VITE_GOOGLE_CLIENT_SECRET is not configured. Add it to Cloudflare Pages environment variables.');
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: 'postmessage', grant_type: 'authorization_code' }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw googleTokenError(data, `Token exchange failed ${res.status}`);
-  return data;
-}
-
-async function exchangeRefreshToken(refreshToken: string): Promise<{ access_token: string; expires_in: number }> {
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string;
-  const clientSecret = import.meta.env.VITE_GOOGLE_CLIENT_SECRET as string;
-  if (!clientSecret) throw new Error('VITE_GOOGLE_CLIENT_SECRET is not configured.');
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ refresh_token: refreshToken, client_id: clientId, client_secret: clientSecret, grant_type: 'refresh_token' }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw googleTokenError(data, `Token refresh failed ${res.status}`);
-  return data;
-}
-
-// ── Per-user access token: DB refresh token → in-memory access token ─────────
-// Flow: in-memory cache → DB refresh token → full OAuth code flow (popup once).
-export async function getAccessTokenForUser(userEmail: string): Promise<string> {
-  const emailKey = userEmail.toLowerCase();
-
-  // 1. In-memory cache
-  const cached = _userTokenCache.get(emailKey);
-  if (cached && Date.now() < cached.expiry) return cached.token;
-
-  // 2. Check team_roster for a stored refresh token. A shared mailbox (e.g.
-  // sales@) can now have multiple roster rows (one per person covering it);
-  // the token is a property of the mailbox, not the person, and the writes
-  // below already update every matching row in lockstep — so any row with a
-  // non-null token is as good as any other.
-  const { data: rows } = await supabase
-    .from('team_roster')
-    .select('gmail_refresh_token')
-    .eq('email', emailKey);
-  const row = rows?.find(r => r.gmail_refresh_token) ?? null;
-
-  if (row?.gmail_refresh_token) {
-    try {
-      const tokens = await exchangeRefreshToken(row.gmail_refresh_token);
-      cacheUserToken(emailKey, tokens.access_token, tokens.expires_in);
-      return tokens.access_token;
-    } catch (err: any) {
-      if (err?.code === 'invalid_client') {
-        // Wrong OAuth credentials (client ID/secret) — surface immediately.
-        // Don't clear the refresh token: it's still valid once the config is fixed.
-        throw err;
-      }
-      // invalid_grant or similar — refresh token is revoked; clear it and re-authorize.
-      await supabase.from('team_roster').update({ gmail_refresh_token: null }).eq('email', emailKey);
-    }
-  }
-
-  // 3. Full OAuth code flow — shows consent popup once, then stores refresh token
-  // (reached when this mailbox has no saved Gmail permission, or Google just
-  // rejected the saved one and it was cleared above).
+// ── Gmail connect (one-time Google popup) ─────────────────────────────────────
+// Shown only when the server says this mailbox has no saved Gmail permission
+// (or Google rejected the saved one). The popup returns a one-time code; the
+// `gmail` edge function exchanges it with the client secret and saves the
+// permission — the browser never sees the secret or the saved permission.
+// 'openid email' lets the server check the Google account picked in the popup
+// really is the signed-in mailbox.
+async function googleConnectCode(userEmail: string): Promise<string> {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string;
   if (!clientId) throw new Error('VITE_GOOGLE_CLIENT_ID is not configured.');
   await loadGoogleSignIn();
-
-  const authCode = await new Promise<string>((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     const client = window.google.accounts.oauth2.initCodeClient({
       client_id: clientId,
-      scope: SCOPE_SEND,
+      scope: `${SCOPE_SEND} openid email`,
       ux_mode: 'popup',
       login_hint: userEmail,
       access_type: 'offline',
@@ -188,22 +104,34 @@ export async function getAccessTokenForUser(userEmail: string): Promise<string> 
     });
     client.requestCode();
   });
+}
 
-  const tokens = await exchangeCodeForTokens(authCode);
+// ── Call the `gmail` edge function ────────────────────────────────────────────
+// { ok: true } or { ok: false, code, message } (one shape: this project has no strict null checks).
+type GmailFnResult = { ok: boolean; code?: string; message?: string };
 
-  // Persist refresh token so future sessions skip the popup
-  if (tokens.refresh_token) {
-    await supabase.from('team_roster').update({ gmail_refresh_token: tokens.refresh_token }).eq('email', emailKey);
-  }
-
-  cacheUserToken(emailKey, tokens.access_token, tokens.expires_in);
-  return tokens.access_token;
+async function callGmailFunction(body: Record<string, unknown>): Promise<GmailFnResult> {
+  const { data, error } = await supabase.functions.invoke('gmail', { body });
+  if (!error) return data as GmailFnResult;
+  // Non-2xx answers (not signed in, wrong domain, …) still carry { ok:false, code, message }.
+  try {
+    const res = (error as any).context as Response | undefined;
+    const parsed = res ? await res.json() : null;
+    if (parsed && parsed.ok === false) return parsed as GmailFnResult;
+  } catch { /* fall through */ }
+  return { ok: false, code: 'network', message: `Could not reach the email server (${error.message}). Check the internet connection and try again.` };
 }
 
 // ── Legacy shared-account token (used by Gmail sync / enquiry reader) ─────────
 // Kept separate so the reading flow (info@/mis@ account) is unaffected.
 let _sharedToken: string | null = null;
 let _sharedTokenExpiry = 0;
+
+// Gmail-sync status indicator (Topbar / Settings): is the reading token live?
+// Sending no longer keeps any Google token in the browser.
+export function hasActiveToken(): boolean {
+  return !!_sharedToken && Date.now() < _sharedTokenExpiry;
+}
 
 async function getAccessToken(silent = false): Promise<string> {
   if (_sharedToken && Date.now() < _sharedTokenExpiry) return _sharedToken;
@@ -403,40 +331,25 @@ export interface GmailSendPayload {
   html?: string;
 }
 
-export async function sendViaGmail(payload: GmailSendPayload): Promise<void> {
-  const accessToken = await getAccessToken();
-  const raw = buildMimeMessage(payload);
-
-  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw }),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err?.error?.message ?? `Gmail API error ${res.status}`);
-  }
-}
-
-// Per-user send: uses the sender's own OAuth token stored in team_roster.
-// On first use shows a one-time Google consent popup; all subsequent sends are silent.
+// Send from the signed-in user's own mailbox (senderEmail = their login email, as
+// before) through the `gmail` edge function. The email itself is built here exactly
+// as before. If the mailbox has no saved Gmail permission yet, Google's one-time
+// popup is shown and the send is retried with its code.
 export async function sendViaGmailAsUser(payload: GmailSendPayload, senderEmail: string): Promise<void> {
   if (!senderEmail) throw new Error('Sender email is required to send email.');
-  const accessToken = await getAccessTokenForUser(senderEmail);
   const raw = payload.html
     ? buildHtmlMimeMessage({ ...payload, html: payload.html })
     : buildMimeMessage(payload);
 
-  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw }),
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err?.error?.message ?? `Gmail API error ${res.status}`);
+  let result = await callGmailFunction({ op: 'send', raw, mailbox: senderEmail });
+  if (!result.ok && result.code === 'needs_connect') {
+    const code = await googleConnectCode(senderEmail);
+    result = await callGmailFunction({ op: 'send', raw, mailbox: senderEmail, code });
+  }
+  if (!result.ok) {
+    const e = new Error(result.message);
+    (e as any).code = result.code;
+    throw e;
   }
 }
 

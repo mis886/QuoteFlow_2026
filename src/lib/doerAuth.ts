@@ -1,29 +1,26 @@
-// Practical (not server-verified) doer identity helpers.
+// Doer password / sales@ PIN — checked and stored in the DATABASE (2026-12-04 security fix).
 //
-// After the Google login, a person picks which doer they are and optionally
-// enters a password. The password is hashed here with SHA-256 (Web Crypto) and
-// compared to the hash stored on their team_roster row. This is an internal
-// honor-tier gate for correct attribution + casual-misuse deterrence — it is
-// NOT resistant to a determined user with devtools. Move verification to a
-// Supabase Edge Function if real security is ever required.
+// The browser never receives any hash: team_roster only exposes a yes/no `has_password`.
+//   check_doer_pin()    — the sales@ "Who are you?" screen. Only checks rows of the caller's
+//                         own login. First PIN for a person = enrolment. 5 wrong tries → 5-min lock.
+//   set_doer_password() — Settings → Team Roster key button; mis@ / shishir@ / anil@ only.
+// Hashes are salted bcrypt (pgcrypto), see supabase/migrations/20261204120000_doer_pin_bcrypt_phase_a.sql.
 
-import type { TeamMember } from './types';
+import { supabase } from './supabase';
 
-// SHA-256 → lowercase hex.
-export async function sha256(text: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+export type PinCheckResult = 'ok' | 'enrolled' | 'wrong' | 'locked' | 'no_roster' | 'invalid';
+
+export async function checkDoerPin(displayName: string, pin: string): Promise<PinCheckResult> {
+  const { data, error } = await supabase.rpc('check_doer_pin', { p_display_name: displayName, p_pin: pin });
+  if (error) throw error;
+  return data as PinCheckResult;
 }
 
-export function hasPassword(member: Pick<TeamMember, 'password_hash'>): boolean {
-  return !!member.password_hash && member.password_hash.length > 0;
-}
-
-// True when the doer requires no password, or the supplied password matches.
-export async function verifyDoerPassword(
-  member: Pick<TeamMember, 'password_hash'>,
-  password: string,
-): Promise<boolean> {
-  if (!hasPassword(member)) return true;
-  return (await sha256(password)) === member.password_hash;
+// Blank password removes it. Returns the row's new has_password value.
+export async function setDoerPasswordRpc(email: string, role: string, displayName: string, password: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('set_doer_password', {
+    p_email: email, p_role: role, p_display_name: displayName, p_password: password,
+  });
+  if (error) throw error;
+  return !!data;
 }

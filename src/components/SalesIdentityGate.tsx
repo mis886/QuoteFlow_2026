@@ -1,17 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Lock, ChevronLeft } from 'lucide-react';
 import { useAppStore, SALES_SIGNATORY_NAMES, SalesSignatoryName, SALES_EMAIL } from '../store';
-import { sha256, hasPassword } from '../lib/doerAuth';
+import { checkDoerPin } from '../lib/doerAuth';
 
-// Soft, internal-trust identity gate for sales@himalayaterpene.com — that one
-// shared Google login covers two different people, so after Google auth we
-// still need to ask "which of you is this" before the Authorized Signatory
-// panel can resolve. Same non-goal as doerAuth.ts/PinGate.tsx: this deters
-// casual misattribution on a trusted internal app, it is NOT resistant to a
-// determined user with devtools. Move to a Supabase Edge Function if real
-// security is ever required.
+// Identity gate for sales@himalayaterpene.com — that one shared Google login
+// covers two different people, so after Google auth we still need to ask
+// "which of you is this" before the Authorized Signatory panel can resolve.
+// 2026-12-04 security fix: the PIN is checked and stored by the database
+// (check_doer_pin — salted bcrypt, 5 wrong tries → 5-minute lock). The browser
+// never sees a hash; it only knows whether the person has a PIN (has_password).
+// First PIN entered for a person = their PIN (enrolment), kept the same on all
+// of their role rows by the database.
 export function SalesIdentityGate() {
-  const { data, updateTeamMember, resolvedSignatory, setSalesIdentity, loading } = useAppStore();
+  const { data, resolvedSignatory, setSalesIdentity, loading } = useAppStore();
   const isOpen = resolvedSignatory.status === 'needs-picker';
 
   const [picked, setPicked] = useState<SalesSignatoryName | null>(null);
@@ -28,29 +29,17 @@ export function SalesIdentityGate() {
 
   if (!isOpen) return null;
 
-  // A person can hold several process roles (DEO / Rate Entry / SC_1 / ...),
-  // each its own team_roster row keyed by (email, role, display_name) — so
-  // one picked name can match several rows here, not just one. This used to
-  // only ever look at matches[0], and different rows for the same person can
-  // carry *different* password_hash values (whichever row happened to
-  // enroll first) or none at all — so a person's PIN would work sometimes
-  // and fail other times purely depending on array order from Postgres, with
-  // no visible reason why. Everything below is written against the full
-  // match set instead of a single row so that can't happen again.
+  // A person can hold several process roles, each its own team_roster row; the
+  // database keeps the PIN the same on all of them. "Needs a PIN" = none of
+  // their rows has one yet.
   const matches = data.roster.filter(
     m => m.email.toLowerCase() === SALES_EMAIL
       && picked && m.display_name.trim().toLowerCase() === picked.toLowerCase(),
   );
-  const withPassword = matches.filter(hasPassword);
-  const needsEnrollment = matches.length > 0 && withPassword.length === 0;
+  const needsEnrollment = matches.length > 0 && !matches.some(m => m.has_password);
 
-  // data.roster is fetched async after login; this gate can render (as soon
-  // as the sales@ email is known) before that fetch has finished, especially
-  // on a slower connection. Without this guard, matches was empty during
-  // that window and every attempt hit "No roster entry found" even though
-  // the roster row genuinely exists — it just hadn't loaded into the app
-  // yet. Block submission (and don't show the scary error) until roster data
-  // has actually arrived at least once.
+  // data.roster is fetched async after login; this gate can render before that
+  // fetch has finished. Block submission until roster data has arrived.
   const rosterReady = !loading;
 
   const fail = (msg: string) => {
@@ -73,34 +62,12 @@ export function SalesIdentityGate() {
     setSubmitting(true);
     setError('');
     try {
-      const enteredHash = await sha256(pin.trim());
-      if (needsEnrollment) {
-        // First-time enrollment: whatever PIN is entered now becomes this
-        // person's PIN going forward, stored hashed — never plaintext.
-        // Written to every role row they hold, not just one, so the PIN
-        // stays consistent no matter which role a future login resolves
-        // against first.
-        await Promise.all(matches.map(m =>
-          updateTeamMember(m.email, m.role, m.display_name, { password_hash: enteredHash }),
-        ));
-        setSalesIdentity(picked);
-      } else {
-        const verifiedAgainst = withPassword.find(m => m.password_hash === enteredHash);
-        if (verifiedAgainst) {
-          // Self-heal: bring any sibling role rows that still carry a
-          // different or missing PIN hash back in sync with the one that
-          // was just verified, so this can't drift out of sync again.
-          const stale = matches.filter(m => m.password_hash !== enteredHash);
-          if (stale.length) {
-            await Promise.all(stale.map(m =>
-              updateTeamMember(m.email, m.role, m.display_name, { password_hash: enteredHash }),
-            ));
-          }
-          setSalesIdentity(picked);
-        } else {
-          fail('Incorrect PIN — try again.');
-        }
-      }
+      const result = await checkDoerPin(picked, pin.trim());
+      if (result === 'ok' || result === 'enrolled') setSalesIdentity(picked);
+      else if (result === 'wrong') fail('Incorrect PIN — try again.');
+      else if (result === 'locked') fail('Too many wrong tries — please wait 5 minutes, then try again.');
+      else if (result === 'invalid') fail('The PIN must be 4–6 digits.');
+      else fail(`No roster entry found for ${picked} under sales@ — contact MIS to set this up.`);
     } catch {
       fail('Could not verify PIN — try again.');
     }
@@ -141,6 +108,11 @@ export function SalesIdentityGate() {
                 {!rosterReady ? 'Loading your account…' : needsEnrollment ? 'Set a PIN for your account' : 'Enter your PIN to continue'}
               </div>
             </div>
+            {rosterReady && needsEnrollment && (
+              <p className="-mt-1 text-[11.5px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-[3px] px-3 py-2 text-center">
+                For security, PINs were reset on 4 Dec 2026. Please choose a new 4–6 digit PIN — you'll use it from now on.
+              </p>
+            )}
             <input
               ref={inputRef}
               type="password"

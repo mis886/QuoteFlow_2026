@@ -13,7 +13,7 @@
 // (all type "Secret"):
 //   SUPABASE_SERVICE_KEY  – Supabase service_role key
 //   GOOGLE_CLIENT_ID      – same value as VITE_GOOGLE_CLIENT_ID
-//   GOOGLE_CLIENT_SECRET  – same value as VITE_GOOGLE_CLIENT_SECRET
+//   GOOGLE_CLIENT_SECRET  – the Google OAuth client secret (same as the `gmail` Supabase edge function secret; NOT a VITE_ variable)
 //   REPORT_KEY            – any password you choose, for the manual test link
 //
 // Manual test / preview link (send nothing, just show):

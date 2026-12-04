@@ -4,6 +4,7 @@ import { supabase, signOut, getSettings } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { uploadToS3 } from '../lib/s3';
 import { fetchLabelledEmails, fetchEmailAttachments } from '../lib/gmail';
+import { setDoerPasswordRpc } from '../lib/doerAuth';
 import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY } from '../lib/utils';
 
 // Minimal self-contained error toast for store-level refusals, so a blocked
@@ -207,6 +208,7 @@ interface AppContextType {
   addTeamMember: (m: TeamMember) => Promise<void>;
   updateTeamMember: (email: string, role: DoerRole, displayName: string, updates: Partial<TeamMember>) => Promise<void>;
   deleteTeamMember: (email: string, role: DoerRole, displayName: string) => Promise<void>;
+  setDoerPassword: (email: string, role: DoerRole, displayName: string, password: string) => Promise<void>;
   // Tickets (internal issue-tracking) — see src/pages/Tickets.tsx.
   addTicket: (t: Ticket) => Promise<void>;
   // 2026-11-18: resolver fields only — a ticket's content is never editable.
@@ -921,7 +923,9 @@ const mapEnquiryToDB = (e: any) => {
         fetchAllRows(() => supabase.from('authorized_signatories').select('*').order('name').order('id')),
         fetchAllRows(() => supabase.from('company_units').select('*').order('name').order('id')),
         fetchAllRows(() => supabase.from('bank_accounts').select('*').order('id')),
-        fetchAllRows(() => supabase.from('team_roster').select('*').order('display_name').order('email').order('role')),
+        // Only these columns: the password hash and the saved Gmail permission never come to
+        // the browser (2026-12-04 security fix; from Phase B the database refuses them anyway).
+        fetchAllRows(() => supabase.from('team_roster').select('email, role, display_name, active, aliases, has_password').order('display_name').order('email').order('role')),
         fetchAllRows(() => supabase.from('dispatch_entries').select('*').order('created_at', { ascending: false }).order('id')),
         fetchAllRows(() => supabase.from('tickets').select('*').order('created_at', { ascending: false }).order('id')),
       ]);
@@ -2285,14 +2289,16 @@ const mapEnquiryToDB = (e: any) => {
   // shared login (e.g. sales@) can now have two people covering the SAME role —
   // display_name disambiguates rows that would otherwise collide on (email, role).
   const addTeamMember = async (m: TeamMember) => {
+    // has_password is worked out by the database (never written from here).
+    const { has_password: _hp, ...rest } = m;
     const row = {
-      ...m,
+      ...rest,
       email: m.email.trim().toLowerCase(),
       aliases: (m.aliases ?? []).map(a => a.trim().toLowerCase()).filter(Boolean),
     };
     const { error } = await supabase.from('team_roster').insert([row]);
     if (!error) {
-      setData(prev => ({ ...prev, roster: [...prev.roster, row] }));
+      setData(prev => ({ ...prev, roster: [...prev.roster, { ...row, has_password: false }] }));
       logActivity({ module: 'team_roster', recordId: `${row.email}::${row.role}::${row.display_name}`, recordLabel: row.display_name, action: 'insert', after: row });
     } else {
       console.error('Error adding team member:', error);
@@ -2304,9 +2310,10 @@ const mapEnquiryToDB = (e: any) => {
     const key = email.trim().toLowerCase();
     const nameKey = displayName.trim();
     const before = data.roster.find(m => m.email === key && m.role === role && m.display_name === nameKey);
-    const normalized: Partial<TeamMember> = 'aliases' in updates
-      ? { ...updates, aliases: (updates.aliases ?? []).map(a => a.trim().toLowerCase()).filter(Boolean) }
-      : updates;
+    const { has_password: _hp, ...safeUpdates } = updates;
+    const normalized: Partial<TeamMember> = 'aliases' in safeUpdates
+      ? { ...safeUpdates, aliases: (safeUpdates.aliases ?? []).map(a => a.trim().toLowerCase()).filter(Boolean) }
+      : safeUpdates;
     const patch = { ...normalized, updated_at: new Date().toISOString() };
     const { error } = await supabase.from('team_roster').update(patch).eq('email', key).eq('role', role).eq('display_name', nameKey);
     if (!error) {
@@ -2333,6 +2340,19 @@ const mapEnquiryToDB = (e: any) => {
       console.error('Error deleting team member:', error);
       throw error;
     }
+  };
+
+  // Settings → Team Roster key button. The database hashes and stores it (admins only —
+  // set_doer_password refuses anyone else); only the yes/no has_password comes back.
+  const setDoerPassword = async (email: string, role: DoerRole, displayName: string, password: string) => {
+    const key = email.trim().toLowerCase();
+    const nameKey = displayName.trim();
+    const has = await setDoerPasswordRpc(key, role, nameKey, password);
+    setData(prev => ({
+      ...prev,
+      roster: prev.roster.map(m => (m.email === key && m.role === role && m.display_name === nameKey) ? { ...m, has_password: has } : m),
+    }));
+    logActivity({ module: 'team_roster', recordId: `${key}::${role}::${nameKey}`, recordLabel: nameKey, action: 'update', after: { has_password: has } });
   };
 
   // Resolve a free-text doer/owner/who (email, display name, OR alias) to its
@@ -2597,6 +2617,7 @@ const mapEnquiryToDB = (e: any) => {
         addTeamMember,
         updateTeamMember,
         deleteTeamMember,
+        setDoerPassword,
         addTicket,
         updateTicket,
         addTicketNoteImages,

@@ -522,9 +522,9 @@ export interface TeamMember {
   // Google profile name from before a rename). Also matched to doer/owner/who
   // so historical data attributes correctly. Lowercased.
   aliases?: string[];
-  // SHA-256 hash of this doer's identity password (set by admin). Empty/absent =
-  // no password required. Never displayed.
-  password_hash?: string;
+  // Read-only yes/no: does this doer have a password / PIN? The hash itself stays in
+  // the database (checked by check_doer_pin / set by set_doer_password, 2026-12-04).
+  has_password?: boolean;
 }
 
 // Minimal date-range shape used by KPI aggregation (mirrors the store's

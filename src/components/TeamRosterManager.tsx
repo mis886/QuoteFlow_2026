@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useAppStore } from '../store';
 import { DOER_ROLES, type DoerRole } from '../lib/types';
-import { sha256 } from '../lib/doerAuth';
 import { Plus, Trash2, Pencil, Check, X, KeyRound } from 'lucide-react';
 
 const inputCls = 'w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] px-3 py-[7px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt transition-shadow';
@@ -18,7 +17,7 @@ const ROLE_HELP: Record<DoerRole, string> = {
 };
 
 export function TeamRosterManager() {
-  const { data, addTeamMember, updateTeamMember, deleteTeamMember } = useAppStore();
+  const { data, addTeamMember, updateTeamMember, deleteTeamMember, setDoerPassword, isAdmin } = useAppStore();
   const roster = [...data.roster].sort((a, b) =>
     a.display_name.localeCompare(b.display_name) || a.role.localeCompare(b.role));
   const keyOf = (m: { email: string; role: DoerRole; display_name: string }) => `${m.email.toLowerCase()}|${m.role}|${m.display_name.trim()}`;
@@ -61,16 +60,21 @@ export function TeamRosterManager() {
     setEditKey(null);
   };
 
-  // Admin sets/clears a doer's identity password. Hashed client-side; the hash
-  // (never the password) is stored on the roster row.
+  // Admin sets/clears a doer's identity password. The database hashes and stores it
+  // (salted bcrypt, set_doer_password — mis@ / shishir@ / anil@ only); this screen only
+  // ever learns whether a password is set.
   const setPasswordFor = async (m: typeof roster[number]) => {
+    if (!isAdmin) { alert('Only mis@, shishir@ and anil@ can set doer passwords.'); return; }
     const pw = window.prompt(
-      `Set a password for ${m.display_name} (${m.role}).\nLeave blank and OK to REMOVE the password.`,
+      `Set a password for ${m.display_name} (${m.role}) — at least 4 characters.\nLeave blank and OK to REMOVE the password.`,
       '',
     );
     if (pw === null) return; // cancelled
-    const password_hash = pw.trim() ? await sha256(pw.trim()) : '';
-    await updateTeamMember(m.email, m.role, m.display_name, { password_hash });
+    try {
+      await setDoerPassword(m.email, m.role, m.display_name, pw.trim());
+    } catch (e: any) {
+      alert(e?.message || 'Could not save the password — check your connection.');
+    }
   };
 
   return (
@@ -156,9 +160,12 @@ export function TeamRosterManager() {
               <td className="px-4 py-2.5 text-right whitespace-nowrap">
                 <button
                   type="button"
-                  title={m.password_hash ? 'Password set — click to change or clear' : 'Set login password'}
+                  title={!isAdmin
+                    ? (m.has_password ? 'Password set (only mis@, shishir@ and anil@ can change it)' : 'No password (only mis@, shishir@ and anil@ can set one)')
+                    : m.has_password ? 'Password set — click to change or clear' : 'Set login password'}
                   onClick={() => setPasswordFor(m)}
-                  className={`p-1.5 rounded transition-colors ${m.password_hash ? 'text-emerald-600 hover:text-emerald-700' : 'text-g400 hover:text-blk'}`}
+                  disabled={!isAdmin}
+                  className={`p-1.5 rounded transition-colors disabled:cursor-not-allowed ${m.has_password ? 'text-emerald-600 hover:text-emerald-700' : 'text-g400 hover:text-blk'}`}
                 ><KeyRound size={14} /></button>
                 <button type="button" title="Edit" onClick={() => startEdit(m)} className="p-1.5 text-g400 hover:text-blk rounded transition-colors"><Pencil size={14} /></button>
                 <button type="button" title="Remove" onClick={() => { if (confirm(`Remove ${m.display_name} (${m.role}) from the roster?`)) deleteTeamMember(m.email, m.role, m.display_name); }} className="p-1.5 text-g400 hover:text-red-mrt rounded transition-colors"><Trash2 size={14} /></button>

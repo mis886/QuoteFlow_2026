@@ -283,14 +283,14 @@ export function Blueprint() {
     { table: 'AUTHORIZED_SIGNATORIES', cols: ['id', 'name', 'designation', 'phone', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: '—', rows: data.signatories.length },
     { table: 'COMPANY_UNITS', cols: ['id', 'name', 'gstin', 'address', 'signatory_id', 'header_url', 'sig_url', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: 'signatory_id → AUTHORIZED_SIGNATORIES.id', rows: data.units.length },
     { table: 'BANK_ACCOUNTS', cols: ['id', 'unit_id', 'beneficiary', 'bank_name', 'branch_address', 'account_no', 'ifsc', 'branch_code', 'micr', 'swift', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: 'unit_id → COMPANY_UNITS.id', rows: data.bankAccounts.length },
-    { table: 'TEAM_ROSTER', cols: ['email', 'role', 'display_name', 'active', 'aliases', 'created_at', 'updated_at'], pk: 'email + role + display_name', fk: '—', rows: data.roster.length },
+    { table: 'TEAM_ROSTER', cols: ['email', 'role', 'display_name', 'active', 'aliases', 'has_password', 'created_at', 'updated_at'], pk: 'email + role + display_name', fk: '—', rows: data.roster.length },
     { table: 'PACKING_TYPES', cols: ['id', 'name', 'created_at', 'sort_order'], pk: 'id', fk: '—', rows: liveCount('packing_types') },
     { table: 'COA_DOCUMENT', cols: ['id', 'product_name', 'lot_no', 'doc_type', 'file_name', 'storage_path', 'file_size', 'uploaded_by', 'notes', 'created_at'], pk: 'id', fk: '— (matched by product_name + lot_no)', rows: liveCount('coa_document') },
     { table: 'SAMPLE_STATUS_HISTORY', cols: ['id', 'sample_id', 'status', 'changed_at'], pk: 'id', fk: 'sample_id → SAMPLES.id', rows: liveCount('sample_status_history') },
     { table: 'PO_SUBMISSIONS', cols: ['id', 'quote_id', 'storage_path', 'linked', 'created_at'], pk: 'id', fk: '— (quote_id holds a QUOTES.id, no constraint)', rows: liveCount('po_submissions') },
     // October/November 2026 tables. FMS_* rows: null ("—") — only the `fms` edge function
     // can read them. Tally tables: counted for DASHBOARD_EMAILS logins only (RLS).
-    { table: 'FMS_USERS', cols: ['id', 'emp_code', 'name', 'email', 'role', 'is_coordinator', 'can_create_workflows', 'manager_id', 'active', 'pin_hash', 'must_change_pin', 'last_login_at'], pk: 'id', fk: 'manager_id → FMS_USERS.id', rows: null },
+    { table: 'FMS_USERS', cols: ['id', 'emp_code', 'name', 'email', 'role', 'is_coordinator', 'can_create_workflows', 'manager_id', 'active', 'must_change_pin', 'last_login_at'], pk: 'id', fk: 'manager_id → FMS_USERS.id', rows: null },
     { table: 'FMS_WORKFLOWS', cols: ['id', 'name', 'description', 'status', 'start_access', 'created_by', 'created_at', 'updated_at'], pk: 'id', fk: 'created_by → FMS_USERS.id', rows: null },
     { table: 'FMS_WORKFLOW_STEPS', cols: ['id', 'workflow_id', 'position', 'what', 'how', 'tat_minutes', 'owner_id'], pk: 'id', fk: 'workflow_id → FMS_WORKFLOWS.id', rows: null },
     { table: 'FMS_WORKFLOW_STARTERS', cols: ['workflow_id', 'user_id'], pk: 'workflow_id + user_id', fk: 'workflow_id → FMS_WORKFLOWS.id / user_id → FMS_USERS.id', rows: null },
