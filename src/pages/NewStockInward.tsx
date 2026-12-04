@@ -80,6 +80,19 @@ import { PRODUCTS } from '../lib/stockInwardProducts';
 import { Loader2, Search, X } from 'lucide-react';
 import { friendlyStockError } from '../lib/utils';
 import { isCoaNotRequired } from '../lib/coaAge';
+import { logActivity } from '../lib/activityLog';
+
+// History log (2026-12-04): the inward fields an edit can change, as text, so the
+// before/after diff shows only real changes (a number vs the same number as text
+// would otherwise look like an edit).
+const INWARD_LOG_FIELDS = ['warehouse', 'wh_lot_no', 'fact_lot_no', 'product_name', 'inward_date', 'no_of_barrels', 'mou',
+  'packing_type', 'packing_detail', 'total_qty', 'make', 'remark', 'sample_off', 'coa_file', 'coa_url'] as const;
+const inwardLogSnapshot = (row: Record<string, any> | null | undefined): Record<string, string | null> =>
+  Object.fromEntries(INWARD_LOG_FIELDS.map(k => {
+    const v = row?.[k];
+    const s = v === null || v === undefined ? '' : String(v).trim();
+    return [k, s === '' ? null : s];
+  }));
 
 const inputCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt transition-shadow";
 const selectCls = "w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\\'http://www.w3.org/2000/svg\\' width=\\'10\\' height=\\'6\\'%3E%3Cpath d=\\'M1 1l4 4 4-4\\' stroke=\\'%23888\\' stroke-width=\\'1.5\\' fill=\\'none\\' stroke-linecap=\\'round\\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_9px_center] pr-[26px] cursor-pointer focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt";
@@ -144,6 +157,8 @@ export function NewStockInward() {
   // spin off a duplicate row in Stock Summary instead of updating the original
   // one. Tying the edit to the id captured here removes that ambiguity.
   const [original, setOriginal] = useState<{ warehouse: string; whLotNo: string; totalQty: number; noOfBarrels: string; lotId: string | null; coaFile: string; coaUrl: string } | null>(null);
+  // The entry as loaded, for the History log's before/after of an edit.
+  const [loadedRow, setLoadedRow] = useState<Record<string, any> | null>(null);
 
   useEffect(() => {
     if (!movementId) return;
@@ -158,6 +173,7 @@ export function NewStockInward() {
         return;
       }
       const match = PRODUCTS.find(p => p.name === data.product_name);
+      setLoadedRow(data);
       setForm({
         warehouse: data.warehouse || '',
         whLotNo: data.wh_lot_no || '',
@@ -352,13 +368,15 @@ export function NewStockInward() {
       // in one go. Before, only the lot row was renamed, the DOs kept the old (now missing)
       // number, and editing such a DO later took its barrels off a second time (lot 261016:
       // 160 bags showed as 120). It refuses a Lot No that already exists (no silent merge).
+      let dosMovedToNewLot = 0;
       if (original.whLotNo.trim() && whLotNo.toLowerCase() !== original.whLotNo.trim().toLowerCase()) {
-        const { error: renameErr } = await supabase.rpc('rename_inward_lot', {
+        const { data: renamed, error: renameErr } = await supabase.rpc('rename_inward_lot', {
           p_movement_id: movementId,
           p_new_lot: whLotNo,
           p_actor: activeDoer?.email ?? user?.email ?? null,
         });
         if (renameErr) { setError(friendlyStockError(renameErr)); setSaving(false); return; }
+        dosMovedToNewLot = Number((renamed as any)?.dos_moved ?? 0) || 0;
       }
 
       if (original.lotId) {
@@ -441,7 +459,7 @@ export function NewStockInward() {
         if (lotErr) { setError(friendlyStockError(lotErr)); setSaving(false); return; }
       }
 
-      const { error: moveErr } = await supabase.from('stock_movements').update({
+      const inwardPatch = {
         warehouse: form.warehouse,
         wh_lot_no: whLotNo,
         fact_lot_no: form.factLotNo.trim() || null,
@@ -462,9 +480,21 @@ export function NewStockInward() {
         // this; see the migration that added them alongside dispatch_entries.updated_by).
         updated_at: new Date().toISOString(),
         updated_by: activeDoer?.email ?? user?.email ?? null,
-      }).eq('id', movementId);
+      };
+      const { error: moveErr } = await supabase.from('stock_movements').update(inwardPatch).eq('id', movementId);
 
       if (moveErr) { setError(moveErr.message); setSaving(false); return; }
+      // 2026-12-04: inward edits are now in the History log (a Lot No change used to leave no trace).
+      logActivity({
+        module: 'stock_movements', recordId: movementId,
+        recordLabel: `Inward · Lot ${whLotNo} · ${form.productName.trim()}`,
+        action: 'update',
+        before: inwardLogSnapshot(loadedRow),
+        after: {
+          ...inwardLogSnapshot({ ...loadedRow, ...inwardPatch }),
+          ...(dosMovedToNewLot ? { dos_moved_to_new_lot: String(dosMovedToNewLot) } : {}),
+        },
+      });
       navigate('/stock-movements');
       setSaving(false);
       return;

@@ -302,6 +302,25 @@ export function StockMovements() {
       return;
     }
 
+    // 2026-12-04: an Inward can't be deleted while any DO still takes stock from its lot.
+    // Deleting it used to remove the whole lot (its stock was already partly dispatched),
+    // leaving those DOs pointing at a lot that no longer exists. Checked against the
+    // database, not just this page's list. Wada DOs take no stock, so they don't count.
+    if (m.type === 'inward' && (m.whLotNo || '').trim()) {
+      const lotNo = (m.whLotNo || '').trim();
+      const { data: dosOnLot, error: dosErr } = await supabase.from('stock_movements')
+        .select('do_number, warehouse').eq('type', 'outward').ilike('wh_lot_no', lotNo);
+      if (dosErr) { alert(`Delete failed — nothing was changed. Could not check the DOs on Lot ${lotNo}: ${dosErr.message}`); return; }
+      const doNumbers = [...new Set((dosOnLot ?? [])
+        .filter(d => (d.warehouse || '').trim().toLowerCase() !== 'wada')
+        .map(d => (d.do_number || '').trim() || '(no DO No)'))].sort();
+      if (doNumbers.length) {
+        const shown = doNumbers.length > 10 ? `${doNumbers.slice(0, 10).join(', ')} and ${doNumbers.length - 10} more` : doNumbers.join(', ');
+        alert(`This Inward entry can't be deleted — ${doNumbers.length === 1 ? 'a DO still takes' : `${doNumbers.length} DOs still take`} stock from Lot ${lotNo}: ${shown}.\n\nDelete those DOs, or change them to another lot, first. Nothing was changed.`);
+        return;
+      }
+    }
+
     const partyCol = m.type === 'inward' ? INWARD_PARTY_COLUMN[m.warehouse] : OUTWARD_PARTY_COLUMN[m.warehouse];
     const whLotNo = (m.whLotNo || '').trim();
     const qty = m.totalQty ?? 0;
