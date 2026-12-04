@@ -844,7 +844,9 @@ export interface AppSettings {
   gmail_labels: string[];
   gmail_sync_freq: number;
   gmail_last_sync: string | null;
-  intelligence_pin?: string;
+  // Is an Intelligence PIN set? The PIN itself is only a bcrypt hash in the database,
+  // checked by check_intel_pin / set by set_intel_pin (2026-12-04); never sent to the browser.
+  has_intel_pin?: boolean;
   sheets_webhook_url?: string;
   sheets_drive_folder_id?: string;
   signatory_name?: string;

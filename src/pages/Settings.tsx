@@ -1,6 +1,6 @@
 import { fmtLocal12 } from '../lib/utils';
 import React, { useState, useEffect } from 'react';
-import { getSettings, updateSettings } from '../lib/supabase';
+import { getSettings, updateSettings, setIntelPin } from '../lib/supabase';
 import { useAppStore } from '../store';
 import { hasActiveToken } from '../lib/gmail';
 import { RefreshCw, Save, Plus, Trash2, Check, Landmark, Mail, Star, Lock, Puzzle, RotateCcw, Pencil, X, GitBranch, Users, Package, IndianRupee } from 'lucide-react';
@@ -24,17 +24,17 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const inputCls = 'w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] px-3 py-[7px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt transition-shadow';
 
 export function Settings() {
-  const { data, refreshData, syncGmailEnquiries, addSignatory, updateSignatory, deleteSignatory, canSeeEnqQuote } = useAppStore();
+  const { data, refreshData, syncGmailEnquiries, addSignatory, updateSignatory, deleteSignatory, canSeeEnqQuote, isAdmin } = useAppStore();
   const [tab, setTab] = useState<Tab>('signatories');
   // Admin PIN gate for sensitive tabs (roster / pipeline / integrations).
-  // Reuses intelligence_pin; one unlock covers all three for the session.
-  const adminPin = data.settings?.intelligence_pin ?? '';
-  const [adminUnlocked, setAdminUnlocked] = useState(() =>
-    !adminPin || sessionStorage.getItem('admin_unlocked') === '1'
-  );
+  // Uses the Intelligence PIN; one unlock covers all three for the session.
+  // 2026-12-04: the PIN is checked by the database (PinGate → check_intel_pin); the
+  // app only knows whether one is set (has_intel_pin).
+  const hasPin = !!data.settings?.has_intel_pin;
+  const [adminUnlocked, setAdminUnlocked] = useState(() => sessionStorage.getItem('admin_unlocked') === '1');
   const handleAdminUnlock = () => { sessionStorage.setItem('admin_unlocked', '1'); setAdminUnlocked(true); };
   const GATED_TABS: Tab[] = ['roster', 'pipeline', 'integrations'];
-  const tabLocked = GATED_TABS.includes(tab) && !!adminPin && !adminUnlocked;
+  const tabLocked = GATED_TABS.includes(tab) && hasPin && !adminUnlocked;
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -45,8 +45,10 @@ export function Settings() {
   const [ifsc, setIfsc] = useState('');
   const [swift, setSwift] = useState('');
 
-  // Intel
-  const [intelPin, setIntelPin] = useState('');
+  // Intelligence PIN: set / removed through the database (set_intel_pin, admins only).
+  const [newPin, setNewPin] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinMsg, setPinMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [sheetsUrl, setSheetsUrl] = useState('');
   const [sheetsDriveFolderId, setSheetsDriveFolderId] = useState('');
@@ -108,7 +110,6 @@ export function Settings() {
       setGmailEnabled(s.gmail_enabled ?? false);
       setGmailLabels((s.gmail_labels ?? []).join(', '));
       setGmailFreq(s.gmail_sync_freq ?? 15);
-      setIntelPin(s.intelligence_pin ?? '');
       setSheetsUrl(s.sheets_webhook_url ?? '');
       setSheetsDriveFolderId(s.sheets_drive_folder_id ?? '');
       // Prefer hour-precise config; fall back to legacy days (×24), then defaults.
@@ -135,9 +136,10 @@ export function Settings() {
         gmail_enabled: gmailEnabled,
         gmail_labels: gmailLabels.split(',').map(l => l.trim()).filter(Boolean),
         gmail_sync_freq: gmailFreq,
-        intelligence_pin: intelPin.trim() || undefined,
-        sheets_webhook_url: sheetsUrl.trim() || undefined,
-        sheets_drive_folder_id: sheetsDriveFolderId.trim() || undefined,
+        // The Intelligence PIN is NOT part of this save (own Set / Remove buttons, hashed in the
+        // database). Empty Sheets fields are saved as empty so a URL can also be cleared.
+        sheets_webhook_url: sheetsUrl.trim() || null as any,
+        sheets_drive_folder_id: sheetsDriveFolderId.trim() || null as any,
         pipeline_tat_h: pipelineTatH,
         pipeline_roles: pipelineRoles,
         signatory_name: sigName.trim() || 'Samata Yadav',
@@ -149,20 +151,45 @@ export function Settings() {
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to save.');
+      // 2026-12-04: plain message instead of the raw database text (this used to fail on every
+      // save with "Could not find the '…' column" because app_settings lacked those columns).
+      setErrorMsg(`Settings were not saved — ${err?.message || 'please check the connection and try again.'}`);
     } finally {
       setIsSaving(false);
     }
   };
 
+  const changeIntelPin = async (remove: boolean) => {
+    setPinMsg(null);
+    if (!remove && (newPin.trim().length < 4 || newPin.trim().length > 12)) {
+      setPinMsg({ ok: false, text: 'The PIN must be 4–12 characters.' });
+      return;
+    }
+    if (remove && !window.confirm('Remove the Intelligence PIN? Customer Intel and the Team Roster / Pipeline TAT / Integrations tabs will open without a PIN.')) return;
+    setPinBusy(true);
+    try {
+      const has = await setIntelPin(remove ? '' : newPin.trim());
+      setNewPin('');
+      await refreshData();
+      setPinMsg({ ok: true, text: has ? 'PIN saved. It is now required for Customer Intel and the PIN-protected tabs.' : 'PIN removed.' });
+    } catch (err: any) {
+      setPinMsg({ ok: false, text: `PIN not changed — ${err?.message || 'please try again.'}` });
+    }
+    setPinBusy(false);
+  };
+
   const saveSig = async () => {
     setIsSavingSig(true);
     try {
-      await updateSettings({ signatory_name: sigName.trim() || 'Samata Yadav', signatory_title: sigTitle.trim() || 'CRM', signatory_phone: sigPhone.trim() || '+918657000610' });
+      const { error } = await updateSettings({ signatory_name: sigName.trim() || 'Samata Yadav', signatory_title: sigTitle.trim() || 'CRM', signatory_phone: sigPhone.trim() || '+918657000610' });
+      if (error) throw error;
       await refreshData();
       setSigSaved(true);
       setTimeout(() => setSigSaved(false), 2000);
-    } catch { } finally { setIsSavingSig(false); }
+    } catch (err: any) {
+      // 2026-12-04: was silently ignored.
+      setErrorMsg(`Default signatory was not saved — ${err?.message || 'please try again.'}`);
+    } finally { setIsSavingSig(false); }
   };
 
   const addSig = async () => {
@@ -231,7 +258,6 @@ export function Settings() {
         {/* Admin PIN gate for sensitive tabs */}
         {tabLocked ? (
           <PinGate
-            correctPin={adminPin}
             onUnlock={handleAdminUnlock}
             title="Admin settings"
             subtitle="Enter the PIN to manage this section"
@@ -601,27 +627,47 @@ export function Settings() {
               </div>
               <div className="p-5 space-y-4">
                 <p className="text-[12px] text-g500 leading-relaxed">
-                  Set a PIN to restrict access to the Customer Intel page. Only users who enter the correct PIN can view customer analytics, win rates, and revenue data.
-                  Leave blank to allow all logged-in users.
+                  Set a PIN to restrict access to the Customer Intel page. Only users who enter the correct PIN can open it.
+                  With no PIN, every signed-in user can.
                   <br /><span className="text-g600 font-medium">This same PIN also guards the Team Roster, Pipeline TAT, and Integrations tabs.</span>
                 </p>
-                <Field label="Access PIN">
-                  <input
-                    type="password"
-                    value={intelPin}
-                    onChange={e => setIntelPin(e.target.value)}
-                    placeholder="Leave blank to disable lock"
-                    maxLength={12}
-                    className={inputCls}
-                  />
-                  <p className="mt-1.5 text-[11px] text-g400">4–12 characters. Anyone with app access can attempt the PIN, so pick something non-obvious.</p>
-                </Field>
-                {intelPin.trim() && (
-                  <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-[3px]">
-                    <Lock size={11} className="text-amber-600 shrink-0" />
-                    <span className="text-[11.5px] text-amber-800">PIN protection active — save settings to apply.</span>
-                  </div>
+                {/* 2026-12-04: saved on its own (not with Save Settings), hashed in the database; only
+                    mis@ / shishir@ / anil@ may change it. 5 wrong tries lock that login for 5 minutes. */}
+                <div className={`flex items-center gap-2 px-3 py-2 rounded-[3px] border ${hasPin ? 'bg-amber-50 border-amber-200' : 'bg-g50 border-g200'}`}>
+                  <Lock size={11} className={hasPin ? 'text-amber-600 shrink-0' : 'text-g400 shrink-0'} />
+                  <span className={`text-[11.5px] ${hasPin ? 'text-amber-800' : 'text-g600'}`}>{hasPin ? 'PIN protection is on.' : 'No PIN set — open to all signed-in users.'}</span>
+                </div>
+                {isAdmin ? (
+                  <>
+                    <Field label={hasPin ? 'New PIN' : 'Access PIN'}>
+                      <input
+                        type="password"
+                        value={newPin}
+                        onChange={e => setNewPin(e.target.value)}
+                        placeholder="4–12 characters"
+                        maxLength={12}
+                        disabled={pinBusy}
+                        className={inputCls}
+                      />
+                      <p className="mt-1.5 text-[11px] text-g400">Stored only as a secure hash. Anyone with app access can attempt the PIN (5 wrong tries → 5-minute wait), so pick something non-obvious.</p>
+                    </Field>
+                    <div className="flex items-center gap-2">
+                      <button type="button" onClick={() => changeIntelPin(false)} disabled={pinBusy || !newPin.trim()}
+                        className="h-8 inline-flex items-center gap-1.5 px-3 bg-blk text-white text-[12px] font-semibold rounded-[3px] hover:bg-g700 disabled:opacity-50 transition-colors">
+                        {pinBusy ? 'Saving…' : hasPin ? 'Change PIN' : 'Set PIN'}
+                      </button>
+                      {hasPin && (
+                        <button type="button" onClick={() => changeIntelPin(true)} disabled={pinBusy}
+                          className="h-8 inline-flex items-center px-3 border border-g300 text-[12px] font-medium text-red-mrt rounded-[3px] hover:bg-red-50 disabled:opacity-50 transition-colors">
+                          Remove PIN
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11.5px] text-g500">Only mis@, shishir@ and anil@ can set or change this PIN.</p>
                 )}
+                {pinMsg && <p className={`text-[11.5px] font-medium ${pinMsg.ok ? 'text-emerald-700' : 'text-red-mrt'}`}>{pinMsg.text}</p>}
               </div>
             </div>
           </div>

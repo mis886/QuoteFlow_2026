@@ -543,13 +543,14 @@ export function IntelligenceBoard() {
   const { canSeeEnqQuote, canSeeDashboards } = useAppStore();
   const navigate = useNavigate();
   const data = useVisibleData();
-  const pin = data.settings?.intelligence_pin ?? '';
+  // 2026-12-04: the PIN is checked by the database (PinGate → check_intel_pin); the app only
+  // knows whether one is set. Worked out on every render, so a PIN set after this page
+  // loaded still gates it.
+  const hasPin = !!data.settings?.has_intel_pin;
   const [searchParams] = useSearchParams();
   const custParam = searchParams.get('customer') ?? '';
 
-  const [unlocked, setUnlocked] = useState(() =>
-    !pin || sessionStorage.getItem('intel_unlocked') === '1'
-  );
+  const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem('intel_unlocked') === '1');
   // If navigated from dashboard with ?customer=X, open All Quotations pre-filtered
   // (mum@/accounts@ can't see quotations — they stay on By Customer)
   const [boardView, setBoardView] = useState<BoardView>(custParam && canSeeEnqQuote ? 'quotations' : 'customers');
@@ -612,10 +613,10 @@ export function IntelligenceBoard() {
     setUnlocked(true);
   };
 
-  if (!unlocked) {
+  if (hasPin && !unlocked) {
     return (
       <div className="flex flex-col h-full animate-in fade-in duration-300">
-        <PinGate correctPin={pin} onUnlock={handleUnlock} title="Customer Intel Board" />
+        <PinGate onUnlock={handleUnlock} title="Customer Intel Board" />
       </div>
     );
   }

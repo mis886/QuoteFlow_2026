@@ -24,12 +24,34 @@ async function urlToBase64(url: string): Promise<string> {
   });
 }
 
+// app_settings is always loaded by this column list, never select('*'): the Intelligence PIN
+// hash (intel_pin_bcrypt) must never reach the browser, and once the access lock is applied
+// signed-in users can't read that column at all (2026-12-04).
+export const APP_SETTINGS_COLUMNS = 'id, header_url, sig_name, sig_des, sig_phone, sig_url, bank_name, bank_acc, bank_ifsc, bank_swift, '
+  + 'updated_at, pipeline_tat, pipeline_tat_h, signatory_name, signatory_title, signatory_phone, pipeline_roles, '
+  + 'gmail_enabled, gmail_labels, gmail_sync_freq, gmail_last_sync, sheets_webhook_url, sheets_drive_folder_id, has_intel_pin';
+
+// Intelligence PIN (Customer Intel board + the PIN-guarded Settings tabs), checked in the database.
+export type IntelPinResult = 'ok' | 'wrong' | 'locked' | 'no_pin' | 'invalid';
+export async function checkIntelPin(pin: string): Promise<IntelPinResult> {
+  const { data, error } = await supabase.rpc('check_intel_pin', { p_pin: pin });
+  if (error) throw error;
+  return data as IntelPinResult;
+}
+// mis@ / shishir@ / anil@ only (the database refuses anyone else). Blank removes the PIN.
+export async function setIntelPin(pin: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('set_intel_pin', { p_pin: pin });
+  if (error) throw error;
+  return !!data;
+}
+
 export async function getSettings(): Promise<AppSettings | null> {
-  const { data, error } = await supabase
+  const { data: row, error } = await supabase
     .from('app_settings')
-    .select('*')
+    .select(APP_SETTINGS_COLUMNS)
     .eq('id', 'config')
     .single();
+  const data = row as unknown as AppSettings | null;
 
   if (error && error.code !== 'PGRST116') {
     console.error('Error fetching settings:', error);

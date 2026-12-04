@@ -1,23 +1,38 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Lock } from 'lucide-react';
+import { checkIntelPin } from '../lib/supabase';
 
-// Soft client-side PIN gate, shared by the Customer Intel board and the
-// PIN-protected Settings tabs. Verifies against a plaintext PIN from settings —
-// a deterrent for casual misuse on a trusted internal app, not real security.
-export function PinGate({ correctPin, onUnlock, title = 'Protected', subtitle = 'Enter your PIN to continue' }: {
-  correctPin: string;
+// PIN gate shared by the Customer Intel board and the PIN-protected Settings tabs.
+// 2026-12-04: the Intelligence PIN is checked by the database (check_intel_pin — salted
+// bcrypt, 5 wrong tries → that login waits 5 minutes); the browser never sees the PIN or
+// its hash. Only shown when a PIN is set (has_intel_pin). It hides the screen — the data
+// behind it is still governed by the database's own access rules.
+export function PinGate({ onUnlock, title = 'Protected', subtitle = 'Enter your PIN to continue' }: {
   onUnlock: () => void;
   title?: string;
   subtitle?: string;
 }) {
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { inputRef.current?.focus(); }, []);
 
-  const submit = () => {
-    if (input === correctPin) { onUnlock(); }
-    else { setError('Incorrect PIN — try again.'); setInput(''); setTimeout(() => setError(''), 2000); }
+  const fail = (msg: string) => { setError(msg); setInput(''); inputRef.current?.focus(); };
+
+  const submit = async () => {
+    if (!input || checking) return;
+    setChecking(true);
+    setError('');
+    try {
+      const result = await checkIntelPin(input);
+      if (result === 'ok' || result === 'no_pin') onUnlock();
+      else if (result === 'locked') fail('Too many wrong tries — please wait 5 minutes, then try again.');
+      else fail('Incorrect PIN — try again.');
+    } catch {
+      fail('Could not check the PIN — check the connection and try again.');
+    }
+    setChecking(false);
   };
 
   return (
@@ -35,18 +50,20 @@ export function PinGate({ correctPin, onUnlock, title = 'Protected', subtitle = 
           type="password"
           value={input}
           maxLength={12}
+          disabled={checking}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && submit()}
           placeholder="PIN"
-          className="w-full text-center font-mono text-[18px] tracking-[6px] border border-g300 rounded-[3px] px-4 py-3 outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt"
+          className="w-full text-center font-mono text-[18px] tracking-[6px] border border-g300 rounded-[3px] px-4 py-3 outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:opacity-60"
         />
-        {error && <p className="text-[11.5px] text-red-mrt font-medium -mt-2">{error}</p>}
+        {error && <p className="text-[11.5px] text-red-mrt font-medium -mt-2 text-center">{error}</p>}
         <button
           type="button"
           onClick={submit}
-          className="w-full h-10 bg-blk text-white text-[13px] font-semibold rounded-[3px] hover:bg-g700 transition-colors"
+          disabled={checking || !input}
+          className="w-full h-10 bg-blk text-white text-[13px] font-semibold rounded-[3px] hover:bg-g700 transition-colors disabled:opacity-50"
         >
-          Unlock
+          {checking ? 'Checking…' : 'Unlock'}
         </button>
       </div>
     </div>

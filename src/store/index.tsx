@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { MergeResult, Customer, Site, Contact, DataStore, Enquiry, Order, OrderItem, Quote, FollowUp, FollowUpLog, AuthorizedSignatory, CompanyUnit, BankAccount, PipelineStage, PipelineOutcome, TeamMember, DoerRole, EnqStatus, DispatchEntry, DispatchFulfillmentType, Ticket, TicketNoteImage } from '../lib/types';
-import { supabase, signOut, getSettings } from '../lib/supabase';
+import type { AppSettings, MergeResult, Customer, Site, Contact, DataStore, Enquiry, Order, OrderItem, Quote, FollowUp, FollowUpLog, AuthorizedSignatory, CompanyUnit, BankAccount, PipelineStage, PipelineOutcome, TeamMember, DoerRole, EnqStatus, DispatchEntry, DispatchFulfillmentType, Ticket, TicketNoteImage } from '../lib/types';
+import { supabase, signOut, getSettings, APP_SETTINGS_COLUMNS } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { uploadToS3 } from '../lib/s3';
 import { fetchLabelledEmails, fetchEmailAttachments } from '../lib/gmail';
@@ -919,7 +919,7 @@ const mapEnquiryToDB = (e: any) => {
         fetchAllRows(() => supabase.from('orders').select('*').order('po_date', { ascending: false }).order('id')),
         fetchAllRows(() => supabase.from('customers').select('*').order('company_name').order('customer_id')),
         fetchAllRows(() => supabase.from('followups').select('*').order('id')),
-        supabase.from('app_settings').select('*').eq('id', 'config').single(),
+        supabase.from('app_settings').select(APP_SETTINGS_COLUMNS).eq('id', 'config').single(),
         fetchAllRows(() => supabase.from('authorized_signatories').select('*').order('name').order('id')),
         fetchAllRows(() => supabase.from('company_units').select('*').order('name').order('id')),
         fetchAllRows(() => supabase.from('bank_accounts').select('*').order('id')),
@@ -2481,8 +2481,8 @@ const mapEnquiryToDB = (e: any) => {
   };
 
   const syncGmailEnquiries = async (silent = false) => {
-    const currentSettings = await supabase.from('app_settings').select('*').eq('id', 'config').single();
-    const s = currentSettings.data;
+    const currentSettings = await supabase.from('app_settings').select(APP_SETTINGS_COLUMNS).eq('id', 'config').single();
+    const s = currentSettings.data as unknown as AppSettings | null;
     if (!s?.gmail_enabled || !s.gmail_labels?.length) return;
 
     try {
