@@ -524,8 +524,26 @@ export function NewStockInward() {
       created_by: activeDoer?.email ?? user?.email ?? null,
     };
 
-    const { error: moveErr } = await supabase.from('stock_movements').insert(movementPayload);
+    const { data: insertedMove, error: moveErr } = await supabase.from('stock_movements').insert(movementPayload).select('id').single();
     if (moveErr) { setError(moveErr.message); setSaving(false); return; }
+    // 2026-12-04: inward creates are in the History log too (edits/deletes already are),
+    // same style as an Outward DO insert — logged as soon as the entry exists.
+    logActivity({
+      module: 'stock_movements', recordId: insertedMove?.id ?? whLotNo,
+      recordLabel: `Inward · Lot ${whLotNo} · ${form.productName.trim()}`,
+      action: 'insert',
+      after: {
+        wh_lot_no: whLotNo,
+        product_name: form.productName.trim(),
+        warehouse: form.warehouse,
+        no_of_barrels: movementPayload.no_of_barrels,
+        mou: movementPayload.mou,
+        packing_type: movementPayload.packing_type,
+        packing_detail: movementPayload.packing_detail,
+        total_qty: totalQty,
+        inward_date: form.inwardDate,
+      },
+    });
 
     const partyCol = PARTY_COLUMN[form.warehouse];
     const { data: existingLots, error: findErr } = await supabase
