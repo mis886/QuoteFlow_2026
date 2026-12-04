@@ -692,12 +692,14 @@ export function Blueprint() {
                       : b.tone === 'red' ? 'bg-red-mrt border border-red-mrt text-white'
                       : b.tone === 'link' ? 'bg-sQ/10 border border-sQ/30 text-sQ'
                       : 'bg-g100 border border-g200 text-blk';
-                    const sub = b.tone === 'red' ? 'text-white/70' : b.tone === 'grey' ? 'text-g500' : 'text-g600 opacity-80';
+                    // Subtext: g700, not g500. The app has no dark theme — the browser recolours these
+                    // light values, so a darker grey here reads as a lighter, higher-contrast grey in dark mode.
+                    const sub = b.tone === 'red' ? 'text-white/85' : 'text-g700';
                     return (
                       <React.Fragment key={b.title}>
                         {i > 0 && <ArrowRight size={16} className="text-g400" />}
                         <div className={`${box} p-[7px_12px] rounded-[3px] text-[11.5px] font-medium whitespace-nowrap`}>
-                          <strong>{b.title}</strong><br/><span className={`text-[10px] ${sub} font-normal`}>{b.sub}</span>
+                          <strong>{b.title}</strong><br/><span className={`text-[11px] ${sub} font-normal`}>{b.sub}</span>
                         </div>
                       </React.Fragment>
                     );
