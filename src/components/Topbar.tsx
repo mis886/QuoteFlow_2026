@@ -1,5 +1,5 @@
 import { fmtIST } from '../lib/utils';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Search, RefreshCw, UserCircle2, X, LogOut, Menu } from 'lucide-react';
 import { SlaNotificationBell } from './SlaNotificationBell';
 import { GlobalSearchResults } from './GlobalSearchResults';
@@ -42,6 +42,60 @@ function pageTitle(pathname: string): string {
   return [base, ...subs].join(' / ');
 }
 
+// Browser tab title: "<Page> · EnqBoss" (FMS: "<FMS page> · FMS · EnqBoss"). Same page
+// names as PATH_TITLES above. Known sub-pages get their own name; anything this doesn't
+// know (an unknown route) keeps the default from index.html, as does the login screen
+// (no Topbar there — the effect below puts the default back when Topbar unmounts).
+export const DEFAULT_TAB_TITLE = 'EnqBoss — Himalaya Terpenes Pvt Ltd';
+const SUB_PAGE_TABS: Record<string, string> = {
+  'enquiries/new': 'New Enquiry',
+  'quotes/new': 'New Quotation',
+  'orders/new': 'New Order',
+  'stock-movements/new': 'New Inward',
+  'stock-movements/new-outward': 'New Outward',
+  'dispatch/new': 'Dispatch Entry',
+  'customers/new': 'New Customer',
+  'customers/leads': 'Customer Leads',
+  'customers/leads/new': 'New Lead',
+  'sampling/new': 'New Sample',
+};
+// FMS sidebar names (FmsLayout.tsx); ':id' = any one segment.
+const FMS_TABS: [RegExp, string][] = [
+  [/^(dashboard)?$/, 'My dashboard'],
+  [/^score$/, 'My score'],
+  [/^tasks\/new$/, 'New task'],
+  [/^tasks\/[^/]+$/, 'Task'],
+  [/^workflows$/, 'Workflows'],
+  [/^workflows\/new$/, 'New workflow'],
+  [/^workflows\/[^/]+\/edit$/, 'Edit workflow'],
+  [/^workflows\/[^/]+$/, 'Workflow'],
+  [/^runs$/, 'Workflow runs'],
+  [/^runs\/[^/]+$/, 'Workflow run'],
+  [/^recurring$/, 'Recurring tasks'],
+  [/^coordinator$/, 'Coordinator board'],
+  [/^team$/, 'Team scores'],
+  [/^team\/[^/]+$/, 'Team scores'],
+  [/^admin\/users$/, 'People'],
+  [/^admin\/users\/[^/]+$/, 'People'],
+  [/^admin\/settings$/, 'Hours and holidays'],
+];
+export function tabTitle(pathname: string): string {
+  const [first = '', ...rest] = pathname.split('/').filter(Boolean);
+  if (first === 'fms') {
+    const sub = rest.join('/');
+    const hit = FMS_TABS.find(([re]) => re.test(sub));
+    return hit ? `${hit[1]} · FMS · EnqBoss` : DEFAULT_TAB_TITLE;
+  }
+  const base = PATH_TITLES['/' + first];
+  if (!base) return DEFAULT_TAB_TITLE;
+  if (!rest.length) return `${base} · EnqBoss`;
+  const sub = SUB_PAGE_TABS[[first, ...rest].join('/')];
+  if (sub) return `${sub} · EnqBoss`;
+  // Doer KPI person page (/doer-kpi/:key) → the parent name.
+  if (first === 'doer-kpi' && rest.length === 1) return `${base} · EnqBoss`;
+  return DEFAULT_TAB_TITLE;
+}
+
 export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const location = useLocation();
   const { globalSearchQuery, setGlobalSearchQuery, syncGmailEnquiries, data, activeDoer, user, salesIdentity, setSalesIdentity, canSeeEnqQuote, isBhiwandiOnly } = useAppStore();
@@ -52,6 +106,10 @@ export function Topbar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const closePhoneSearch = () => { setPhoneSearchOpen(false); setSearchFocused(false); };
 
   const title = pageTitle(location.pathname);
+
+  // Topbar is on every signed-in CRM and FMS page, so the tab title is set here once.
+  useEffect(() => { document.title = tabTitle(location.pathname); }, [location.pathname]);
+  useEffect(() => () => { document.title = DEFAULT_TAB_TITLE; }, []);
 
   const gmailEnabled = data.settings?.gmail_enabled ?? false;
 
