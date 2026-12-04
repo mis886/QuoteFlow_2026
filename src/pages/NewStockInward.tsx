@@ -347,6 +347,20 @@ export function NewStockInward() {
       const newPartyCol = PARTY_COLUMN[form.warehouse];
       const oldBarrels = num(original.noOfBarrels) ?? 0;
 
+      // 2026-12-04 (bugfix): a Lot No change goes through the database first. It moves the
+      // stock_lots row, this entry AND every DO that took stock from the lot to the new number
+      // in one go. Before, only the lot row was renamed, the DOs kept the old (now missing)
+      // number, and editing such a DO later took its barrels off a second time (lot 261016:
+      // 160 bags showed as 120). It refuses a Lot No that already exists (no silent merge).
+      if (original.whLotNo.trim() && whLotNo.toLowerCase() !== original.whLotNo.trim().toLowerCase()) {
+        const { error: renameErr } = await supabase.rpc('rename_inward_lot', {
+          p_movement_id: movementId,
+          p_new_lot: whLotNo,
+          p_actor: activeDoer?.email ?? user?.email ?? null,
+        });
+        if (renameErr) { setError(friendlyStockError(renameErr)); setSaving(false); return; }
+      }
+
       if (original.lotId) {
         const { data: lotRow, error: lotFetchErr } = await supabase
           .from('stock_lots').select('*').eq('id', original.lotId).single();
