@@ -283,7 +283,7 @@ export function Blueprint() {
     { table: 'AUTHORIZED_SIGNATORIES', cols: ['id', 'name', 'designation', 'phone', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: '—', rows: data.signatories.length },
     { table: 'COMPANY_UNITS', cols: ['id', 'name', 'gstin', 'address', 'signatory_id', 'header_url', 'sig_url', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: 'signatory_id → AUTHORIZED_SIGNATORIES.id', rows: data.units.length },
     { table: 'BANK_ACCOUNTS', cols: ['id', 'unit_id', 'beneficiary', 'bank_name', 'branch_address', 'account_no', 'ifsc', 'branch_code', 'micr', 'swift', 'is_default', 'created_at', 'updated_at'], pk: 'id', fk: 'unit_id → COMPANY_UNITS.id', rows: data.bankAccounts.length },
-    { table: 'TEAM_ROSTER', cols: ['email', 'role', 'display_name', 'active', 'aliases', 'password_hash', 'created_at', 'updated_at', 'gmail_refresh_token'], pk: 'email + role + display_name', fk: '—', rows: data.roster.length },
+    { table: 'TEAM_ROSTER', cols: ['email', 'role', 'display_name', 'active', 'aliases', 'created_at', 'updated_at'], pk: 'email + role + display_name', fk: '—', rows: data.roster.length },
     { table: 'PACKING_TYPES', cols: ['id', 'name', 'created_at', 'sort_order'], pk: 'id', fk: '—', rows: liveCount('packing_types') },
     { table: 'COA_DOCUMENT', cols: ['id', 'product_name', 'lot_no', 'doc_type', 'file_name', 'storage_path', 'file_size', 'uploaded_by', 'notes', 'created_at'], pk: 'id', fk: '— (matched by product_name + lot_no)', rows: liveCount('coa_document') },
     { table: 'SAMPLE_STATUS_HISTORY', cols: ['id', 'sample_id', 'status', 'changed_at'], pk: 'id', fk: 'sample_id → SAMPLES.id', rows: liveCount('sample_status_history') },
