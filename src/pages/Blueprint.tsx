@@ -50,9 +50,12 @@ export function Blueprint() {
     const tables = ['followups', 'samples', 'sample_products', 'product_catalog', 'activity_log', 'stock_lots', 'stock_movements', 'dispatch_steps',
       'app_settings', 'packing_types', 'coa_document', 'sample_status_history', 'po_submissions',
       ...(canSeeDashboards ? ['tally_sales', 'customer_name_map', 'product_name_map', 'tally_sync_log'] : [])];
+    // app_settings: signed-in users can't read its intel_pin_bcrypt column (2026-12-07 lock),
+    // so `select *` is refused there — count by id only. Every other table here is fully readable.
+    const countColumn = (table: string) => (table === 'app_settings' ? 'id' : '*');
     Promise.all(tables.map(async table => {
       try {
-        const { count, error } = await supabase.from(table).select('*', { count: 'exact', head: true });
+        const { count, error } = await supabase.from(table).select(countColumn(table), { count: 'exact', head: true });
         return [table, error || count == null ? null : count] as const;
       } catch { return [table, null] as const; }
     })).then(results => { if (alive) { setLiveCounts(Object.fromEntries(results)); setCountsLoaded(true); } });
