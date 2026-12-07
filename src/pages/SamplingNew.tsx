@@ -14,6 +14,7 @@ import { SampleEmailModal } from '../components/SampleEmailModal';
 import { OptionSearch } from '../components/OptionSearch';
 import { logActivity } from '../lib/activityLog';
 import { runSamplePI } from '../lib/samplePI';
+import { SamplePIEmailModal } from '../components/SamplePIEmailModal';
 
 // 'g' stays first = default, so old samples (saved as 'g') still match.
 // A saved unit outside this list (e.g. older 'ml' / 'kg' / 'L') is still
@@ -434,6 +435,15 @@ export function SamplingNew() {
     } finally {
       setPiBusy(null);
     }
+  };
+
+  // EMAIL PI (saved samples only): save first, same as the PI buttons, then
+  // open the email window (it builds the PI from the saved record).
+  const [piEmailOpen, setPiEmailOpen] = useState(false);
+  const handleEmailPI = async () => {
+    if (!editId) return;
+    const saved = await doSave();
+    if (saved) setPiEmailOpen(true);
   };
 
   const handleSaveAndEmail = async () => {
@@ -920,6 +930,13 @@ export function SamplingNew() {
             {piBusy === kind ? 'Making PI...' : `PI ${kind.toUpperCase()}`}
           </Button>
         ))}
+        {editId && (
+          <Button variant="secondary" onClick={handleEmailPI}
+            disabled={saving || piBusy !== null || !canMakePI}
+            title={canMakePI ? 'Save, then email the Proforma Invoice PDF to the customer' : 'Add a rate to make a PI'}>
+            Email PI
+          </Button>
+        )}
         <Button variant="secondary" onClick={() => navigate('/sampling')} disabled={saving}>
           Cancel
         </Button>
@@ -928,6 +945,10 @@ export function SamplingNew() {
           <div className="ml-4 text-red-mrt text-[11px] font-bold max-md:ml-0 max-md:basis-full max-md:text-[12.5px]">{errors.global}</div>
         )}
       </div>
+
+      {piEmailOpen && editId && (
+        <SamplePIEmailModal sampleId={editId} onClose={() => setPiEmailOpen(false)} />
+      )}
 
       {emailModal && (
         <SampleEmailModal

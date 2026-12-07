@@ -626,10 +626,13 @@ export async function downloadSamplePIDOCX(data: SamplePIData) {
 
 // ── One call for the buttons ──────────────────────────────────────────────────
 /**
- * Loads the saved sample + products, saves pi_no the first time, and makes the
- * PDF or DOCX. Throws an Error with a user-facing message on failure.
+ * Loads the saved sample + products, matches the customer, builds the PI data
+ * (with the logo) and saves pi_no the first time. Shared by the PI PDF / PI
+ * DOCX buttons (runSamplePI) and the EMAIL PI window (SamplePIEmailModal), so
+ * the emailed PDF is exactly the downloaded one. Throws an Error with a
+ * user-facing message on failure.
  */
-export async function runSamplePI(kind: 'pdf' | 'docx', sampleId: string, customers: Customer[], userName: string) {
+export async function prepareSamplePI(sampleId: string, customers: Customer[], userName: string) {
   const [{ data: row, error }, { data: prods, error: pErr }] = await Promise.all([
     supabase.from('samples').select('*').eq('id', sampleId).maybeSingle(),
     supabase.from('sample_products').select('*').eq('sample_id', sampleId).order('sort_order'),
@@ -651,7 +654,12 @@ export async function runSamplePI(kind: 'pdf' | 'docx', sampleId: string, custom
     const { error: upErr } = await supabase.from('samples').update({ pi_no: data.piNo }).eq('id', sampleId);
     if (upErr) saveWarning = `PI made, but the PI No. could not be saved: ${upErr.message}`;
   }
+  return { data, row, customer, saveWarning };
+}
 
+/** PI PDF / PI DOCX buttons: prepare, then download. */
+export async function runSamplePI(kind: 'pdf' | 'docx', sampleId: string, customers: Customer[], userName: string) {
+  const { data, saveWarning } = await prepareSamplePI(sampleId, customers, userName);
   if (kind === 'pdf') generateSamplePIPDF(data, true);
   else await downloadSamplePIDOCX(data);
   return { piNo: data.piNo, saveWarning };

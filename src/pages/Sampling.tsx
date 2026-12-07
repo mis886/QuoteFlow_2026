@@ -10,6 +10,7 @@ import FloatingHorizontalScrollbar from '../components/FloatingHorizontalScrollb
 import { localDateStr, canDeleteRecords, nameTier, normalizeSearchText, isInDateRange } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
 import { runSamplePI, hasSamplePIRate } from '../lib/samplePI';
+import { SamplePIEmailModal } from '../components/SamplePIEmailModal';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -38,6 +39,7 @@ interface Sample {
   coa_file?: string | null;
   lot_no?: string | null;
   email_sent_at?: string | null;
+  pi_email_sent_at?: string | null;   // EMAIL PI sent (Sampling Proforma Invoice)
   created_at?: string | null;
   created_by?: string | null;
   sample_products?: Array<{
@@ -57,6 +59,18 @@ interface Sample {
 const UNITS = ['g', 'ml', 'kg', 'L'];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+// "PI emailed 7 Dec" tag — shown once the EMAIL PI was sent.
+function PIEmailedTag({ at }: { at?: string | null }) {
+  if (!at) return null;
+  const d = new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  return (
+    <span title={`Proforma Invoice emailed ${new Date(at).toLocaleString('en-IN')}`}
+      className="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap max-md:text-[11.5px]">
+      PI emailed {d}
+    </span>
+  );
+}
 
 function fmtDate(d?: string | null): string {
   if (!d) return '—';
@@ -283,6 +297,7 @@ export function Sampling() {
   const { user, globalSearchQuery, canSeeEnqQuote, data, activeDoer } = useAppStore() as any;
   const userName: string = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
   const [piBusy, setPiBusy] = useState<string | null>(null);   // "<sampleId>:pdf|docx" while generating
+  const [piEmailTarget, setPiEmailTarget] = useState<string | null>(null);   // sample id for EMAIL PI
 
   const makePI = async (s: Sample, kind: 'pdf' | 'docx') => {
     setPiBusy(`${s.id}:${kind}`);
@@ -401,6 +416,19 @@ export function Sampling() {
           </button>
         );
       })}
+      {(() => {
+        const canPI = hasSamplePIRate(s.sample_products ?? []);
+        return (
+          <button
+            onClick={() => setPiEmailTarget(s.id)}
+            disabled={!canPI || piBusy !== null}
+            title={canPI ? 'Email the Proforma Invoice PDF to the customer' : 'Add a rate to make a PI'}
+            className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-g300 disabled:hover:text-g600"
+          >
+            Email PI
+          </button>
+        );
+      })()}
       {!s.outcome && (
         <button
           onClick={() => setFeedbackTarget(s)}
@@ -504,7 +532,10 @@ export function Sampling() {
               <div key={s.id} className="bg-white border border-g200 rounded-[4px] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[12px] font-bold text-red-mrt">{s.id}</span>
-                  <SampleStatusBadge status={s.status} />
+                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                    <PIEmailedTag at={s.pi_email_sent_at} />
+                    <SampleStatusBadge status={s.status} />
+                  </div>
                 </div>
                 <div className="text-[14px] font-semibold text-blk mt-1 leading-snug break-words">{s.cust}</div>
                 <div className="mt-1 space-y-0.5">
@@ -607,6 +638,7 @@ export function Sampling() {
                     </td>
                     <td className={tdCls}>
                       <SampleStatusBadge status={s.status} />
+                      {s.pi_email_sent_at && <div className="mt-1"><PIEmailedTag at={s.pi_email_sent_at} /></div>}
                     </td>
                     <td className={tdCls}>
                       <OutcomeCell outcome={s.outcome} />
@@ -655,6 +687,13 @@ export function Sampling() {
           sample={feedbackTarget}
           onClose={() => setFeedbackTarget(null)}
           onSaved={() => { setFeedbackTarget(null); fetchSamples(); }}
+        />
+      )}
+      {piEmailTarget && (
+        <SamplePIEmailModal
+          sampleId={piEmailTarget}
+          onClose={() => setPiEmailTarget(null)}
+          onSent={sentAt => setSamples(prev => prev.map(x => x.id === piEmailTarget ? { ...x, pi_email_sent_at: sentAt } : x))}
         />
       )}
     </div>
