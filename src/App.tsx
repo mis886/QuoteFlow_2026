@@ -22,7 +22,6 @@ import FollowUps from './pages/FollowUps';
 import { Sampling } from './pages/Sampling';
 import { SamplingNew } from './pages/SamplingNew';
 import { Login } from './pages/Login';
-import { SubmitPO } from './pages/SubmitPO';
 import { IntelligenceBoard } from './pages/IntelligenceBoard';
 import { DoerKPI } from './pages/DoerKPI';
 import { DoerDetail } from './pages/DoerDetail';
@@ -82,10 +81,8 @@ export default function App() {
       <NewVersionBar />
       <BrowserRouter>
         <Routes>
-          {/* Public route — no auth required */}
-          <Route path="/submit-po/:quoteId" element={<SubmitPO />} />
-
-          {/* All other routes require auth */}
+          {/* All routes require auth. (The public /submit-po/:quoteId page was removed on
+              2026-12-07: the database no longer accepts public inserts into po_submissions.) */}
           <Route path="/*" element={
             <AuthWrapper>
               <Routes>
