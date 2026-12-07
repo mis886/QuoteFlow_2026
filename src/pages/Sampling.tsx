@@ -9,6 +9,7 @@ import { EntryDateFilter } from '../components/EntryDateFilter';
 import FloatingHorizontalScrollbar from '../components/FloatingHorizontalScrollbar';
 import { localDateStr, canDeleteRecords, nameTier, normalizeSearchText, isInDateRange } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
+import { runSamplePI, hasSamplePIRate } from '../lib/samplePI';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -47,6 +48,8 @@ interface Sample {
     coa_url: string | null;
     quantity: number;
     unit: string;
+    rate?: number | null;
+    no_of_pkg?: string | null;
     sort_order: number;
   }> | null;
 }
@@ -277,7 +280,21 @@ function getSampleProducts(s: Sample): ProductRow[] {
 
 export function Sampling() {
   const navigate = useNavigate();
-  const { user, globalSearchQuery, canSeeEnqQuote } = useAppStore() as any;
+  const { user, globalSearchQuery, canSeeEnqQuote, data, activeDoer } = useAppStore() as any;
+  const userName: string = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
+  const [piBusy, setPiBusy] = useState<string | null>(null);   // "<sampleId>:pdf|docx" while generating
+
+  const makePI = async (s: Sample, kind: 'pdf' | 'docx') => {
+    setPiBusy(`${s.id}:${kind}`);
+    try {
+      const { saveWarning } = await runSamplePI(kind, s.id, data?.customers ?? [], userName);
+      if (saveWarning) alert(saveWarning);
+    } catch (err: any) {
+      alert(`Could not make the PI: ${err?.message ?? err}`);
+    } finally {
+      setPiBusy(null);
+    }
+  };
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [entryDate, setEntryDate] = useState<string | null>(null);
   const canDelete = canDeleteRecords(user?.email);
@@ -299,7 +316,7 @@ export function Sampling() {
   const fetchSamples = async () => {
     const { data: rows, error } = await fetchAllRows(() => supabase
       .from('samples')
-      .select('*, sample_products(id, product_name, grade, lot_no, coa_url, quantity, unit, sort_order)')
+      .select('*, sample_products(id, product_name, grade, lot_no, coa_url, quantity, unit, rate, no_of_pkg, sort_order)')
       .order('created_at', { ascending: false })
       .order('id'));
     if (!error && rows) setSamples(rows as Sample[]);
@@ -370,6 +387,20 @@ export function Sampling() {
   const sampleActions = (s: Sample) => (
     <>
       <Button size="sm" variant="secondary" onClick={() => navigate(`/sampling/new?id=${s.id}`)}>Edit</Button>
+      {(['pdf', 'docx'] as const).map(kind => {
+        const canPI = hasSamplePIRate(s.sample_products ?? []);
+        return (
+          <button
+            key={kind}
+            onClick={() => makePI(s, kind)}
+            disabled={!canPI || piBusy !== null}
+            title={canPI ? `Download the Proforma Invoice as ${kind.toUpperCase()}` : 'Add a rate to make a PI'}
+            className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-g300 disabled:hover:text-g600"
+          >
+            {piBusy === `${s.id}:${kind}` ? '...' : `PI ${kind.toUpperCase()}`}
+          </button>
+        );
+      })}
       {!s.outcome && (
         <button
           onClick={() => setFeedbackTarget(s)}

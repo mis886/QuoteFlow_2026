@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Upload, ExternalLink } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { uploadPublicFile } from '../lib/supabase';
 import { useAppStore } from '../store';
-import { localDateStr, customerIdForSave, leadForUnknownCompany, LEAD_SOURCES_AUTO } from '../lib/utils';
+import { localDateStr, customerIdForSave, leadForUnknownCompany, LEAD_SOURCES_AUTO, mainOffice, gstinState } from '../lib/utils';
+import type { Customer } from '../lib/types';
 import { Button } from '../components/ui';
 import { CustomerSearch } from '../components/CustomerSearch';
 import { ProductSelect, lineItemProblem } from '../components/ProductSelect';
@@ -12,8 +13,30 @@ import { useProductCatalog } from '../hooks/useProductCatalog';
 import { SampleEmailModal } from '../components/SampleEmailModal';
 import { OptionSearch } from '../components/OptionSearch';
 import { logActivity } from '../lib/activityLog';
+import { runSamplePI } from '../lib/samplePI';
 
-const UNITS = ['g', 'ml', 'kg', 'L'];
+// 'g' stays first = default, so old samples (saved as 'g') still match.
+// A saved unit outside this list (e.g. older 'ml' / 'kg' / 'L') is still
+// shown as an extra option for that product — see unitOptions().
+const UNITS = ['g', 'ML', 'LTR', 'KG'];
+const unitOptions = (current: string) => (current && !UNITS.includes(current) ? [...UNITS, current] : UNITS);
+
+// Proforma Invoice (Phase 1: inputs only).
+type GstType = 'IGST' | 'CGST_SGST';
+const GST_TYPE_OPTIONS: { value: GstType; label: string }[] = [
+  { value: 'IGST', label: 'IGST' },
+  { value: 'CGST_SGST', label: 'CGST + SGST' },
+];
+// Main Office state is Maharashtra → CGST + SGST, anything else → IGST.
+// Falls back to the GSTIN's state code when the State field is blank.
+function gstTypeForCustomer(c: Customer | null | undefined): GstType {
+  const site = mainOffice(c);
+  const state = site?.state?.trim() || gstinState(site?.gstin || c?.gstin);
+  return state.toLowerCase().replace(/[^a-z]/g, '') === 'maharashtra' ? 'CGST_SGST' : 'IGST';
+}
+const fmtINR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const lineAmount = (p: { quantity: string; rate: string }) => (parseFloat(p.quantity) || 0) * (parseFloat(p.rate) || 0);
+
 const SENT_BY_OPTIONS = ['Nimisha Pawar', 'Ruby B'];
 
 // 2026-09-10: single source of truth for samples.status — a plain text
@@ -47,12 +70,14 @@ type SampleProduct = {
   existingCoaUrl: string | null;
   quantity: string;
   unit: string;
+  rate: string;     // ₹ per unit — sample_products.rate
+  noOfPkg: string;  // sample_products.no_of_pkg
 };
 
 const emptyProduct = (): SampleProduct => ({
   name: '', grade: '', lotNo: '',
   coaFile: null, coaLocalUrl: null, existingCoaUrl: null,
-  quantity: '', unit: 'g',
+  quantity: '', unit: 'g', rate: '', noOfPkg: 'ONE',
 });
 
 function addDaysToDate(dateStr: string, days: number): string {
@@ -64,7 +89,7 @@ function addDaysToDate(dateStr: string, days: number): string {
 export function SamplingNew() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { data, user, addCustomer, canSeeEnqQuote } = useAppStore();
+  const { data, user, activeDoer, addCustomer, canSeeEnqQuote } = useAppStore();
   const { names: productNames, hsnMap: productHsnMap } = useProductCatalog();
 
   const editId = searchParams.get('id');
@@ -86,6 +111,12 @@ export function SamplingNew() {
   const [sentBy,         setSentBy]         = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
   const [notes,          setNotes]          = useState('');
+
+  // Proforma Invoice fields (samples.pi_date / pi_validity / gst_type / gst_rate)
+  const [piDate,     setPiDate]     = useState(today);
+  const [piValidity, setPiValidity] = useState('3 DAYS');
+  const [gstType,    setGstType]    = useState<GstType>('IGST');
+  const [gstRate,    setGstRate]    = useState('18');
 
   const [products, setProducts] = useState<SampleProduct[]>(() => [{
     ...emptyProduct(),
@@ -133,6 +164,11 @@ export function SamplingNew() {
       setTrackingNumber(row.tracking_number ?? '');
       setCost(row.cost != null ? String(row.cost) : '');
       setExistingPodUrl(row.pod_file ?? null);
+      // PI fields — old samples have nulls here, so keep the defaults.
+      setPiDate(row.pi_date ?? today);
+      setPiValidity(row.pi_validity ?? '3 DAYS');
+      setGstType(row.gst_type === 'CGST_SGST' ? 'CGST_SGST' : 'IGST');
+      setGstRate(row.gst_rate != null ? String(row.gst_rate) : '18');
       // Pre-select the sample's real current status — was previously
       // restricted to delivered/approved/rejected, leaving the dropdown on
       // "— no change —" for a pending/dispatched sample even though that's
@@ -153,7 +189,9 @@ export function SamplingNew() {
           coaLocalUrl: null,
           existingCoaUrl: p.coa_url ?? null,
           quantity: p.quantity != null ? String(p.quantity) : '',
-          unit: p.unit ?? 'g',
+          unit: p.unit || 'g',
+          rate: p.rate != null ? String(p.rate) : '',
+          noOfPkg: p.no_of_pkg || 'ONE',
         })));
       } else {
         // Legacy fallback: no sample_products rows yet — use columns on samples row
@@ -166,11 +204,32 @@ export function SamplingNew() {
           coaLocalUrl: null,
           existingCoaUrl: row.coa_file ?? null,
           quantity: row.quantity != null ? String(row.quantity) : '',
-          unit: row.unit ?? 'g',
+          unit: row.unit || 'g',
+          rate: '',
+          noOfPkg: 'ONE',
         }]);
       }
     })();
   }, [editId]);
+
+  // New sample opened with ?cust=... (from an Enquiry / Quote): pick the GST
+  // type from that customer once the customer list is loaded. Edit mode keeps
+  // the saved gst_type.
+  const gstAutoPicked = useRef(false);
+  useEffect(() => {
+    if (editId || gstAutoPicked.current) return;
+    const name = (searchParams.get('cust') ?? '').trim().toLowerCase();
+    if (!name) { gstAutoPicked.current = true; return; }
+    const c = data.customers.find(x => x.name.trim().toLowerCase() === name);
+    if (!c) return;
+    gstAutoPicked.current = true;
+    setGstType(gstTypeForCustomer(c));
+  }, [editId, data.customers]);
+
+  // Live PI summary from every product's qty × rate.
+  const piSubtotal = products.reduce((s, p) => s + lineAmount(p), 0);
+  const piGst      = piSubtotal * ((parseFloat(gstRate) || 0) / 100);
+  const piTotal    = piSubtotal + piGst;
 
   const addProduct    = () => setProducts(prev => [...prev, emptyProduct()]);
   const removeProduct = (idx: number) => setProducts(prev => prev.filter((_, i) => i !== idx));
@@ -226,6 +285,8 @@ export function SamplingNew() {
         coa_url:      coaUrl,
         quantity:     parseFloat(prod.quantity) || 0,
         unit:         prod.unit,
+        rate:         prod.rate.trim() === '' ? null : (parseFloat(prod.rate) || 0),
+        no_of_pkg:    prod.noOfPkg.trim() || 'ONE',
         sort_order:   idx + 1,
       };
     }));
@@ -271,6 +332,10 @@ export function SamplingNew() {
       cost:            parseFloat(cost) || 0,
       sent_by:         sentBy.trim() || null,
       notes:           notes.trim() || null,
+      pi_date:         piDate || null,
+      pi_validity:     piValidity.trim() || '3 DAYS',
+      gst_type:        gstType,
+      gst_rate:        gstRate.trim() === '' ? 18 : (parseFloat(gstRate) || 0),
       updated_at:      new Date().toISOString(),
     };
 
@@ -349,6 +414,26 @@ export function SamplingNew() {
   const handleSave = async () => {
     const result = await doSave();
     if (result) navigate('/sampling');
+  };
+
+  // PI PDF / PI DOCX (saved samples only): save the form first so the PI
+  // always shows what is on screen, then build it from the saved record.
+  const canMakePI = products.some(p => (parseFloat(p.rate) || 0) > 0);
+  const [piBusy, setPiBusy] = useState<'pdf' | 'docx' | null>(null);
+  const handleMakePI = async (kind: 'pdf' | 'docx') => {
+    if (!editId) return;
+    setPiBusy(kind);
+    try {
+      const saved = await doSave();
+      if (!saved) return;
+      const userName = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
+      const { saveWarning } = await runSamplePI(kind, editId, data.customers, userName);
+      if (saveWarning) alert(saveWarning);
+    } catch (err: any) {
+      setErrors({ global: `Could not make the PI: ${err?.message ?? err}` });
+    } finally {
+      setPiBusy(null);
+    }
   };
 
   const handleSaveAndEmail = async () => {
@@ -494,7 +579,10 @@ export function SamplingNew() {
                   <CustomerSearch
                     customers={data.customers}
                     value={cust}
-                    onChange={(name, picked) => { setCust(name); setSampleCustomerId(picked?.id ?? ''); setErrors(e => ({ ...e, cust: '' })); }}
+                    onChange={(name, picked) => {
+                      setCust(name); setSampleCustomerId(picked?.id ?? ''); setErrors(e => ({ ...e, cust: '' }));
+                      if (picked) { gstAutoPicked.current = true; setGstType(gstTypeForCustomer(picked)); }
+                    }}
                     error={!!errors.cust}
                   />
                   {errors.cust && <div className="text-red-mrt text-[10px] mt-1 font-medium max-md:text-[12px]">{errors.cust}</div>}
@@ -649,11 +737,33 @@ export function SamplingNew() {
                         <select value={prod.unit}
                           onChange={e => updateProduct(idx, { unit: e.target.value })}
                           className={selectCls}>
-                          {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+                          {unitOptions(prod.unit).map(u => <option key={u} value={u}>{u}</option>)}
                         </select>
                       </div>
 
+                      {/* RATE */}
+                      <div>
+                        <label className={labelCls}>Rate (₹)</label>
+                        <input type="number" value={prod.rate}
+                          onChange={e => updateProduct(idx, { rate: e.target.value })}
+                          placeholder="0.00" min="0" step="any" className={inputCls} />
+                      </div>
+
+                      {/* NO. OF PKG */}
+                      <div>
+                        <label className={labelCls}>No. of Pkg</label>
+                        <input type="text" value={prod.noOfPkg}
+                          onChange={e => updateProduct(idx, { noOfPkg: e.target.value })}
+                          placeholder="ONE" className={inputCls} />
+                      </div>
+
                     </div>
+
+                    {(parseFloat(prod.rate) || 0) > 0 && (
+                      <div className="mt-[10px] text-[11px] text-g600 max-md:text-[12.5px]">
+                        Amount: <span className="font-mono font-semibold text-blk">₹ {fmtINR(lineAmount(prod))}</span>
+                      </div>
+                    )}
                   </div>
                 ))}
 
@@ -666,6 +776,53 @@ export function SamplingNew() {
                   Add Product
                 </div>
 
+              </div>
+            </div>
+
+            {/* PROFORMA INVOICE — Phase 1: inputs only (no PDF / email yet) */}
+            <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
+              <div className={sectionHeaderCls}>Proforma Invoice</div>
+              <div className="grid grid-cols-2 gap-[12px] max-md:grid-cols-1">
+                <div>
+                  <label className={labelCls}>PI Date</label>
+                  <input type="date" value={piDate} onChange={e => setPiDate(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Validity</label>
+                  <input type="text" value={piValidity} onChange={e => setPiValidity(e.target.value)}
+                    placeholder="3 DAYS" className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>GST Type</label>
+                  <select value={gstType} onChange={e => setGstType(e.target.value as GstType)} className={selectCls}>
+                    {GST_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>GST %</label>
+                  <input type="number" value={gstRate} onChange={e => setGstRate(e.target.value)}
+                    placeholder="18" min="0" step="any" className={inputCls} />
+                </div>
+              </div>
+
+              <div className="mt-[14px] border border-g200 rounded-[3px] bg-g50 p-[10px_12px] text-[12px] max-md:text-[13.5px]">
+                <div className="flex justify-between py-[2px]">
+                  <span className="text-g600">Subtotal</span>
+                  <span className="font-mono">₹ {fmtINR(piSubtotal)}</span>
+                </div>
+                <div className="flex justify-between py-[2px]">
+                  <span className="text-g600">
+                    {gstType === 'CGST_SGST' ? 'CGST + SGST' : 'IGST'} @ {parseFloat(gstRate) || 0}%
+                  </span>
+                  <span className="font-mono">₹ {fmtINR(piGst)}</span>
+                </div>
+                <div className="flex justify-between pt-[6px] mt-[4px] border-t border-g200 font-semibold text-blk">
+                  <span>Total</span>
+                  <span className="font-mono">₹ {fmtINR(piTotal)}</span>
+                </div>
+              </div>
+              <div className="text-[10.5px] text-g500 mt-[8px] max-md:text-[12px]">
+                Fill Rate in products to generate a Proforma Invoice.
               </div>
             </div>
 
@@ -756,6 +913,13 @@ export function SamplingNew() {
         <Button variant="secondary" onClick={handleSaveAndEmail} disabled={saving}>
           {saving ? 'Saving...' : 'Email to Client'}
         </Button>
+        {editId && (['pdf', 'docx'] as const).map(kind => (
+          <Button key={kind} variant="secondary" onClick={() => handleMakePI(kind)}
+            disabled={saving || piBusy !== null || !canMakePI}
+            title={canMakePI ? `Save, then download the Proforma Invoice as ${kind.toUpperCase()}` : 'Add a rate to make a PI'}>
+            {piBusy === kind ? 'Making PI...' : `PI ${kind.toUpperCase()}`}
+          </Button>
+        ))}
         <Button variant="secondary" onClick={() => navigate('/sampling')} disabled={saving}>
           Cancel
         </Button>
