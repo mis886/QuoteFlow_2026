@@ -287,4 +287,6 @@ export const PRODUCTS: StockInwardProduct[] = [
   // 2026-12-03 user: Para Menthane added for Enquiry / Quotation / Order line items (no HSN yet).
   { code: 'HT05100', name: 'Para Menthane 90', billingName: 'Para Menthane' },
   { code: 'HT05101', name: 'Para Menthane 80', billingName: 'Para Menthane' },
+  // 2026-12-07 user: Gum Damar added for Enquiry / Quotation / Order line items (no HSN yet).
+  { code: 'HT06000', name: 'GUM DAMAR - ABX', billingName: 'GUM DAMAR' },
 ];
