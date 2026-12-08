@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Plus, Search, FlaskConical, Clock, CheckCircle2, XCircle, X, Loader2, ExternalLink } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Plus, Search, FlaskConical, Clock, CheckCircle2, XCircle, X, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
@@ -304,54 +304,60 @@ function getSampleProducts(s: Sample): ProductRow[] {
 
 // Classes copied from CustomerCell in src/components/DispatchBoard.tsx.
 const CUST_CLS = 'text-[13.5px] font-semibold text-blk leading-snug line-clamp-2 break-words max-w-full';
-const PROD_CLS = 'text-[12px] text-g600 truncate max-w-full';
-// One product per line, the same height in Customer · Product, COA and Lot No.
-const LINE_STYLE: React.CSSProperties = { lineHeight: '1.6rem', minHeight: '1.6rem' };
-// CSS variable on the row's <tr>: height of the customer-name block in
-// Customer · Product, measured live (the column takes the spare width, so the
-// name may wrap to 1 or 2 lines). The COA / Lot No spacers read it.
-const NAME_H_VAR = '--sample-name-h';
+const PROD_CLS = 'text-[12px] text-g600';
 
-// "<product> × <qty> <unit>"
-function productLineText(p: ProductRow): string {
-  return `${p.name || '—'}${p.quantity > 0 ? ` × ${p.quantity} ${p.unit}` : ''}`;
+// COA file name shown for a product (saved original name, else from the URL).
+function coaName(p: ProductRow): string {
+  return p.coa_url?.trim() ? (p.coa_file_name?.trim() || coaFileName(p.coa_url)) : '';
 }
 
-function CustomerProductCell({ cust, prods }: { cust: string; prods: ProductRow[] }) {
-  const nameRef = useRef<HTMLSpanElement>(null);
-  // Before paint and on every size change (window resize, fonts loading).
-  useLayoutEffect(() => {
-    const el = nameRef.current;
-    const tr = el?.closest('tr');
-    if (!el || !tr) return;
-    const sync = () => tr.style.setProperty(NAME_H_VAR, `${el.getBoundingClientRect().height}px`);
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return (
-    // Left-aligned; as wide as its content, at most 320px (longer name wraps to 2 lines, product lines cut with "…").
-    <div className="flex flex-col items-start gap-[2px] min-w-0" style={{ width: 'max-content', maxWidth: 320 }}>
-      <span ref={nameRef} className={CUST_CLS} title={cust}>{cust || '—'}</span>
-      <div className="w-full">
-        {prods.map((p, i) => (
-          // Long name cut with "…" (full line on hover); the quantity always shows.
-          <div key={i} title={productLineText(p)} className={`${PROD_CLS} flex`} style={LINE_STYLE}>
-            <span className="truncate min-w-0">{p.name || '—'}</span>
-            {p.quantity > 0 && <span className="shrink-0 whitespace-pre"> × {p.quantity} {p.unit}</span>}
-          </div>
-        ))}
+// Full product line text: "<product> × <qty> <unit> · Lot <lot> · <COA file>" — empty parts skipped.
+function productLineText(p: ProductRow): string {
+  return [
+    `${p.name || '—'}${p.quantity > 0 ? ` × ${p.quantity} ${p.unit}` : ''}`,
+    p.lot_no?.trim() ? `Lot ${p.lot_no.trim()}` : '',
+    coaName(p),
+  ].filter(Boolean).join(' · ');
+}
+
+const coaLinkCls = 'text-red-mrt underline decoration-dotted hover:decoration-solid';
+
+// One product line. Table (default): one line, long product / COA names cut
+// with "…", full line on hover. wrap (phone cards): the line wraps instead.
+function ProductLine({ p, wrap = false }: { p: ProductRow; wrap?: boolean }) {
+  const coa = coaName(p);
+  const lot = p.lot_no?.trim();
+  if (wrap) {
+    return (
+      <div className="break-words">
+        {p.name || '—'}{p.quantity > 0 && ` × ${p.quantity} ${p.unit}`}
+        {lot && ` · Lot ${lot}`}
+        {coa && <> · <a href={p.coa_url!} target="_blank" rel="noopener noreferrer" className={coaLinkCls}>{coa}</a></>}
       </div>
+    );
+  }
+  return (
+    <div title={productLineText(p)} className={`${PROD_CLS} flex min-w-0 max-w-full overflow-hidden whitespace-nowrap leading-[1.5]`}>
+      <span className="truncate min-w-[3ch]">{p.name || '—'}</span>
+      {p.quantity > 0 && <span className="shrink-0 whitespace-pre"> × {p.quantity} {p.unit}</span>}
+      {lot && <span className="shrink-0 whitespace-pre"> · Lot {lot}</span>}
+      {coa && <>
+        <span className="shrink-0 whitespace-pre"> · </span>
+        <a href={p.coa_url!} target="_blank" rel="noopener noreferrer" title={`Open ${coa}`} className={`${coaLinkCls} truncate min-w-[3ch]`}>{coa}</a>
+      </>}
     </div>
   );
 }
 
-// Empty space at the top of the COA / Lot No cells, as tall as the row's
-// customer-name block (+ the 2px gap), so each product's line there sits level
-// with its line in Customer · Product at any column width.
-function ProductLinesSpacer() {
-  return <div aria-hidden style={{ height: `calc(var(${NAME_H_VAR}, 0px) + 2px)` }} />;
+function CustomerProductCell({ cust, prods }: { cust: string; prods: ProductRow[] }) {
+  return (
+    <div className="flex flex-col items-start gap-[2px] min-w-0">
+      <span className={CUST_CLS} title={cust}>{cust || '—'}</span>
+      <div className="w-full flex flex-col gap-[1px]">
+        {prods.map((p, i) => <ProductLine key={i} p={p} />)}
+      </div>
+    </div>
+  );
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
@@ -417,6 +423,8 @@ export function Sampling() {
         (s.sample_no ?? '').toLowerCase().includes(q) ||
         normalizeSearchText(s.cust).includes(qNorm) ||
         s.product_name.toLowerCase().includes(q) ||
+        (s.lot_no ?? '').toLowerCase().includes(q) ||
+        getSampleProducts(s).some(p => p.name.toLowerCase().includes(q) || (p.lot_no ?? '').toLowerCase().includes(q)) ||
         (canSeeEnqQuote && (s.quote_ref ?? '').toLowerCase().includes(q)) ||
         (canSeeEnqQuote && (s.enq_ref ?? '').toLowerCase().includes(q))
       );
@@ -445,17 +453,17 @@ export function Sampling() {
     </div>
   );
 
-  // Desktop table fits the screen (no sideways scroll at 1366 / 1600px): every
-  // column is snug (w-px = as narrow as its content, which stays on one line;
-  // header labels may wrap), all with the same 6px side padding, all
-  // left-aligned. Customer · Product is capped at 320px (CustomerProductCell).
-  // Any leftover width goes to the last column (Actions, width 100%, buttons
-  // left-aligned), so the empty space is at the far right, never between columns.
-  const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[6px] py-[9px] text-left align-bottom border-b border-g200";
-  const tdCls = "px-[6px] py-[10px] align-top";
-  const thSnug = `${thCls} w-px`;
-  const tdSnug = `${tdCls} w-px whitespace-nowrap`;
-  const lastColWidth: React.CSSProperties = { width: '100%' };
+  // Desktop table: fixed layout spread over the full width (percentages in
+  // <colgroup>), every header on one line, headers and cells left-aligned,
+  // every cell vertically centred (like the Dispatch list). Long content is
+  // cut with "…" inside its column instead of widening the table.
+  const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[8px] py-[9px] text-left align-middle whitespace-nowrap overflow-hidden text-ellipsis border-b border-g200";
+  const tdCls = "px-[8px] py-[10px] align-middle";
+  const tdOneLine = `${tdCls} whitespace-nowrap overflow-hidden text-ellipsis`;
+  // Widths: Customer · Product the most, Actions enough for its 3 buttons, the rest even.
+  const colWidths = canSeeEnqQuote
+    ? ['9%', '33%', '9%', '9%', '9%', '9%', '22%']   // Sample No, Customer · Product, Linked Ref, Sent Date, Follow-Up, Status, Actions
+    : ['10%', '36%', '10%', '10%', '10%', '24%'];
 
   // Row actions — shared by the desktop table and the phone cards (same buttons, same handlers).
   // Only Edit / Record Feedback / Delete here; PI PDF / DOCX / Email to Client are on the sample's Preview step.
@@ -527,7 +535,7 @@ export function Sampling() {
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
-            placeholder="Sample No, customer, product..."
+            placeholder="Sample No, customer, product, lot..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
@@ -562,16 +570,11 @@ export function Sampling() {
                     <SampleStatusBadge status={s.status} />
                   </div>
                 </div>
-                {/* Customer · Product, as on the desktop table: customer bold, then "<product> × <qty> <unit>" per product. */}
+                {/* Customer · Product, as on the desktop table: customer bold, then
+                    "<product> × <qty> <unit> · Lot <lot> · <COA file>" per product (wraps on phones). */}
                 <div className="text-[14px] font-semibold text-blk mt-1 leading-snug break-words">{s.cust}</div>
-                <div className="mt-[2px] space-y-0.5">
-                  {prods.map((p, i) => (
-                    <div key={i} className="text-[13px] text-g600 break-words">
-                      <span>{productLineText(p)}</span>
-                      {p.lot_no && <span className="font-mono text-[12px] text-g600"> · Lot {p.lot_no}</span>}
-                      {p.coa_url && <a href={p.coa_url} target="_blank" rel="noopener noreferrer" className="ml-1.5 inline-flex items-center gap-1 text-emerald-600 font-semibold text-[12px]">COA <ExternalLink size={11} /></a>}
-                    </div>
-                  ))}
+                <div className="mt-[2px] space-y-0.5 text-[13px] text-g600">
+                  {prods.map((p, i) => <ProductLine key={i} p={p} wrap />)}
                 </div>
                 <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-g600">
                   <span>Sent {fmtDate(s.sent_date)}</span>
@@ -585,26 +588,25 @@ export function Sampling() {
           })}
         </div>
         <div ref={tableScrollRef} className="bg-white border border-g200 overflow-x-auto max-md:hidden">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className="w-full table-fixed border-collapse text-[12.5px]">
+            <colgroup>{colWidths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
             <thead className="bg-g100">
               <tr>
-                <th className={thSnug}>Sample No</th>
-                <th className={thSnug}>Customer · Product</th>
+                <th className={thCls}>Sample No</th>
+                <th className={thCls}>Customer · Product</th>
                 {canSeeEnqQuote && (
-                <th className={thSnug}>Linked Ref</th>
+                <th className={thCls}>Linked Ref</th>
                 )}
-                <th className={thSnug}>Sent Date</th>
-                <th className={thSnug}>Follow-Up Due</th>
-                <th className={thSnug}>Status</th>
-                <th className={thSnug}>COA</th>
-                <th className={thSnug}>Lot No</th>
-                <th className={thCls} style={lastColWidth}>Actions</th>
+                <th className={thCls}>Sent Date</th>
+                <th className={thCls}>Follow-Up</th>
+                <th className={thCls}>Status</th>
+                <th className={thCls}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={canSeeEnqQuote ? 9 : 8} className="text-center p-10">
+                  <td colSpan={colWidths.length} className="text-center p-10">
                     <div className="flex items-center justify-center gap-2 text-g400">
                       <Loader2 size={16} className="animate-spin" />
                       <span className="text-[13px]">Loading samples...</span>
@@ -613,7 +615,7 @@ export function Sampling() {
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={canSeeEnqQuote ? 9 : 8} className="text-center p-10 text-g400 text-[13px]">
+                  <td colSpan={colWidths.length} className="text-center p-10 text-g400 text-[13px]">
                     {search || tabFilter !== 'all'
                       ? 'No samples match this filter'
                       : 'No samples logged yet — click "+ Log Sample" to get started'}
@@ -622,65 +624,39 @@ export function Sampling() {
               ) : (
                 filtered.map(s => (
                   <tr key={s.id} className="group border-b border-g100 last:border-b-0 hover:bg-g50 transition-colors">
-                    <td className={tdSnug}>
+                    <td className={tdOneLine} title={sampleNo(s)}>
                       <span className="font-mono text-[10.5px] font-bold text-red-mrt">{sampleNo(s)}</span>
                     </td>
-                    {/* Snug, but no nowrap here: a long customer name wraps (max 320px). */}
-                    <td className={`${tdCls} w-px`}>
+                    <td className={tdCls}>
                       <CustomerProductCell cust={s.cust} prods={getSampleProducts(s)} />
                     </td>
                     {canSeeEnqQuote && (
-                      <td className={tdSnug}>
+                      <td className={tdOneLine}>
                         {(s.quote_ref || s.enq_ref) ? (
-                          <span className="font-mono text-[10.5px] font-bold text-g600">{s.quote_ref || s.enq_ref}</span>
+                          <span className="font-mono text-[10.5px] font-bold text-g600" title={s.quote_ref || s.enq_ref || undefined}>{s.quote_ref || s.enq_ref}</span>
                         ) : (
                           <span className="text-g400 text-[11px]">—</span>
                         )}
                       </td>
                     )}
-                    <td className={`${tdSnug} font-mono text-[11px] text-g600`}>
+                    <td className={`${tdOneLine} font-mono text-[11px] text-g600`}>
                       {fmtDate(s.sent_date)}
                     </td>
-                    <td className={tdSnug}>
+                    <td className={tdOneLine}>
                       <FollowUpCell date={s.followup_due} resolved={!!s.outcome} />
                     </td>
-                    <td className={tdSnug}>
+                    <td className={tdOneLine}>
                       <SampleStatusBadge status={s.status} />
                       {s.pi_email_sent_at && <div className="mt-1"><PIEmailedTag at={s.pi_email_sent_at} /></div>}
                     </td>
-                    <td className={tdSnug}>
-                      <ProductLinesSpacer />
-                      {getSampleProducts(s).map((p, i) => (
-                        // Same link style as the Stock Summary COA cell; one line per product, level with its Customer · Product line.
-                        <div key={i} className="font-mono text-[10.5px] whitespace-nowrap" style={LINE_STYLE}>
-                          {p.coa_url?.trim() ? (() => {
-                            const name = p.coa_file_name?.trim() || coaFileName(p.coa_url);
-                            return (
-                              <a href={p.coa_url} target="_blank" rel="noopener noreferrer" title={`Open ${name}`}
-                                className="text-red-mrt underline decoration-dotted hover:decoration-solid inline-block max-w-[90px] truncate align-bottom">
-                                {name}
-                              </a>
-                            );
-                          })() : <span className="text-g400">—</span>}
-                        </div>
-                      ))}
-                    </td>
-                    <td className={tdSnug}>
-                      <ProductLinesSpacer />
-                      {getSampleProducts(s).map((p, i) => (
-                        <div key={i} className="font-mono text-[11px] text-g600 whitespace-nowrap" style={LINE_STYLE}>
-                          {p.lot_no || '—'}
-                        </div>
-                      ))}
-                    </td>
-                    {/* Last column: takes any leftover width, buttons left-aligned; a long creator email is cut with "…" (full on hover). */}
-                    <td className={`${tdCls} whitespace-nowrap`} style={lastColWidth}>
-                      <div className="flex flex-col gap-[3px]">
+                    {/* Buttons left-aligned; a long creator email is cut with "…" (full on hover). */}
+                    <td className={tdCls}>
+                      <div className="flex flex-col gap-[3px] min-w-0">
                         <div className="flex items-center gap-1.5">
                           {sampleActions(s)}
                         </div>
                         {s.created_by && (
-                          <span title={s.created_by} className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5 block max-w-[210px] truncate">{s.created_by}</span>
+                          <span title={s.created_by} className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5 block max-w-full truncate">{s.created_by}</span>
                         )}
                       </div>
                     </td>
