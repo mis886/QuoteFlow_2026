@@ -48,6 +48,9 @@ function withPILine(body: string, piNo: string, on: boolean): string {
   return `${without}\n\n${line}`;
 }
 
+/** One product's COA: its file URL and the name to attach it under. */
+export interface SampleEmailCoa { url: string; fileName: string }
+
 export interface SampleEmailModalProps {
   sampleId: string;
   customerName: string;
@@ -62,8 +65,8 @@ export interface SampleEmailModalProps {
   sentBy: string;
   podUrl: string | null;
   podFileName: string;
-  coaUrl: string | null;
-  coaFileName: string;
+  /** The COA of every product that has one (products without a COA are left out). */
+  coas: SampleEmailCoa[];
   /** At least one product has a rate > 0: make the Proforma Invoice and attach it (user can untick). */
   withPI: boolean;
   onClose: () => void;
@@ -147,12 +150,18 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
   const [piError, setPiError] = useState('');
   const [attachPI, setAttachPI] = useState(true);
   const piAttached = piState === 'ready' && !!pi && attachPI;
-  // File names as sent (and listed): POD, COA, PI — never two the same.
-  const [podName, coaName, piName] = uniqueNames([
+  // File names as sent (and listed): POD, each COA, PI — never two the same.
+  const coas = props.coas ?? [];
+  const named = uniqueNames([
     props.podUrl ? (props.podFileName || 'POD.pdf') : null,
-    props.coaUrl ? (props.coaFileName || 'COA.pdf') : null,
+    ...coas.map(c => c.fileName || 'COA.pdf'),
     piAttached && pi ? `${pi.data.piNo}.pdf` : null,
   ]);
+  const podName = named[0];
+  const coaNames = named.slice(1, 1 + coas.length) as string[];
+  const piName = named[1 + coas.length];
+  // COAs (by URL) that could not be downloaded: the next Send goes without them.
+  const [failedCoas, setFailedCoas] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!props.withPI) return;
@@ -227,9 +236,22 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
         const { base64, mimeType } = await urlToBase64(props.podUrl);
         attachments.push({ base64, fileName: podName || 'POD.pdf', mimeType });
       }
-      if (props.coaUrl) {
-        const { base64, mimeType } = await urlToBase64(props.coaUrl);
-        attachments.push({ base64, fileName: coaName || 'COA.pdf', mimeType });
+      // Every COA. One that cannot be downloaded stops this Send with a warning
+      // naming it; the next Send goes with the others.
+      const newlyFailed: string[] = [];
+      for (let i = 0; i < coas.length; i++) {
+        if (failedCoas.has(coas[i].url)) continue;
+        try {
+          const { base64, mimeType } = await urlToBase64(coas[i].url);
+          attachments.push({ base64, fileName: coaNames[i], mimeType });
+        } catch {
+          newlyFailed.push(coas[i].url);
+        }
+      }
+      if (newlyFailed.length) {
+        setFailedCoas(prev => new Set([...prev, ...newlyFailed]));
+        setStatus('idle');
+        return;
       }
       if (piAttached && pi) {
         const doc = generateSamplePIPDF(pi.data, false);
@@ -295,7 +317,8 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
         : 'bg-g50 border-g200 text-g500 hover:border-g400'
     }`;
 
-  const attachmentNames = [podName, coaName].filter(Boolean) as string[];
+  const attachmentNames = [podName, ...coaNames].filter(Boolean) as string[];
+  const failedNames = coas.map((c, i) => (failedCoas.has(c.url) ? coaNames[i] : null)).filter(Boolean) as string[];
   const showPIRow = piState === 'loading' || piState === 'ready';
 
   return (
@@ -421,7 +444,9 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
                 <Paperclip size={13} className="text-blue-500 shrink-0 mt-0.5" />
                 <div className="min-w-0">
                   {attachmentNames.map(n => (
-                    <div key={n} className="text-[11.5px] font-semibold text-blue-900">{n}</div>
+                    failedNames.includes(n)
+                      ? <div key={n} className="text-[11.5px] font-semibold text-g400 line-through" title="Could not be downloaded — not attached">{n}</div>
+                      : <div key={n} className="text-[11.5px] font-semibold text-blue-900">{n}</div>
                   ))}
                   {attachmentNames.length > 0 && (
                     <div className="text-[10px] text-blue-500 mt-0.5">Uploaded files attached automatically</div>
@@ -444,6 +469,13 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
               <div className="bg-g50 border border-g200 rounded-[3px] p-[9px_13px] flex items-center gap-2.5">
                 <Paperclip size={13} className="text-g400 shrink-0" />
                 <div className="text-[11px] text-g500">No POD or COA uploaded — email will be sent without attachment</div>
+              </div>
+            )}
+
+            {failedNames.length > 0 && (
+              <div className="bg-amber-50 border border-amber-200 rounded-[3px] p-[9px_13px] text-[11.5px] text-amber-800 font-medium">
+                Could not download {failedNames.length === 1 ? 'this COA' : 'these COAs'}: {failedNames.join(', ')}.
+                {' '}Click Send Email again to send without {failedNames.length === 1 ? 'it' : 'them'}, with the other attachments.
               </div>
             )}
 

@@ -10,7 +10,7 @@ import { Button } from '../components/ui';
 import { CustomerSearch } from '../components/CustomerSearch';
 import { ProductSelect, lineItemProblem } from '../components/ProductSelect';
 import { useProductCatalog } from '../hooks/useProductCatalog';
-import { SampleEmailModal } from '../components/SampleEmailModal';
+import { SampleEmailModal, type SampleEmailCoa } from '../components/SampleEmailModal';
 import { OptionSearch } from '../components/OptionSearch';
 import { logActivity } from '../lib/activityLog';
 import { runSamplePI, buildSamplePIData } from '../lib/samplePI';
@@ -137,7 +137,7 @@ export function SamplingNew() {
   const [errors,     setErrors]     = useState<Record<string, string>>({});
   const [emailModal, setEmailModal] = useState<{
     sampleId: string; podUrl: string | null; podFileName: string;
-    coaUrl: string | null; coaFileName: string;
+    coas: SampleEmailCoa[];
   } | null>(null);
 
   // Raw samples row as last loaded from the DB, kept only so doSave() has a
@@ -259,7 +259,7 @@ export function SamplingNew() {
 
   const doSave = async (): Promise<{
     sampleId: string; podUrl: string | null; podFileName: string;
-    coaUrl: string | null; coaFileName: string;
+    coas: SampleEmailCoa[];
   } | null> => {
     if (!validateForm()) { setStep(1); return null; }
 
@@ -417,16 +417,19 @@ export function SamplingNew() {
 
     setSaving(false);
 
-    const firstCoaUrl = first?.coa_url ?? null;
     return {
       sampleId,
       podUrl,
       podFileName: podFile?.name
         ?? (existingPodUrl ? (existingPodUrl.split('/').pop() ?? 'POD.pdf') : 'POD.pdf'),
-      coaUrl: firstCoaUrl,
-      // The saved original name (sample_products.coa_file_name), else the name from the URL.
-      coaFileName: first?.coa_file_name?.trim()
-        || (firstCoaUrl ? (firstCoaUrl.split('/').pop() || 'COA.pdf') : 'COA.pdf'),
+      // Every product's COA (products without one are skipped), named with the
+      // saved original name (sample_products.coa_file_name), else the name from the URL.
+      coas: savedProductRows
+        .filter(r => r.coa_url)
+        .map(r => ({
+          url: r.coa_url!,
+          fileName: r.coa_file_name?.trim() || r.coa_url!.split('/').pop() || 'COA.pdf',
+        })),
     };
   };
 
@@ -1140,8 +1143,7 @@ export function SamplingNew() {
           sentBy={sentBy}
           podUrl={emailModal.podUrl}
           podFileName={emailModal.podFileName}
-          coaUrl={emailModal.coaUrl}
-          coaFileName={emailModal.coaFileName}
+          coas={emailModal.coas}
           withPI={canMakePI}
           // Cancel keeps the (now saved) sample open on Preview; a sent email goes back to the list.
           onClose={() => setEmailModal(null)}
