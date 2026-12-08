@@ -64,8 +64,27 @@ const ENQ_QUOTE_MODULES = ['enquiries', 'quotes', 'followups'];
 // a composite "email::role::name") that isn't meant for display, so the
 // Module No. column is left blank there instead of showing something ugly.
 const MODULE_NO_MODULES = new Set(['enquiries', 'quotes', 'orders', 'followups', 'dispatch_steps']);
-const moduleNo = (row: Pick<ActivityLogRow, 'module' | 'record_id'>) =>
-  MODULE_NO_MODULES.has(row.module) ? row.record_id : '—';
+// Sampling rows: record_id stays the internal samples.id; the Module No. shown
+// is that sample's sample_no (SAM-2026-0136), looked up per page (sampleNos).
+// sample_products is never logged as its own module (folded into 'samples').
+const SAMPLE_MODULES = new Set(['samples']);
+
+// sample_no from the logged snapshot: a delete / insert stores the whole row,
+// an update stores { field: { old, new } }.
+function snapshotSampleNo(changes: Record<string, any> | null): string {
+  const v = changes?.sample_no;
+  const s = v && typeof v === 'object' ? (v.new ?? v.old) : v;
+  return typeof s === 'string' ? s.trim() : '';
+}
+
+const moduleNo = (row: Pick<ActivityLogRow, 'module' | 'record_id' | 'changes'>, sampleNos: Record<string, string>) => {
+  if (MODULE_NO_MODULES.has(row.module)) return row.record_id;
+  if (SAMPLE_MODULES.has(row.module)) return sampleNos[row.record_id] || snapshotSampleNo(row.changes) || '—';
+  return '—';
+};
+
+// Value for a double-quoted PostgREST filter (see the search comment below).
+const pgQuote = (v: string) => `"${v.replace(/"/g, '')}"`;
 
 function ActionPill({ action, changes }: { action: ActivityAction; changes?: Record<string, any> | null }) {
   const styles: Record<ActivityAction, string> = {
@@ -172,6 +191,8 @@ function ChangesDetail({ action, changes }: { action: ActivityAction; changes: R
 
 export function HistoryLog() {
   const [rows, setRows] = useState<ActivityLogRow[]>([]);
+  // samples.id → sample_no for the Sampling rows on the current page.
+  const [sampleNos, setSampleNos] = useState<Record<string, string>>({});
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
@@ -238,14 +259,36 @@ export function HistoryLog() {
       // box will realistically never need anyway.
       if (searchTerm) {
         const safeTerm = searchTerm.replace(/"/g, '');
-        query = query.or(`record_label.ilike."%${safeTerm}%",record_id.ilike."%${safeTerm}%"`);
+        const conds = [`record_label.ilike."%${safeTerm}%"`, `record_id.ilike."%${safeTerm}%"`];
+        // A sample number ("SAM-2026-0136", "0136"): record_id holds the internal
+        // samples.id, so find the matching samples first and add their ids.
+        // .ilike() here is a single-column filter, so its value is passed safely.
+        const { data: hits } = await supabase.from('samples').select('id').ilike('sample_no', `%${searchTerm}%`).limit(200);
+        if (cancelled) return;
+        const ids = (hits ?? []).map((h: any) => String(h.id)).filter(Boolean);
+        if (ids.length) conds.push(`and(module.eq.samples,record_id.in.(${ids.map(pgQuote).join(',')}))`);
+        query = query.or(conds.join(','));
       }
       query = query.range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
 
       const { data, count, error } = await query;
       if (cancelled) return;
       if (error) { console.error('Error loading history log:', error); setRows([]); setTotalCount(0); setLoading(false); return; }
-      setRows((data ?? []) as ActivityLogRow[]);
+      const pageRows = (data ?? []) as ActivityLogRow[];
+      // sample_no for this page's Sampling rows — one query for all of them.
+      // A deleted sample is not found; moduleNo() then uses the logged snapshot.
+      const sampleIds = [...new Set(pageRows.filter(r => SAMPLE_MODULES.has(r.module)).map(r => r.record_id))];
+      const nos: Record<string, string> = {};
+      if (sampleIds.length) {
+        const { data: sRows, error: sErr } = await supabase.from('samples').select('id, sample_no').in('id', sampleIds);
+        if (cancelled) return;
+        if (sErr) console.error('Error loading sample numbers:', sErr);
+        for (const s of (sRows ?? []) as { id: string; sample_no: string | null }[]) {
+          if (s.sample_no?.trim()) nos[s.id] = s.sample_no.trim();
+        }
+      }
+      setSampleNos(nos);
+      setRows(pageRows);
       setTotalCount(count ?? 0);
       setLoading(false);
     })();
@@ -280,7 +323,7 @@ export function HistoryLog() {
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
-            placeholder="Customer name, order/quote/enquiry no..."
+            placeholder="Customer name, order/quote/enquiry/sample no..."
             value={searchInput}
             onChange={e => setSearchInput(e.target.value)}
             className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
@@ -342,7 +385,7 @@ export function HistoryLog() {
                     <span className="font-semibold text-blk">{row.actor_name || '—'}</span>
                     <span className="text-g300">·</span>
                     <span>{moduleLabel(row.module)}</span>
-                    {moduleNo(row) !== '—' && <span className="font-mono">{moduleNo(row)}</span>}
+                    {moduleNo(row, sampleNos) !== '—' && <span className="font-mono">{moduleNo(row, sampleNos)}</span>}
                     <span className="ml-auto inline-flex items-center gap-0.5 text-g400">{isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
                   </div>
                 </button>
@@ -391,7 +434,7 @@ export function HistoryLog() {
                       <td className="px-[13px] py-[11px] align-middle font-mono text-[10.5px] text-g500">{row.actor_email || '—'}</td>
                       <td className="px-[13px] py-[11px] align-middle text-g600">{moduleLabel(row.module)}</td>
                       <td className="px-[13px] py-[11px] align-middle text-blk font-medium">{row.record_label || '—'}</td>
-                      <td className="px-[13px] py-[11px] align-middle font-mono text-[11px] text-g600">{moduleNo(row)}</td>
+                      <td className="px-[13px] py-[11px] align-middle font-mono text-[11px] text-g600">{moduleNo(row, sampleNos)}</td>
                       <td className="px-[13px] py-[11px] align-middle"><ActionPill action={row.action} changes={row.changes} /></td>
                     </tr>
                     {isExpanded && (
