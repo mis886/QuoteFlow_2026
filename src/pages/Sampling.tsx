@@ -9,8 +9,6 @@ import { EntryDateFilter } from '../components/EntryDateFilter';
 import FloatingHorizontalScrollbar from '../components/FloatingHorizontalScrollbar';
 import { localDateStr, canDeleteRecords, nameTier, normalizeSearchText, isInDateRange } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
-import { runSamplePI, hasSamplePIRate } from '../lib/samplePI';
-import { SampleEmailModal } from '../components/SampleEmailModal';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -30,8 +28,6 @@ interface Sample {
   sent_date?: string | null;
   followup_due?: string | null;
   courier_details?: string | null;
-  tracking_number?: string | null;
-  pod_file?: string | null;
   cost: number;
   status: SampleStatus;
   feedback_received: boolean;
@@ -72,6 +68,18 @@ function PIEmailedTag({ at }: { at?: string | null }) {
       PI emailed {d}
     </span>
   );
+}
+
+// COA file name for the list. Sample COAs keep no original file name (only
+// coa_url), so: the URL's last part, URL-decoded, without a leading
+// timestamp ("1733212345678_") or UUID ("<uuid>-") an upload added.
+function coaFileName(url: string): string {
+  let name = (url.split(/[?#]/)[0].split('/').pop() || '').trim();
+  try { name = decodeURIComponent(name); } catch { /* keep as is */ }
+  const stripped = name
+    .replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[-_]/i, '')
+    .replace(/^\d{10,}[-_]/, '');
+  return stripped || name || 'COA';
 }
 
 function fmtDate(d?: string | null): string {
@@ -296,22 +304,7 @@ function getSampleProducts(s: Sample): ProductRow[] {
 
 export function Sampling() {
   const navigate = useNavigate();
-  const { user, globalSearchQuery, canSeeEnqQuote, data, activeDoer } = useAppStore() as any;
-  const userName: string = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
-  const [piBusy, setPiBusy] = useState<string | null>(null);   // "<sampleId>:pdf|docx" while generating
-  const [emailTarget, setEmailTarget] = useState<Sample | null>(null);   // sample for Email to Client
-
-  const makePI = async (s: Sample, kind: 'pdf' | 'docx') => {
-    setPiBusy(`${s.id}:${kind}`);
-    try {
-      const { saveWarning } = await runSamplePI(kind, s.id, data?.customers ?? [], userName);
-      if (saveWarning) alert(saveWarning);
-    } catch (err: any) {
-      alert(`Could not make the PI: ${err?.message ?? err}`);
-    } finally {
-      setPiBusy(null);
-    }
-  };
+  const { user, globalSearchQuery, canSeeEnqQuote } = useAppStore() as any;
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [entryDate, setEntryDate] = useState<string | null>(null);
   const canDelete = canDeleteRecords(user?.email);
@@ -401,47 +394,16 @@ export function Sampling() {
   const tdCls = "px-[13px] py-[10px] align-top";
 
   // Row actions — shared by the desktop table and the phone cards (same buttons, same handlers).
+  // Only Edit / Record Feedback / Delete here; PI PDF / DOCX / Email to Client are on the sample's Preview step.
   const sampleActions = (s: Sample) => (
     <>
       <Button size="sm" variant="secondary" onClick={() => navigate(`/sampling/new?id=${s.id}`)}>Edit</Button>
-      {(['pdf', 'docx'] as const).map(kind => {
-        const canPI = hasSamplePIRate(s.sample_products ?? []);
-        return (
-          <button
-            key={kind}
-            onClick={() => makePI(s, kind)}
-            disabled={!canPI || piBusy !== null}
-            title={canPI ? `Download the Proforma Invoice as ${kind.toUpperCase()}` : 'Add a rate to make a PI'}
-            className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-g300 disabled:hover:text-g600"
-          >
-            {piBusy === `${s.id}:${kind}` ? '...' : `PI ${kind.toUpperCase()}`}
-          </button>
-        );
-      })}
-      <button
-        onClick={() => setEmailTarget(s)}
-        disabled={piBusy !== null}
-        title={hasSamplePIRate(s.sample_products ?? [])
-          ? 'Email the dispatch details to the customer, with the Proforma Invoice PDF attached'
-          : 'Email the dispatch details to the customer (no Proforma Invoice: no product has a rate)'}
-        className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-g300 disabled:hover:text-g600"
-      >
-        Email to Client
-      </button>
       {!s.outcome && (
         <button
           onClick={() => setFeedbackTarget(s)}
           className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap"
         >
           Record Feedback
-        </button>
-      )}
-      {s.status === 'approved' && (
-        <button
-          onClick={() => navigate(`/orders/new?cust=${encodeURIComponent(s.cust)}`)}
-          className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-emerald-50 border border-emerald-300 rounded-[3px] text-emerald-700 hover:bg-emerald-100 hover:border-emerald-500 transition-colors whitespace-nowrap"
-        >
-          Convert to Order
         </button>
       )}
       {canDelete && (
@@ -576,7 +538,7 @@ export function Sampling() {
                 <th className={thCls}>Outcome</th>
                 <th className={thCls}>COA</th>
                 <th className={thCls}>Lot No</th>
-                <th className={thCls}>Actions</th>
+                <th className={`${thCls} w-px`}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -644,13 +606,17 @@ export function Sampling() {
                     </td>
                     <td className={tdCls}>
                       {getSampleProducts(s).map((p, i) => (
-                        <div key={i} style={{ lineHeight: '1.6rem', minHeight: '1.6rem' }}>
-                          {p.coa_url
-                            ? <a href={p.coa_url} target="_blank" rel="noopener noreferrer" title="View COA"
-                                className="inline-flex items-center gap-1 text-emerald-600 font-semibold text-[11.5px] hover:text-blue-600 transition-colors">
-                                Yes <ExternalLink size={11} />
+                        // Same link style as the Stock Summary COA cell; one line per product, lined up with Lot No.
+                        <div key={i} className="font-mono text-[10.5px] whitespace-nowrap" style={{ lineHeight: '1.6rem', minHeight: '1.6rem' }}>
+                          {p.coa_url?.trim() ? (() => {
+                            const name = coaFileName(p.coa_url);
+                            return (
+                              <a href={p.coa_url} target="_blank" rel="noopener noreferrer" title={`Open ${name}`}
+                                className="text-red-mrt underline decoration-dotted hover:decoration-solid inline-block max-w-[160px] truncate align-bottom">
+                                {name}
                               </a>
-                            : <span className="text-g400 text-[11.5px]">No</span>}
+                            );
+                          })() : <span className="text-g400">—</span>}
                         </div>
                       ))}
                     </td>
@@ -661,13 +627,14 @@ export function Sampling() {
                         </div>
                       ))}
                     </td>
-                    <td className={tdCls}>
+                    {/* Only as wide as its 3 buttons; a long creator email is cut with "…" (full on hover). */}
+                    <td className={`${tdCls} w-px`}>
                       <div className="flex flex-col gap-[3px]">
                         <div className="flex items-center gap-1.5">
                           {sampleActions(s)}
                         </div>
                         {s.created_by && (
-                          <span className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5">{s.created_by}</span>
+                          <span title={s.created_by} className="text-[10px] font-mono text-g400 whitespace-nowrap ml-0.5 block max-w-[210px] truncate">{s.created_by}</span>
                         )}
                       </div>
                     </td>
@@ -688,33 +655,6 @@ export function Sampling() {
           onSaved={() => { setFeedbackTarget(null); fetchSamples(); }}
         />
       )}
-      {emailTarget && (() => {
-        // Same props the Sampling form passes: first product + the saved POD / first COA.
-        const first = getSampleProducts(emailTarget)[0];
-        const fileName = (url: string | null | undefined, fallback: string) => (url ? (url.split('/').pop() || fallback) : fallback);
-        return (
-          <SampleEmailModal
-            sampleId={emailTarget.id}
-            customerName={emailTarget.cust}
-            productName={first?.name ?? ''}
-            quantity={String(first?.quantity ?? '')}
-            unit={first?.unit ?? 'g'}
-            lotNo={first?.lot_no ?? ''}
-            sentDate={emailTarget.sent_date ?? ''}
-            followupDue={emailTarget.followup_due ?? ''}
-            courier={emailTarget.courier_details ?? ''}
-            trackingNumber={emailTarget.tracking_number ?? ''}
-            sentBy={emailTarget.sent_by ?? ''}
-            podUrl={emailTarget.pod_file ?? null}
-            podFileName={fileName(emailTarget.pod_file, 'POD.pdf')}
-            coaUrl={first?.coa_url ?? null}
-            coaFileName={fileName(first?.coa_url, 'COA.pdf')}
-            withPI={hasSamplePIRate(emailTarget.sample_products ?? [])}
-            onClose={() => setEmailTarget(null)}
-            onSent={() => fetchSamples()}
-          />
-        );
-      })()}
     </div>
   );
 }
