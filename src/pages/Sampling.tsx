@@ -331,12 +331,13 @@ function CustomerProductCell({ cust, prods }: { cust: string; prods: ProductRow[
     return () => ro.disconnect();
   }, []);
   return (
-    <div className="flex flex-col items-center gap-[2px] min-w-0 w-full">
+    // Left-aligned; as wide as its content, at most 320px (longer name wraps to 2 lines, product lines cut with "…").
+    <div className="flex flex-col items-start gap-[2px] min-w-0" style={{ width: 'max-content', maxWidth: 320 }}>
       <span ref={nameRef} className={CUST_CLS} title={cust}>{cust || '—'}</span>
       <div className="w-full">
         {prods.map((p, i) => (
           // Long name cut with "…" (full line on hover); the quantity always shows.
-          <div key={i} title={productLineText(p)} className={`${PROD_CLS} flex justify-center`} style={LINE_STYLE}>
+          <div key={i} title={productLineText(p)} className={`${PROD_CLS} flex`} style={LINE_STYLE}>
             <span className="truncate min-w-0">{p.name || '—'}</span>
             {p.quantity > 0 && <span className="shrink-0 whitespace-pre"> × {p.quantity} {p.unit}</span>}
           </div>
@@ -445,15 +446,16 @@ export function Sampling() {
   );
 
   // Desktop table fits the screen (no sideways scroll at 1366 / 1600px): every
-  // column but Customer · Product is snug (w-px = as narrow as its content,
-  // which stays on one line; header labels may wrap), all with the same 6px
-  // side padding. Customer · Product takes all the spare width (width 100% +
-  // max-width 0, so a long name wraps / is cut instead of widening the table).
+  // column is snug (w-px = as narrow as its content, which stays on one line;
+  // header labels may wrap), all with the same 6px side padding, all
+  // left-aligned. Customer · Product is capped at 320px (CustomerProductCell).
+  // Any leftover width goes to the last column (Actions, width 100%, buttons
+  // left-aligned), so the empty space is at the far right, never between columns.
   const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[6px] py-[9px] text-left align-bottom border-b border-g200";
   const tdCls = "px-[6px] py-[10px] align-top";
   const thSnug = `${thCls} w-px`;
   const tdSnug = `${tdCls} w-px whitespace-nowrap`;
-  const cpWidth: React.CSSProperties = { width: '100%', maxWidth: 0 };
+  const lastColWidth: React.CSSProperties = { width: '100%' };
 
   // Row actions — shared by the desktop table and the phone cards (same buttons, same handlers).
   // Only Edit / Record Feedback / Delete here; PI PDF / DOCX / Email to Client are on the sample's Preview step.
@@ -587,7 +589,7 @@ export function Sampling() {
             <thead className="bg-g100">
               <tr>
                 <th className={thSnug}>Sample No</th>
-                <th className={thCls.replace('text-left', 'text-center')} style={cpWidth}>Customer · Product</th>
+                <th className={thSnug}>Customer · Product</th>
                 {canSeeEnqQuote && (
                 <th className={thSnug}>Linked Ref</th>
                 )}
@@ -596,7 +598,7 @@ export function Sampling() {
                 <th className={thSnug}>Status</th>
                 <th className={thSnug}>COA</th>
                 <th className={thSnug}>Lot No</th>
-                <th className={thSnug}>Actions</th>
+                <th className={thCls} style={lastColWidth}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -623,7 +625,8 @@ export function Sampling() {
                     <td className={tdSnug}>
                       <span className="font-mono text-[10.5px] font-bold text-red-mrt">{sampleNo(s)}</span>
                     </td>
-                    <td className={tdCls} style={cpWidth}>
+                    {/* Snug, but no nowrap here: a long customer name wraps (max 320px). */}
+                    <td className={`${tdCls} w-px`}>
                       <CustomerProductCell cust={s.cust} prods={getSampleProducts(s)} />
                     </td>
                     {canSeeEnqQuote && (
@@ -670,8 +673,8 @@ export function Sampling() {
                         </div>
                       ))}
                     </td>
-                    {/* Only as wide as its 3 buttons; a long creator email is cut with "…" (full on hover). */}
-                    <td className={tdSnug}>
+                    {/* Last column: takes any leftover width, buttons left-aligned; a long creator email is cut with "…" (full on hover). */}
+                    <td className={`${tdCls} whitespace-nowrap`} style={lastColWidth}>
                       <div className="flex flex-col gap-[3px]">
                         <div className="flex items-center gap-1.5">
                           {sampleActions(s)}
