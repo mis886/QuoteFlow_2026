@@ -52,7 +52,9 @@ function withPILine(body: string, piNo: string, on: boolean): string {
 export interface SampleEmailCoa { url: string; fileName: string }
 
 export interface SampleEmailModalProps {
-  sampleId: string;
+  sampleId: string;   // internal samples.id — database key only
+  /** User-facing samples.sample_no (SAM-2026-0001); sampleId is shown only when this is empty. */
+  sampleNo?: string | null;
   customerName: string;
   productName: string;
   quantity: string;
@@ -133,7 +135,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
   const [to, setTo]           = useState('');
   const [toError, setToError] = useState('');
   const [subject, setSubject] = useState(
-    `Sample Dispatched — ${props.productName} — ${props.sampleId} — HIMALAYA TERPENES PVT. LTD.`
+    `Sample Dispatched — ${props.productName} — ${props.sampleNo?.trim() || props.sampleId} — HIMALAYA TERPENES PVT. LTD.`
   );
   const [body, setBody]         = useState(() => buildBody(props));
   const [customCC, setCustomCC] = useState('');

@@ -17,6 +17,7 @@ type SampleOutcome = 'approved' | 'rejected' | 'reformulation_needed';
 
 interface Sample {
   id: string;
+  sample_no?: string | null;   // user-facing number (SAM-2026-0001), filled by a DB trigger; id stays the internal key
   enq_ref?: string | null;
   quote_ref?: string | null;
   cust: string;
@@ -83,6 +84,11 @@ function coaFileName(url: string): string {
   return stripped || name || 'COA';
 }
 
+// The number users see for a sample; the internal id only when sample_no is empty.
+function sampleNo(s: { id: string; sample_no?: string | null }): string {
+  return s.sample_no?.trim() || s.id;
+}
+
 function fmtDate(d?: string | null): string {
   if (!d) return '—';
   const [y, m, day] = d.split('-');
@@ -107,13 +113,6 @@ function SampleStatusBadge({ status }: { status: SampleStatus }) {
       {c.label}
     </span>
   );
-}
-
-function OutcomeCell({ outcome }: { outcome?: SampleOutcome | null }) {
-  if (!outcome) return <span className="text-g400 text-[11px]">Pending</span>;
-  if (outcome === 'approved') return <span className="text-emerald-600 font-semibold text-[11px]">✓ Approved</span>;
-  if (outcome === 'rejected') return <span className="text-red-600 font-semibold text-[11px]">✗ Rejected</span>;
-  return <span className="text-amber-600 font-semibold text-[11px]">↺ Reformulation</span>;
 }
 
 function FollowUpCell({ date, resolved }: { date?: string | null; resolved: boolean }) {
@@ -235,7 +234,7 @@ function FeedbackModal({ sample, onClose, onSaved }: {
         <div className="p-4 border-b border-g200 flex items-center justify-between bg-white">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-0.5">Record Feedback</div>
-            <div className="font-serif text-[18px] text-blk tracking-tight">{sample.id}</div>
+            <div className="font-serif text-[18px] text-blk tracking-tight">{sampleNo(sample)}</div>
             <div className="text-[11px] text-g500 mt-0.5 max-md:text-[12.5px]">{sample.product_name}{sample.product_grade ? ` · ${sample.product_grade}` : ''} · {sample.cust}</div>
           </div>
           <button onClick={onClose} aria-label="Close" className="w-7 h-7 flex items-center justify-center rounded text-g400 hover:text-blk hover:bg-g100 transition-colors max-md:w-10 max-md:h-10 max-md:text-g700">
@@ -316,8 +315,8 @@ export function Sampling() {
   const tableScrollRef = useRef<HTMLDivElement>(null);
 
   const handleDelete = async (id: string) => {
-    if (!confirm(`Delete sample ${id}? This cannot be undone.`)) return;
     const before = samples.find(s => s.id === id);
+    if (!confirm(`Delete sample ${before ? sampleNo(before) : id}? This cannot be undone.`)) return;
     const { error } = await supabase.from('samples').delete().eq('id', id);
     if (error) { alert(`Could not delete: ${error.message}`); return; }
     setSamples(prev => prev.filter(s => s.id !== id));
@@ -361,12 +360,13 @@ export function Sampling() {
       const qNorm = normalizeSearchText(q);
       list = list.filter(s =>
         s.id.toLowerCase().includes(q) ||
+        (s.sample_no ?? '').toLowerCase().includes(q) ||
         normalizeSearchText(s.cust).includes(qNorm) ||
         s.product_name.toLowerCase().includes(q) ||
         (canSeeEnqQuote && (s.quote_ref ?? '').toLowerCase().includes(q)) ||
         (canSeeEnqQuote && (s.enq_ref ?? '').toLowerCase().includes(q))
       );
-      list.sort((a, b) => nameTier(a.cust, q, [a.id, a.quote_ref, a.enq_ref]) - nameTier(b.cust, q, [b.id, b.quote_ref, b.enq_ref]));
+      list.sort((a, b) => nameTier(a.cust, q, [a.sample_no, a.id, a.quote_ref, a.enq_ref]) - nameTier(b.cust, q, [b.sample_no, b.id, b.quote_ref, b.enq_ref]));
     }
     return list;
   }, [samples, tabFilter, search, entryDate]);
@@ -392,7 +392,7 @@ export function Sampling() {
   );
 
   // Desktop table fits the screen (no sideways scroll at 1600px): tighter
-  // padding, header labels may wrap, Customer / Product / Sample ID / Linked
+  // padding, header labels may wrap, Customer / Product / Sample No / Linked
   // Ref may wrap, the rest stays on one line.
   const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[6px] py-[9px] text-left align-bottom border-b border-g200";
   const tdCls = "px-[6px] py-[10px] align-top";
@@ -467,7 +467,7 @@ export function Sampling() {
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
-            placeholder="Sample ID, customer, product..."
+            placeholder="Sample No, customer, product..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
@@ -496,7 +496,7 @@ export function Sampling() {
             return (
               <div key={s.id} className="bg-white border border-g200 rounded-[4px] p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[12px] font-bold text-red-mrt">{s.id}</span>
+                  <span className="font-mono text-[12px] font-bold text-red-mrt">{sampleNo(s)}</span>
                   <div className="flex items-center gap-1.5 flex-wrap justify-end">
                     <PIEmailedTag at={s.pi_email_sent_at} />
                     <SampleStatusBadge status={s.status} />
@@ -516,7 +516,6 @@ export function Sampling() {
                 <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-g600">
                   <span>Sent {fmtDate(s.sent_date)}</span>
                   <span className="inline-flex items-center gap-1">Follow-up <FollowUpCell date={s.followup_due} resolved={!!s.outcome} /></span>
-                  <OutcomeCell outcome={s.outcome} />
                   {canSeeEnqQuote && (s.quote_ref || s.enq_ref) && <span className="font-mono font-bold text-g600">{s.quote_ref || s.enq_ref}</span>}
                 </div>
                 <div className={`${phoneBtns} mt-2.5`}>{sampleActions(s)}</div>
@@ -529,7 +528,7 @@ export function Sampling() {
           <table className="w-full border-collapse text-[12.5px]">
             <thead className="bg-g100">
               <tr>
-                <th className={thCls}>Sample ID</th>
+                <th className={thCls}>Sample No</th>
                 <th className={thCls}>Customer</th>
                 <th className={thCls}>Product</th>
                 <th className={thCls}>Qty Sent</th>
@@ -539,7 +538,6 @@ export function Sampling() {
                 <th className={thCls}>Sent Date</th>
                 <th className={thCls}>Follow-Up Due</th>
                 <th className={thCls}>Status</th>
-                <th className={thCls}>Outcome</th>
                 <th className={thCls}>COA</th>
                 <th className={thCls}>Lot No</th>
                 <th className={`${thCls} w-px`}>Actions</th>
@@ -548,7 +546,7 @@ export function Sampling() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={canSeeEnqQuote ? 12 : 11} className="text-center p-10">
+                  <td colSpan={canSeeEnqQuote ? 11 : 10} className="text-center p-10">
                     <div className="flex items-center justify-center gap-2 text-g400">
                       <Loader2 size={16} className="animate-spin" />
                       <span className="text-[13px]">Loading samples...</span>
@@ -557,7 +555,7 @@ export function Sampling() {
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={canSeeEnqQuote ? 12 : 11} className="text-center p-10 text-g400 text-[13px]">
+                  <td colSpan={canSeeEnqQuote ? 11 : 10} className="text-center p-10 text-g400 text-[13px]">
                     {search || tabFilter !== 'all'
                       ? 'No samples match this filter'
                       : 'No samples logged yet — click "+ Log Sample" to get started'}
@@ -567,7 +565,7 @@ export function Sampling() {
                 filtered.map(s => (
                   <tr key={s.id} className="group border-b border-g100 last:border-b-0 hover:bg-g50 transition-colors">
                     <td className={tdCls}>
-                      <span className="font-mono text-[10.5px] font-bold text-red-mrt break-words">{s.id}</span>
+                      <span className="font-mono text-[10.5px] font-bold text-red-mrt break-words">{sampleNo(s)}</span>
                     </td>
                     <td className={tdCls}>
                       <div className="text-[12.5px] font-medium text-blk leading-snug min-w-[125px] max-w-[200px] break-words">{s.cust}</div>
@@ -614,9 +612,6 @@ export function Sampling() {
                     <td className={`${tdCls} whitespace-nowrap`}>
                       <SampleStatusBadge status={s.status} />
                       {s.pi_email_sent_at && <div className="mt-1"><PIEmailedTag at={s.pi_email_sent_at} /></div>}
-                    </td>
-                    <td className={`${tdCls} whitespace-nowrap`}>
-                      <OutcomeCell outcome={s.outcome} />
                     </td>
                     <td className={tdCls}>
                       {getSampleProducts(s).map((p, i) => (

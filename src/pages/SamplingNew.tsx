@@ -136,7 +136,7 @@ export function SamplingNew() {
   const [saving,     setSaving]     = useState(false);
   const [errors,     setErrors]     = useState<Record<string, string>>({});
   const [emailModal, setEmailModal] = useState<{
-    sampleId: string; podUrl: string | null; podFileName: string;
+    sampleId: string; sampleNo: string; podUrl: string | null; podFileName: string;
     coas: SampleEmailCoa[];
   } | null>(null);
 
@@ -145,6 +145,11 @@ export function SamplingNew() {
   // this component otherwise only tracks the individual form fields.
   const [originalRow, setOriginalRow] = useState<any>(null);
   const [originalProductRows, setOriginalProductRows] = useState<any[]>([]);
+  // User-facing number (samples.sample_no, e.g. SAM-2026-0001), set by a DB
+  // trigger on insert. editId (samples.id) stays the internal key.
+  const [sampleNo, setSampleNo] = useState('');
+  // The internal id only for a loaded row with an empty sample_no.
+  const shownSampleNo = sampleNo.trim() || (originalRow ? editId ?? '' : '');
 
   // Load existing record (samples row + sample_products rows) in edit mode
   useEffect(() => {
@@ -157,6 +162,7 @@ export function SamplingNew() {
       if (!row) return;
       setOriginalRow(row);
       setOriginalProductRows(productRows ?? []);
+      setSampleNo(row.sample_no ?? '');
 
       setCust(row.cust ?? '');
       setSampleCustomerId(row.customer_id ?? '');
@@ -243,8 +249,6 @@ export function SamplingNew() {
   const updateProduct = (idx: number, patch: Partial<SampleProduct>) =>
     setProducts(prev => prev.map((p, i) => i === idx ? { ...p, ...patch } : p));
 
-  const newSamplePreviewId = `SAMP-${Date.now()}`;
-
   // Form validation — run by "Preview →" and again by every save.
   const validateForm = (): boolean => {
     const errs: Record<string, string> = {};
@@ -258,7 +262,7 @@ export function SamplingNew() {
   };
 
   const doSave = async (): Promise<{
-    sampleId: string; podUrl: string | null; podFileName: string;
+    sampleId: string; sampleNo: string; podUrl: string | null; podFileName: string;
     coas: SampleEmailCoa[];
   } | null> => {
     if (!validateForm()) { setStep(1); return null; }
@@ -384,6 +388,14 @@ export function SamplingNew() {
 
     if (error) { setSaving(false); setErrors({ global: error.message }); return null; }
 
+    // sample_no is filled by the DB trigger on insert: read it back.
+    let savedSampleNo = sampleNo.trim();
+    if (!editId) {
+      const { data: noRow } = await supabase.from('samples').select('sample_no').eq('id', sampleId).maybeSingle();
+      savedSampleNo = (noRow?.sample_no ?? '').trim();
+      setSampleNo(savedSampleNo);
+    }
+
     // Log this status to the history table — always on create, and on edit
     // only if the status actually changed (avoid noise from unrelated edits).
     if (!editId || !originalRow || originalRow.status !== sampleStatus) {
@@ -419,6 +431,7 @@ export function SamplingNew() {
 
     return {
       sampleId,
+      sampleNo: savedSampleNo,
       podUrl,
       podFileName: podFile?.name
         ?? (existingPodUrl ? (existingPodUrl.split('/').pop() ?? 'POD.pdf') : 'POD.pdf'),
@@ -510,7 +523,7 @@ export function SamplingNew() {
   const previewAddress = (previewSite?.fullAddress || previewSite?.address || '').trim();
   const previewPI = step === 2 ? buildSamplePIData(
     {
-      id: editId ?? newSamplePreviewId, cust,
+      id: editId ?? '', sample_no: sampleNo || null, cust,
       pi_no: originalRow?.pi_no ?? null,
       pi_date: piDate || null,
       pi_validity: piValidity.trim() || '3 DAYS',
@@ -542,7 +555,7 @@ export function SamplingNew() {
               {editId ? 'Edit' : 'Log'} <em className="italic text-red-mrt">{editId ? 'Sample' : 'New Sample'}</em>
             </h1>
             <p className="text-xs text-g500 mt-1 font-light">
-              {editId ? `Updating record ${editId}` : 'Dispatch a sample to a new customer for evaluation.'}
+              {editId ? `Updating record ${shownSampleNo}` : 'Dispatch a sample to a new customer for evaluation.'}
             </p>
           </div>
           <Stepper />
@@ -571,14 +584,14 @@ export function SamplingNew() {
         {/* ID pill */}
         <div className="bg-blk p-[9px_14px] rounded-[3px] inline-flex items-center gap-[12px] mb-[18px]">
           <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-white/30">
-            {editId ? 'Sample ID' : 'Auto Sample ID'}
+            {editId ? 'Sample No' : 'Auto Sample No'}
           </div>
-          <div className="font-mono text-[14px] font-bold text-white">
-            {editId ?? newSamplePreviewId}
-          </div>
-          <div className="font-mono text-[9px] text-white/20">
-            {editId ? 'Existing record' : 'Generated on save'}
-          </div>
+          {editId ? (<>
+            <div className="font-mono text-[14px] font-bold text-white">{shownSampleNo}</div>
+            <div className="font-mono text-[9px] text-white/20">Existing record</div>
+          </>) : (
+            <div className="font-mono text-[12px] font-bold text-white/60">Generated on save</div>
+          )}
         </div>
 
         {/* Two-column layout */}
@@ -1006,7 +1019,7 @@ export function SamplingNew() {
               <div className="bg-white border border-g200 rounded-[3px] p-4">
                 <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-red-mrt pb-2 border-b border-g200 mb-3">Sample Info</div>
                 <div className="space-y-1.5 text-[12px]">
-                  <div className="flex justify-between gap-3"><span className="text-g500">Sample ID</span><span className="font-mono font-bold text-blk">{editId ?? <span className="text-g400 font-normal">Generated on save</span>}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-g500">Sample No</span><span className="font-mono font-bold text-blk">{shownSampleNo || <span className="text-g400 font-normal">Generated on save</span>}</span></div>
                   <div className="flex justify-between gap-3"><span className="text-g500">Dispatch Date</span><span>{fmtDay(sentDate)}</span></div>
                   <div className="flex justify-between gap-3"><span className="text-g500">Follow-up Due</span><span className="text-red-mrt font-medium">{fmtDay(followupDue)}</span></div>
                   <div className="flex justify-between gap-3"><span className="text-g500">Courier</span><span className="text-right break-words min-w-0">{courier.trim() || '—'}</span></div>
@@ -1131,6 +1144,7 @@ export function SamplingNew() {
       {emailModal && (
         <SampleEmailModal
           sampleId={emailModal.sampleId}
+          sampleNo={emailModal.sampleNo}
           customerName={cust}
           productName={products[0]?.name ?? ''}
           quantity={products[0]?.quantity ?? ''}

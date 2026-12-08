@@ -50,12 +50,30 @@ export interface SamplePILogo { dataUrl: string; bytes: Uint8Array }
 /** samples row fields this module reads. */
 export interface SamplePISample {
   id: string;
+  sample_no?: string | null;   // user-facing number (SAM-2026-0001); the PI No. is `${sample_no}-PI`
   pi_no?: string | null;
   pi_date?: string | null;
   pi_validity?: string | null;
   gst_type?: string | null;
   gst_rate?: number | null;
 }
+/** A saved PI No. in the old internal-id style ("SAMP-1733212345678-PI"). */
+function isOldStylePINo(piNo: string): boolean {
+  return /^SAMP-.*-PI$/i.test(piNo);
+}
+
+/**
+ * PI No. for a sample: the saved pi_no, unless it is still in the old
+ * "SAMP-...-PI" style — then (and for a first PI) `${sample_no}-PI`, e.g.
+ * SAM-2026-0136-PI. Falls back to the internal id when sample_no is empty.
+ */
+export function samplePINo(sample: Pick<SamplePISample, 'id' | 'sample_no' | 'pi_no'>): string {
+  const saved = (sample.pi_no || '').trim();
+  const no = (sample.sample_no || '').trim();
+  if (saved && !(no && isOldStylePINo(saved))) return saved;
+  return `${no || sample.id}-PI`;
+}
+
 /** sample_products row fields this module reads. */
 export interface SamplePIProduct {
   product_name?: string | null;
@@ -204,7 +222,7 @@ export function buildSamplePIData(
   const total = round2(subtotal + taxLines.reduce((s, t) => s + t.amount, 0) + roundOff);
 
   return {
-    piNo: (sample.pi_no || '').trim() || `${sample.id}-PI`,
+    piNo: samplePINo(sample),
     piDate: piDateText(sample.pi_date || localDateStr(new Date())),
     validity: (sample.pi_validity || '').trim() || '3 DAYS',
     customerName,
@@ -651,7 +669,8 @@ export async function prepareSamplePI(sampleId: string, customers: Customer[], u
   data.logo = await loadSamplePILogo();
 
   let saveWarning = '';
-  if (!row.pi_no && opts.savePiNo !== false) {
+  // Saved the first time, and again when an old "SAMP-...-PI" number was replaced.
+  if ((row.pi_no || '').trim() !== data.piNo && opts.savePiNo !== false) {
     const { error: upErr } = await supabase.from('samples').update({ pi_no: data.piNo }).eq('id', sampleId);
     if (upErr) saveWarning = `PI made, but the PI No. could not be saved: ${upErr.message}`;
   }

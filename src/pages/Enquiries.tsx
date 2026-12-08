@@ -49,7 +49,7 @@ export function Enquiries() {
   useEffect(() => {
     fetchAllRows(() => supabase
       .from('samples')
-      .select('id, enq_ref, cust, product_name, quantity, unit, email_sent_at, status, outcome, client_email')
+      .select('id, sample_no, enq_ref, cust, product_name, quantity, unit, email_sent_at, status, outcome, client_email')
       .eq('source_module', 'enquiry')
       .order('created_at', { ascending: false })
       .order('id'))
@@ -325,7 +325,7 @@ export function Enquiries() {
             : enqSamples.map(s => (
               <div key={s.id} className="bg-white border border-g200 rounded-[4px] p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[12px] font-bold text-red-mrt truncate">{s.enq_ref || s.id}</span>
+                  <span className="font-mono text-[12px] font-bold text-red-mrt truncate">{s.enq_ref || s.sample_no || s.id}</span>
                   <Badge status={s.status} />
                 </div>
                 <div className="text-[14px] font-semibold text-blk mt-1 break-words">{s.cust}</div>
@@ -469,7 +469,7 @@ export function Enquiries() {
             <table className="w-full border-collapse text-[12.5px]">
               <thead className="bg-g100">
                 <tr>
-                  <th className={thCls}>Sample ID</th>
+                  <th className={thCls}>Sample No</th>
                   <th className={thCls}>Enq Ref</th>
                   <th className={thCls}>Customer</th>
                   <th className={thCls}>Product</th>
@@ -487,7 +487,7 @@ export function Enquiries() {
                   enqSamples.map(s => (
                     <tr key={s.id} className="group border-b border-g100 last:border-b-0 hover:bg-red-mrt/5 transition-colors">
                       <td className="px-[13px] py-[10px] align-top">
-                        <span className="font-mono text-[10.5px] font-bold text-red-mrt">{s.id}</span>
+                        <span className="font-mono text-[10.5px] font-bold text-red-mrt">{s.sample_no || s.id}</span>
                       </td>
                       <td className="px-[13px] py-[10px] align-top">
                         {s.enq_ref

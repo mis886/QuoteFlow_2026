@@ -4,7 +4,7 @@ import { useAppStore } from '../store';
 import { normalizeSearchText, nameTier, contactMatchesQuery } from '../lib/utils';
 import { supabase } from '../lib/supabase';
 
-interface SampleHit { id: string; cust: string; product_name: string; }
+interface SampleHit { id: string; sample_no: string | null; cust: string; product_name: string; }
 
 interface ResultRow {
   id: string;
@@ -34,8 +34,8 @@ export function GlobalSearchResults({ query, onNavigate }: { query: string; onNa
     const handle = setTimeout(async () => {
       const { data: rows } = await supabase
         .from('samples')
-        .select('id, cust, product_name')
-        .or(`cust.ilike.%${trimmed}%,product_name.ilike.%${trimmed}%`)
+        .select('id, sample_no, cust, product_name')
+        .or(`cust.ilike.%${trimmed}%,product_name.ilike.%${trimmed}%,sample_no.ilike.%${trimmed}%`)
         .limit(10);
       setSamples((rows as SampleHit[]) ?? []);
     }, 300);
@@ -74,7 +74,7 @@ export function GlobalSearchResults({ query, onNavigate }: { query: string; onNa
       .slice(0, MAX_PER_GROUP);
 
     const sampleRows: ResultRow[] = samples
-      .map(s => ({ id: s.id, title: s.cust, subtitle: s.product_name, tier: rank(`${s.cust} ${s.product_name}`), path: `/sampling/new?id=${s.id}` }))
+      .map(s => ({ id: s.id, title: s.cust, subtitle: `${s.sample_no || s.id} · ${s.product_name}`, tier: rank(`${s.cust} ${s.product_name}`, [s.sample_no]), path: `/sampling/new?id=${s.id}` }))
       .sort((a, b) => a.tier - b.tier)
       .slice(0, MAX_PER_GROUP);
 
