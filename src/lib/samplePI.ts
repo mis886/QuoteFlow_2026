@@ -628,11 +628,12 @@ export async function downloadSamplePIDOCX(data: SamplePIData) {
 /**
  * Loads the saved sample + products, matches the customer, builds the PI data
  * (with the logo) and saves pi_no the first time. Shared by the PI PDF / PI
- * DOCX buttons (runSamplePI) and the EMAIL PI window (SamplePIEmailModal), so
- * the emailed PDF is exactly the downloaded one. Throws an Error with a
- * user-facing message on failure.
+ * DOCX buttons (runSamplePI) and the Email to Client window (SampleEmailModal),
+ * so the emailed PDF is exactly the downloaded one. Throws an Error with a
+ * user-facing message on failure. savePiNo: false (email test mode) skips the
+ * first-time pi_no save; the PI No. printed is the same either way.
  */
-export async function prepareSamplePI(sampleId: string, customers: Customer[], userName: string) {
+export async function prepareSamplePI(sampleId: string, customers: Customer[], userName: string, opts: { savePiNo?: boolean } = {}) {
   const [{ data: row, error }, { data: prods, error: pErr }] = await Promise.all([
     supabase.from('samples').select('*').eq('id', sampleId).maybeSingle(),
     supabase.from('sample_products').select('*').eq('sample_id', sampleId).order('sort_order'),
@@ -650,7 +651,7 @@ export async function prepareSamplePI(sampleId: string, customers: Customer[], u
   data.logo = await loadSamplePILogo();
 
   let saveWarning = '';
-  if (!row.pi_no) {
+  if (!row.pi_no && opts.savePiNo !== false) {
     const { error: upErr } = await supabase.from('samples').update({ pi_no: data.piNo }).eq('id', sampleId);
     if (upErr) saveWarning = `PI made, but the PI No. could not be saved: ${upErr.message}`;
   }

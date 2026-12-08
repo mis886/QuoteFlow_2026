@@ -10,7 +10,7 @@ import FloatingHorizontalScrollbar from '../components/FloatingHorizontalScrollb
 import { localDateStr, canDeleteRecords, nameTier, normalizeSearchText, isInDateRange } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
 import { runSamplePI, hasSamplePIRate } from '../lib/samplePI';
-import { SamplePIEmailModal } from '../components/SamplePIEmailModal';
+import { SampleEmailModal } from '../components/SampleEmailModal';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -30,6 +30,8 @@ interface Sample {
   sent_date?: string | null;
   followup_due?: string | null;
   courier_details?: string | null;
+  tracking_number?: string | null;
+  pod_file?: string | null;
   cost: number;
   status: SampleStatus;
   feedback_received: boolean;
@@ -39,7 +41,7 @@ interface Sample {
   coa_file?: string | null;
   lot_no?: string | null;
   email_sent_at?: string | null;
-  pi_email_sent_at?: string | null;   // EMAIL PI sent (Sampling Proforma Invoice)
+  pi_email_sent_at?: string | null;   // Email to Client sent with the Proforma Invoice attached
   created_at?: string | null;
   created_by?: string | null;
   sample_products?: Array<{
@@ -60,7 +62,7 @@ const UNITS = ['g', 'ml', 'kg', 'L'];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-// "PI emailed 7 Dec" tag — shown once the EMAIL PI was sent.
+// "PI emailed 7 Dec" tag — shown once Email to Client was sent with the PI attached.
 function PIEmailedTag({ at }: { at?: string | null }) {
   if (!at) return null;
   const d = new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
@@ -297,7 +299,7 @@ export function Sampling() {
   const { user, globalSearchQuery, canSeeEnqQuote, data, activeDoer } = useAppStore() as any;
   const userName: string = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
   const [piBusy, setPiBusy] = useState<string | null>(null);   // "<sampleId>:pdf|docx" while generating
-  const [piEmailTarget, setPiEmailTarget] = useState<string | null>(null);   // sample id for EMAIL PI
+  const [emailTarget, setEmailTarget] = useState<Sample | null>(null);   // sample for Email to Client
 
   const makePI = async (s: Sample, kind: 'pdf' | 'docx') => {
     setPiBusy(`${s.id}:${kind}`);
@@ -416,19 +418,16 @@ export function Sampling() {
           </button>
         );
       })}
-      {(() => {
-        const canPI = hasSamplePIRate(s.sample_products ?? []);
-        return (
-          <button
-            onClick={() => setPiEmailTarget(s.id)}
-            disabled={!canPI || piBusy !== null}
-            title={canPI ? 'Email the Proforma Invoice PDF to the customer' : 'Add a rate to make a PI'}
-            className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-g300 disabled:hover:text-g600"
-          >
-            Email PI
-          </button>
-        );
-      })()}
+      <button
+        onClick={() => setEmailTarget(s)}
+        disabled={piBusy !== null}
+        title={hasSamplePIRate(s.sample_products ?? [])
+          ? 'Email the dispatch details to the customer, with the Proforma Invoice PDF attached'
+          : 'Email the dispatch details to the customer (no Proforma Invoice: no product has a rate)'}
+        className="font-mono text-[9px] font-bold tracking-[1px] uppercase px-2.5 py-1.5 bg-white border border-g300 rounded-[3px] text-g600 hover:border-red-mrt hover:text-red-mrt transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-g300 disabled:hover:text-g600"
+      >
+        Email to Client
+      </button>
       {!s.outcome && (
         <button
           onClick={() => setFeedbackTarget(s)}
@@ -689,13 +688,33 @@ export function Sampling() {
           onSaved={() => { setFeedbackTarget(null); fetchSamples(); }}
         />
       )}
-      {piEmailTarget && (
-        <SamplePIEmailModal
-          sampleId={piEmailTarget}
-          onClose={() => setPiEmailTarget(null)}
-          onSent={sentAt => setSamples(prev => prev.map(x => x.id === piEmailTarget ? { ...x, pi_email_sent_at: sentAt } : x))}
-        />
-      )}
+      {emailTarget && (() => {
+        // Same props the Sampling form passes: first product + the saved POD / first COA.
+        const first = getSampleProducts(emailTarget)[0];
+        const fileName = (url: string | null | undefined, fallback: string) => (url ? (url.split('/').pop() || fallback) : fallback);
+        return (
+          <SampleEmailModal
+            sampleId={emailTarget.id}
+            customerName={emailTarget.cust}
+            productName={first?.name ?? ''}
+            quantity={String(first?.quantity ?? '')}
+            unit={first?.unit ?? 'g'}
+            lotNo={first?.lot_no ?? ''}
+            sentDate={emailTarget.sent_date ?? ''}
+            followupDue={emailTarget.followup_due ?? ''}
+            courier={emailTarget.courier_details ?? ''}
+            trackingNumber={emailTarget.tracking_number ?? ''}
+            sentBy={emailTarget.sent_by ?? ''}
+            podUrl={emailTarget.pod_file ?? null}
+            podFileName={fileName(emailTarget.pod_file, 'POD.pdf')}
+            coaUrl={first?.coa_url ?? null}
+            coaFileName={fileName(first?.coa_url, 'COA.pdf')}
+            withPI={hasSamplePIRate(emailTarget.sample_products ?? [])}
+            onClose={() => setEmailTarget(null)}
+            onSent={() => fetchSamples()}
+          />
+        );
+      })()}
     </div>
   );
 }

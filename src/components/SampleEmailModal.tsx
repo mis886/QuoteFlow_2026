@@ -4,10 +4,34 @@ import { Button } from './ui';
 import { sendViaGmailAsUser, Attachment, preloadGoogleSignIn } from '../lib/gmail';
 import { supabase } from '../lib/supabase';
 import { logActivity } from '../lib/activityLog';
+import { prepareSamplePI, generateSamplePIPDF, type SamplePIData } from '../lib/samplePI';
 import { useAppStore } from '../store';
+
+// TEST MODE: while this is not empty the email goes ONLY to this address, with
+// no CC, and NOTHING is saved to the database (no email_sent_at, status,
+// history log, pi_email_sent_at or pi_no). '' = real sending to the customer.
+const TEST_TO: string = '';
 
 const SHISHIR = 'shishir@himalayaterpene.com';
 const OAUTH_CONFIGURED = !!import.meta.env.VITE_GOOGLE_CLIENT_ID;
+
+// Added to the body (after the dispatch details) while the PI is attached.
+const piBodyLine = (piNo: string) =>
+  `Please also find attached our Proforma Invoice ${piNo}. Kindly arrange the payment to our bank account mentioned in the invoice.`;
+
+// Put the PI line into the body right after the "Tracking Number:" line, or
+// take it out again. Works on the user's edited text too.
+function withPILine(body: string, piNo: string, on: boolean): string {
+  const line = piBodyLine(piNo);
+  const without = body.split(`\n\n${line}`).join('').split(line).join('');
+  if (!on) return without;
+  const m = without.match(/^Tracking Number:.*$/m);
+  if (m && m.index != null) {
+    const at = m.index + m[0].length;
+    return `${without.slice(0, at)}\n\n${line}${without.slice(at)}`;
+  }
+  return `${without}\n\n${line}`;
+}
 
 export interface SampleEmailModalProps {
   sampleId: string;
@@ -25,6 +49,8 @@ export interface SampleEmailModalProps {
   podFileName: string;
   coaUrl: string | null;
   coaFileName: string;
+  /** At least one product has a rate > 0: make the Proforma Invoice and attach it (user can untick). */
+  withPI: boolean;
   onClose: () => void;
   onSent: () => void;
 }
@@ -77,8 +103,9 @@ function buildBody(p: SampleEmailModalProps): string {
 }
 
 export function SampleEmailModal(props: SampleEmailModalProps) {
-  const { activeDoer, user } = useAppStore();
+  const { activeDoer, user, data: store } = useAppStore();
   const senderEmail = activeDoer?.email ?? user?.email ?? '';
+  const userName = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
   // 2026-11-18: load Google sign-in now, not on Send (see preloadGoogleSignIn).
   useEffect(() => { preloadGoogleSignIn(); }, []);
   const defaultCCs = (user?.email ?? '').toLowerCase() === SHISHIR
@@ -96,6 +123,42 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
   const [selectedCC, setSelectedCC] = useState<Set<string>>(() => new Set(defaultCCs));
   const [status, setStatus]     = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
+  const [sentNote, setSentNote] = useState('');
+
+  // Proforma Invoice: the same prepareSamplePI + generateSamplePIPDF the PI PDF
+  // button uses, so the attached PDF is exactly the downloaded one.
+  const [pi, setPi] = useState<{ data: SamplePIData; prevSentAt: string | null } | null>(null);
+  const [piState, setPiState] = useState<'none' | 'loading' | 'ready' | 'error'>(props.withPI ? 'loading' : 'none');
+  const [piError, setPiError] = useState('');
+  const [attachPI, setAttachPI] = useState(true);
+  const piAttached = piState === 'ready' && !!pi && attachPI;
+
+  useEffect(() => {
+    if (!props.withPI) return;
+    let live = true;
+    // Test mode saves nothing — not even the first-time pi_no.
+    prepareSamplePI(props.sampleId, store.customers, userName, { savePiNo: !TEST_TO })
+      .then(({ data, row, saveWarning }) => {
+        if (!live) return;
+        setPi({ data, prevSentAt: row.pi_email_sent_at ?? null });
+        setBody(b => withPILine(b, data.piNo, true));
+        if (saveWarning) setPiError(saveWarning);
+        setPiState('ready');
+      })
+      .catch(err => {
+        if (!live) return;
+        setPiError(`The Proforma Invoice could not be made: ${err?.message || err}. The email can still be sent without it.`);
+        setPiState('error');
+      });
+    return () => { live = false; };
+    // Loaded once per opened window.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.sampleId]);
+
+  const toggleAttachPI = (on: boolean) => {
+    setAttachPI(on);
+    if (pi) setBody(b => withPILine(b, pi.data.piNo, on));
+  };
 
   useEffect(() => {
     supabase
@@ -128,8 +191,11 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!to.trim()) { setToError('Recipient email is required.'); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim())) { setToError('Enter a valid email address.'); return; }
+    // Test mode sends to TEST_TO, so the customer's To may be empty.
+    if (!TEST_TO) {
+      if (!to.trim()) { setToError('Recipient email is required.'); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to.trim())) { setToError('Enter a valid email address.'); return; }
+    }
     setToError('');
     setStatus('sending');
     setErrorMsg('');
@@ -144,37 +210,61 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
         const { base64, mimeType } = await urlToBase64(props.coaUrl);
         attachments.push({ base64, fileName: props.coaFileName || 'COA.pdf', mimeType });
       }
+      if (piAttached && pi) {
+        const doc = generateSamplePIPDF(pi.data, false);
+        const base64 = (doc.output('datauristring') as string).split(',')[1];
+        attachments.push({ base64, fileName: `${pi.data.piNo}.pdf`, mimeType: 'application/pdf' });
+      }
 
-      await sendViaGmailAsUser({ to: to.trim(), cc: ccString, subject, body, attachments }, senderEmail);
-      // Record successful send — fire and forget, don't block the success UX
-      const sentAt = new Date().toISOString();
-      supabase.from('samples').update({ email_sent_at: sentAt, email_sent: true, client_email: to.trim() }).eq('id', props.sampleId).then(({ error }) => {
-        if (!error) {
-          logActivity({
-            module: 'samples', recordId: props.sampleId, recordLabel: props.customerName, action: 'update',
-            before: { email_sent: false, email_sent_at: null, client_email: null },
-            after: { email_sent: true, email_sent_at: sentAt, client_email: to.trim() },
-          });
-        }
-      });
+      await sendViaGmailAsUser({
+        to: TEST_TO || to.trim(),
+        cc: TEST_TO ? '' : ccString,
+        subject, body, attachments,
+      }, senderEmail);
+    } catch (err: any) {
+      setStatus('error');
+      setErrorMsg(err?.message || 'Failed to send. Please try again.');
+      return;
+    }
+
+    // Test sends save nothing.
+    if (TEST_TO) {
+      setStatus('sent');
+      setTimeout(() => { props.onSent(); props.onClose(); }, 1500);
+      return;
+    }
+
+    // Record the send. pi_email_sent_at only when the PI went with it (the
+    // "PI emailed" tag in the Sampling list reads it).
+    const sentAt = new Date().toISOString();
+    const sentFields: Record<string, any> = { email_sent_at: sentAt, email_sent: true, client_email: to.trim() };
+    if (piAttached) sentFields.pi_email_sent_at = sentAt;
+    const [{ error: sentErr }] = await Promise.all([
+      supabase.from('samples').update(sentFields).eq('id', props.sampleId),
       // Advance to dispatched only if still pending — never downgrade a later-stage sample
-      supabase.from('samples').update({ status: 'dispatched' }).eq('id', props.sampleId).eq('status', 'pending').select('id').then(({ data, error }) => {
+      supabase.from('samples').update({ status: 'dispatched' }).eq('id', props.sampleId).eq('status', 'pending').select('id').then(async ({ data, error }) => {
         if (!error && data && data.length > 0) {
           const changedAt = new Date().toISOString();
-          supabase.from('sample_status_history').insert({ sample_id: props.sampleId, status: 'dispatched', changed_at: changedAt });
+          await supabase.from('sample_status_history').insert({ sample_id: props.sampleId, status: 'dispatched', changed_at: changedAt });
           logActivity({
             module: 'samples', recordId: props.sampleId, recordLabel: props.customerName, action: 'update',
             before: { status: 'pending' },
             after: { status: 'dispatched' },
           });
         }
+      }),
+    ]);
+    if (sentErr) {
+      setSentNote(`The email was sent, but it could not be marked as sent: ${sentErr.message}`);
+    } else {
+      logActivity({
+        module: 'samples', recordId: props.sampleId, recordLabel: props.customerName, action: 'update',
+        before: { email_sent: false, email_sent_at: null, client_email: null, ...(piAttached ? { pi_email_sent_at: pi?.prevSentAt ?? null } : {}) },
+        after: sentFields,
       });
-      setStatus('sent');
-      setTimeout(() => { props.onSent(); props.onClose(); }, 1500);
-    } catch (err: any) {
-      setStatus('error');
-      setErrorMsg(err?.message || 'Failed to send. Please try again.');
     }
+    setStatus('sent');
+    if (!sentErr) setTimeout(() => { props.onSent(); props.onClose(); }, 1500);
   };
 
   const chipCls = (sel: boolean) =>
@@ -188,6 +278,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
     props.podUrl ? (props.podFileName || 'POD.pdf') : null,
     props.coaUrl ? (props.coaFileName || 'COA.pdf') : null,
   ].filter(Boolean) as string[];
+  const showPIRow = piState === 'loading' || piState === 'ready';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-blk/40 backdrop-blur-[2px] p-4 animate-in fade-in duration-200">
@@ -201,7 +292,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
               <h2 className="font-serif text-[16px] text-blk tracking-tight leading-tight">
                 Email <em className="italic text-red-mrt">Sample Dispatch</em>
               </h2>
-              <p className="text-[10.5px] text-g400 mt-[1px]">Sends via Gmail · Attaches POD / COA if uploaded</p>
+              <p className="text-[10.5px] text-g400 mt-[1px]">Sends via Gmail · Attaches POD / COA if uploaded{props.withPI ? ' · Proforma Invoice PDF' : ''}</p>
             </div>
           </div>
           <button type="button" onClick={props.onClose} className="text-g400 hover:text-blk transition-colors p-1 rounded">
@@ -217,13 +308,25 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
               </svg>
             </div>
             <div className="font-semibold text-[15px] text-blk">Email sent successfully</div>
-            <div className="text-[12px] text-g400">Dispatch notification delivered to {to}</div>
+            <div className="text-[12px] text-g400">Dispatch notification delivered to {TEST_TO || to}</div>
+            {sentNote && (
+              <>
+                <div className="text-[11.5px] text-amber-800 bg-amber-50 border border-amber-200 rounded-[3px] px-3 py-2">{sentNote}</div>
+                <Button type="button" variant="secondary" onClick={props.onClose}>Close</Button>
+              </>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSend} className="flex flex-col flex-1 min-h-0">
 
             {/* Scrollable body */}
             <div className="overflow-y-auto flex-1 p-5 flex flex-col gap-4 email-modal-body">
+
+            {TEST_TO && (
+              <div className="bg-yellow-50 border border-yellow-300 rounded-[3px] p-[9px_13px] text-[11.5px] text-yellow-800 font-semibold">
+                Test mode: this email goes only to {TEST_TO.split('@')[0]}@, with no CC, and nothing is saved.
+              </div>
+            )}
 
             {/* To */}
             <div>
@@ -245,8 +348,10 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
             </div>
 
             {/* CC */}
-            <div>
-              <label className="block text-[10px] font-bold text-g500 tracking-[0.5px] uppercase mb-1.5">CC</label>
+            <div className={TEST_TO ? 'opacity-50' : undefined}>
+              <label className="block text-[10px] font-bold text-g500 tracking-[0.5px] uppercase mb-1.5">
+                CC{TEST_TO && <span className="normal-case font-medium"> — not used in test mode</span>}
+              </label>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {extraCCs.map(email => (
                   <button key={email} type="button" onClick={() => toggleCC(email)} className={chipCls(selectedCC.has(email))}>
@@ -269,7 +374,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
                 />
                 <Button type="button" size="sm" variant="secondary" onClick={addCustomCC}>+ Add</Button>
               </div>
-              <p className="mt-1.5 text-[10px] text-g400 font-mono truncate">CC: {ccString}</p>
+              <p className="mt-1.5 text-[10px] text-g400 font-mono truncate">CC: {TEST_TO ? '(none — test mode)' : ccString}</p>
             </div>
 
             {/* Subject */}
@@ -293,20 +398,40 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
             </div>
 
             {/* Attachments */}
-            {attachmentNames.length > 0 ? (
+            {attachmentNames.length > 0 || showPIRow ? (
               <div className="bg-blue-50 border border-blue-100 rounded-[3px] p-[9px_13px] flex items-start gap-2.5">
                 <Paperclip size={13} className="text-blue-500 shrink-0 mt-0.5" />
-                <div>
+                <div className="min-w-0">
                   {attachmentNames.map(n => (
                     <div key={n} className="text-[11.5px] font-semibold text-blue-900">{n}</div>
                   ))}
-                  <div className="text-[10px] text-blue-500 mt-0.5">Uploaded files attached automatically</div>
+                  {attachmentNames.length > 0 && (
+                    <div className="text-[10px] text-blue-500 mt-0.5">Uploaded files attached automatically</div>
+                  )}
+                  {piState === 'loading' && (
+                    <div className={`flex items-center gap-1.5 text-[11px] text-blue-700 ${attachmentNames.length ? 'mt-2' : ''}`}>
+                      <Loader2 size={12} className="animate-spin" /> Preparing the Proforma Invoice…
+                    </div>
+                  )}
+                  {piState === 'ready' && pi && (
+                    <label className={`flex items-center gap-2 cursor-pointer select-none ${attachmentNames.length ? 'mt-2' : ''}`}>
+                      <input type="checkbox" checked={attachPI} onChange={e => toggleAttachPI(e.target.checked)} className="accent-red-mrt" />
+                      <span className="text-[11.5px] font-semibold text-blue-900">Attach Proforma Invoice</span>
+                      <span className={`text-[11px] font-mono ${attachPI ? 'text-blue-700' : 'text-g400 line-through'}`}>{pi.data.piNo}.pdf</span>
+                    </label>
+                  )}
                 </div>
               </div>
             ) : (
               <div className="bg-g50 border border-g200 rounded-[3px] p-[9px_13px] flex items-center gap-2.5">
                 <Paperclip size={13} className="text-g400 shrink-0" />
                 <div className="text-[11px] text-g500">No POD or COA uploaded — email will be sent without attachment</div>
+              </div>
+            )}
+
+            {piError && (
+              <div className="bg-amber-50 border border-amber-200 rounded-[3px] p-[9px_13px] text-[11.5px] text-amber-800 font-medium">
+                {piError}
               </div>
             )}
 
@@ -330,7 +455,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
               <Button type="button" variant="secondary" onClick={props.onClose} disabled={status === 'sending'}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" disabled={status === 'sending' || !OAUTH_CONFIGURED}>
+              <Button type="submit" variant="primary" disabled={status === 'sending' || !OAUTH_CONFIGURED || piState === 'loading'}>
                 {status === 'sending'
                   ? <><Loader2 size={13} className="animate-spin mr-1.5" />Sending…</>
                   : <><Send size={13} className="stroke-[2.5px] mr-1.5" />Send Email</>}

@@ -13,8 +13,10 @@ import { useProductCatalog } from '../hooks/useProductCatalog';
 import { SampleEmailModal } from '../components/SampleEmailModal';
 import { OptionSearch } from '../components/OptionSearch';
 import { logActivity } from '../lib/activityLog';
-import { runSamplePI } from '../lib/samplePI';
-import { SamplePIEmailModal } from '../components/SamplePIEmailModal';
+import { runSamplePI, buildSamplePIData } from '../lib/samplePI';
+
+// Form → Preview, same flow and stepper as the Order form (NewOrder.tsx).
+const STEPS = ['Form', 'Preview'];
 
 // 'g' stays first = default, so old samples (saved as 'g') still match.
 // A saved unit outside this list (e.g. older 'ml' / 'kg' / 'L') is still
@@ -129,6 +131,7 @@ export function SamplingNew() {
   // Status" info box further down, which just displays this same default).
   const [sampleStatus, setSampleStatus] = useState<SampleStatus>('pending');
 
+  const [step,       setStep]       = useState(1);
   const [saving,     setSaving]     = useState(false);
   const [errors,     setErrors]     = useState<Record<string, string>>({});
   const [emailModal, setEmailModal] = useState<{
@@ -239,17 +242,23 @@ export function SamplingNew() {
 
   const newSamplePreviewId = `SAMP-${Date.now()}`;
 
-  const doSave = async (): Promise<{
-    sampleId: string; podUrl: string | null; podFileName: string;
-    coaUrl: string | null; coaFileName: string;
-  } | null> => {
+  // Form validation — run by "Preview →" and again by every save.
+  const validateForm = (): boolean => {
     const errs: Record<string, string> = {};
     if (!cust.trim())              errs.cust        = 'Customer is required.';
     // Every product row needs a product from the list (sample quantity is
     // not required here, as before).
     const itemProblem = lineItemProblem(products.map(p => ({ desc: p.name })), productNames);
     if (itemProblem) { errs.productName = itemProblem.message; errs.productRow = String(Math.max(itemProblem.row, 0)); }
-    if (Object.keys(errs).length) { setErrors(errs); return null; }
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const doSave = async (): Promise<{
+    sampleId: string; podUrl: string | null; podFileName: string;
+    coaUrl: string | null; coaFileName: string;
+  } | null> => {
+    if (!validateForm()) { setStep(1); return null; }
 
     setSaving(true);
     setErrors({});
@@ -417,18 +426,29 @@ export function SamplingNew() {
     if (result) navigate('/sampling');
   };
 
-  // PI PDF / PI DOCX (saved samples only): save the form first so the PI
-  // always shows what is on screen, then build it from the saved record.
+  // PDF / DOCX / Email to Client: save the form first (the normal Save Sample /
+  // Save Amendments save) so they always use what is on screen. On a NEW sample
+  // that save creates the record (lead + status history included) and the page
+  // switches to edit mode for it (/sampling/new?id=<id>, still on Preview); the
+  // action then runs on that saved record — one save only. Returns the save
+  // result, or null when the save failed (the error is shown).
+  const saveAndSwitch = async () => {
+    const saved = await doSave();
+    if (!saved) return null;
+    if (!editId) navigate(`/sampling/new?id=${encodeURIComponent(saved.sampleId)}`, { replace: true });
+    return saved;
+  };
+
+  // PDF / DOCX
   const canMakePI = products.some(p => (parseFloat(p.rate) || 0) > 0);
   const [piBusy, setPiBusy] = useState<'pdf' | 'docx' | null>(null);
+  const userName = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
   const handleMakePI = async (kind: 'pdf' | 'docx') => {
-    if (!editId) return;
     setPiBusy(kind);
     try {
-      const saved = await doSave();
+      const saved = await saveAndSwitch();
       if (!saved) return;
-      const userName = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
-      const { saveWarning } = await runSamplePI(kind, editId, data.customers, userName);
+      const { saveWarning } = await runSamplePI(kind, saved.sampleId, data.customers, userName);
       if (saveWarning) alert(saveWarning);
     } catch (err: any) {
       setErrors({ global: `Could not make the PI: ${err?.message ?? err}` });
@@ -437,19 +457,65 @@ export function SamplingNew() {
     }
   };
 
-  // EMAIL PI (saved samples only): save first, same as the PI buttons, then
-  // open the email window (it builds the PI from the saved record).
-  const [piEmailOpen, setPiEmailOpen] = useState(false);
-  const handleEmailPI = async () => {
-    if (!editId) return;
-    const saved = await doSave();
-    if (saved) setPiEmailOpen(true);
+  // Email to Client: save first, then open the one sample email (dispatch
+  // details + POD / COA + the PI PDF when a product has a rate).
+  const handleSaveAndEmail = async () => {
+    const saved = await saveAndSwitch();
+    if (saved) setEmailModal(saved);
   };
 
-  const handleSaveAndEmail = async () => {
-    const result = await doSave();
-    if (result) setEmailModal(result);
-  };
+  const goPreview = () => { if (validateForm()) setStep(2); };
+
+  const Stepper = () => (
+    <div className="flex items-center flex-1 px-6">
+      {STEPS.map((label, i) => {
+        const n = i + 1; const active = step === n; const done = step > n;
+        return (
+          <React.Fragment key={n}>
+            <button type="button" onClick={() => done ? setStep(n) : undefined}
+              className={`flex flex-col items-center gap-1 ${done ? 'cursor-pointer' : 'cursor-default'}`}>
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-all ${active ? 'bg-red-mrt text-white shadow-sm' : done ? 'bg-green-500 text-white' : 'bg-g200 text-g400'}`}>
+                {done ? '✓' : n}
+              </div>
+              <span className={`text-[9px] font-bold uppercase tracking-wider whitespace-nowrap ${active ? 'text-red-mrt' : done ? 'text-green-600' : 'text-g400'}`}>{label}</span>
+            </button>
+            {i < STEPS.length - 1 && <div className={`flex-1 h-px mx-3 transition-all ${step > n ? 'bg-green-400' : 'bg-g200'}`} />}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+
+  // Preview data. The customer is matched the way prepareSamplePI matches it
+  // (customer_id, else name), and the PI numbers come from buildSamplePIData
+  // itself, with the same values doSave writes — so the preview shows the
+  // numbers the PDF / DOCX will print.
+  const previewCustomer = data.customers.find(c => c.id === sampleCustomerId)
+    ?? data.customers.find(c => c.name.trim().toLowerCase() === cust.trim().toLowerCase());
+  const previewSite = mainOffice(previewCustomer);
+  const previewContact = previewSite?.contacts?.find(c => c.isPrimary && c.email) ?? previewSite?.contacts?.find(c => c.email);
+  const previewEmail = (previewContact?.email ?? '').trim();
+  const previewAddress = (previewSite?.fullAddress || previewSite?.address || '').trim();
+  const previewPI = step === 2 ? buildSamplePIData(
+    {
+      id: editId ?? newSamplePreviewId, cust,
+      pi_no: originalRow?.pi_no ?? null,
+      pi_date: piDate || null,
+      pi_validity: piValidity.trim() || '3 DAYS',
+      gst_type: gstType,
+      gst_rate: gstRate.trim() === '' ? 18 : (parseFloat(gstRate) || 0),
+    },
+    products.map(p => ({
+      product_name: p.name.trim() || null,
+      quantity: parseFloat(p.quantity) || 0,
+      unit: p.unit,
+      rate: p.rate.trim() === '' ? null : (parseFloat(p.rate) || 0),
+      no_of_pkg: p.noOfPkg.trim() || 'ONE',
+    })),
+    previewCustomer, userName,
+  ) : null;
+  const statusLabel = SAMPLE_STATUS_OPTIONS.find(o => o.value === sampleStatus)?.label ?? sampleStatus;
+  const fmtDay = (d: string) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
   const selectCls = `${inputCls} cursor-pointer appearance-none bg-[url('data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M1 1l4 4 4-4\' stroke=\'%23888\' stroke-width=\'1.5\' fill=\'none\' stroke-linecap=\'round\'/%3E%3C/svg%3E')] bg-no-repeat bg-[right_9px_center] pr-[26px]`;
 
@@ -467,6 +533,7 @@ export function SamplingNew() {
               {editId ? `Updating record ${editId}` : 'Dispatch a sample to a new customer for evaluation.'}
             </p>
           </div>
+          <Stepper />
           <div className="flex items-center gap-3 shrink-0 max-md:justify-between">
             {editId && (
               <div className="flex items-center gap-2">
@@ -487,6 +554,8 @@ export function SamplingNew() {
 
       {/* Scrollable form body (phones too — the Save bar below stays at the bottom of the screen) */}
       <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto max-md:px-4">
+        {/* ══ STEP 1: Form ══ */}
+        {step === 1 && (<>
         {/* ID pill */}
         <div className="bg-blk p-[9px_14px] rounded-[3px] inline-flex items-center gap-[12px] mb-[18px]">
           <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-white/30">
@@ -912,43 +981,140 @@ export function SamplingNew() {
             )}
           </div>
         </div>
+        </>)}
+
+        {/* ══ STEP 2: Preview ══ (same cards as the Order preview) */}
+        {step === 2 && previewPI && (() => {
+          // PI rows are the products with a rate, in order — pair them back up.
+          let piRow = 0;
+          const lines = products.map(p => ((parseFloat(p.rate) || 0) > 0 ? previewPI.rows[piRow++] : null));
+          return (
+          <div className="space-y-[12px]">
+            <div className="grid grid-cols-3 gap-[12px] max-md:grid-cols-1">
+              <div className="bg-white border border-g200 rounded-[3px] p-4">
+                <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-red-mrt pb-2 border-b border-g200 mb-3">Sample Info</div>
+                <div className="space-y-1.5 text-[12px]">
+                  <div className="flex justify-between gap-3"><span className="text-g500">Sample ID</span><span className="font-mono font-bold text-blk">{editId ?? <span className="text-g400 font-normal">Generated on save</span>}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-g500">Dispatch Date</span><span>{fmtDay(sentDate)}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-g500">Follow-up Due</span><span className="text-red-mrt font-medium">{fmtDay(followupDue)}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-g500">Courier</span><span className="text-right break-words min-w-0">{courier.trim() || '—'}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-g500">Tracking No</span><span className="font-mono text-right break-all min-w-0">{trackingNumber.trim() || '—'}</span></div>
+                  <div className="flex justify-between gap-3"><span className="text-g500">Status</span><span className="font-bold uppercase text-[10px] px-2 py-0.5 bg-g100 rounded">{statusLabel}</span></div>
+                </div>
+              </div>
+              <div className="bg-white border border-g200 rounded-[3px] p-4">
+                <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-red-mrt pb-2 border-b border-g200 mb-3">Customer</div>
+                <div className="text-[12px] space-y-1">
+                  <div className="font-bold text-[14px] text-blk">{cust.trim() || '—'}</div>
+                  {previewEmail && <div className="text-g400 text-[11px] break-all">{previewEmail}</div>}
+                  {previewAddress && <div className="text-g400 text-[11px] mt-1 border-t border-g100 pt-1 whitespace-pre-line">{previewAddress}</div>}
+                </div>
+              </div>
+              <div className="bg-white border border-g200 rounded-[3px] p-4">
+                <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-red-mrt pb-2 border-b border-g200 mb-3">Proforma Invoice</div>
+                <div className="text-[12px] space-y-1.5">
+                  <div className="flex justify-between"><span className="text-g500">PI Date</span><span>{fmtDay(piDate)}</span></div>
+                  <div className="flex justify-between"><span className="text-g500">Validity</span><span>{previewPI.validity}</span></div>
+                  <div className="flex justify-between"><span className="text-g500">GST Type</span><span className="font-bold">{gstType === 'CGST_SGST' ? 'CGST + SGST' : 'IGST'}</span></div>
+                  <div className="flex justify-between"><span className="text-g500">GST %</span><span>{gstRate.trim() === '' ? 18 : (parseFloat(gstRate) || 0)}%</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white border border-g200 rounded-[3px]">
+              <div className="p-[11px_16px] border-b border-g200 flex justify-between items-center">
+                <span className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-g600">{products.length} Product{products.length !== 1 ? 's' : ''}</span>
+                <span className="font-mono text-[12px] font-bold text-red-mrt">₹ {previewPI.totalText}</span>
+              </div>
+              <div className="overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <tbody>
+                  {products.map((p, i) => {
+                    const row = lines[i];
+                    return (
+                      <tr key={i} className="border-b border-g200 last:border-0">
+                        <td className="px-4 py-2 font-mono text-g400 text-[10px] w-8">{i + 1}</td>
+                        <td className="px-4 py-2 text-blk">
+                          {p.name || <span className="text-g300 italic">No product</span>}
+                          {p.lotNo.trim() && <span className="block text-[10px] text-g400 mt-0.5">Lot {p.lotNo.trim()}</span>}
+                        </td>
+                        <td className="px-4 py-2 text-g500 text-right w-24 whitespace-nowrap">{p.quantity || '0'} {p.unit}</td>
+                        <td className="px-4 py-2 font-mono text-right w-36 whitespace-nowrap">
+                          {row ? `₹ ${row.rateText}` : <span className="text-g400">No rate</span>}
+                        </td>
+                        <td className="px-4 py-2 font-mono font-bold text-right w-28 text-blk whitespace-nowrap">{row ? `₹ ${row.amountText}` : '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              </div>
+              <div className="flex justify-end p-4">
+                <div className="w-[300px] text-[12px] space-y-1.5 max-md:w-full">
+                  <div className="flex justify-between text-g500"><span>Sub-Total</span><span className="font-mono">₹ {previewPI.subtotalText}</span></div>
+                  {previewPI.taxLines.map(t => (
+                    <div key={t.label} className="flex justify-between text-g500"><span>{t.label}</span><span className="font-mono">₹ {t.amountText}</span></div>
+                  ))}
+                  <div className="flex justify-between font-bold text-blk border-t border-g200 pt-2 text-[14px]"><span>Total</span><span className="font-mono text-red-mrt">₹ {previewPI.totalText}</span></div>
+                </div>
+              </div>
+            </div>
+            {!canMakePI && (
+              <div className="text-[11px] text-g500">No product has a rate, so no Proforma Invoice will be made or emailed. Go back to add a rate.</div>
+            )}
+          </div>
+          );
+        })()}
       </div>
 
-      {/* Sticky footer */}
-      {/* Phones: wraps, buttons 44px and full width (Log Sample on its own row first). */}
-      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0 max-md:flex-wrap max-md:p-3 max-md:[&>button]:h-11 max-md:[&>button]:flex-1 max-md:[&>button]:justify-center max-md:[&>button:first-child]:basis-full">
-        <Button variant="primary" onClick={handleSave} disabled={saving}>
-          {saving ? 'Saving...' : (editId ? 'Update Sample' : 'Log Sample')}
-        </Button>
-        <Button variant="secondary" onClick={handleSaveAndEmail} disabled={saving}>
-          {saving ? 'Saving...' : 'Email to Client'}
-        </Button>
-        {editId && (['pdf', 'docx'] as const).map(kind => (
-          <Button key={kind} variant="secondary" onClick={() => handleMakePI(kind)}
-            disabled={saving || piBusy !== null || !canMakePI}
-            title={canMakePI ? `Save, then download the Proforma Invoice as ${kind.toUpperCase()}` : 'Add a rate to make a PI'}>
-            {piBusy === kind ? 'Making PI...' : `PI ${kind.toUpperCase()}`}
-          </Button>
-        ))}
-        {editId && (
-          <Button variant="secondary" onClick={handleEmailPI}
-            disabled={saving || piBusy !== null || !canMakePI}
-            title={canMakePI ? 'Save, then email the Proforma Invoice PDF to the customer' : 'Add a rate to make a PI'}>
-            Email PI
-          </Button>
-        )}
-        <Button variant="secondary" onClick={() => navigate('/sampling')} disabled={saving}>
-          Cancel
-        </Button>
-        <div className="ml-auto text-[11px] text-g500 max-md:hidden">Fields marked <span className="text-red-mrt">*</span> required</div>
-        {errors.global && (
-          <div className="ml-4 text-red-mrt text-[11px] font-bold max-md:ml-0 max-md:basis-full max-md:text-[12.5px]">{errors.global}</div>
-        )}
+      {/* Sticky footer — same buttons and classes as the Order form (NewOrder.tsx).
+          Phones only (max-md): the buttons wrap instead of running off screen. */}
+      <div className="flex items-center justify-between p-[12px_20px] bg-white border-t border-g200 sticky bottom-0 z-50 shadow-[0_-4px_10px_rgba(0,0,0,0.03)] max-md:p-3 max-md:items-start max-md:gap-2">
+        <div>
+          {step > 1 && (
+            <button type="button" onClick={() => setStep(1)} className="bg-white border border-g300 text-g600 font-mono text-[10px] font-bold tracking-widest uppercase px-[16px] py-[9px] rounded-[3px] hover:bg-g50 flex items-center gap-2">
+              ← Back
+            </button>
+          )}
+        </div>
+        <div className="flex items-center gap-[10px] max-md:flex-wrap max-md:justify-end">
+          {step === 1 ? (
+            <button type="button" onClick={goPreview} className="bg-red-mrt text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-red-h hover:-translate-y-0.5 active:translate-y-0 flex items-center gap-2">
+              Preview →
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={handleSave} disabled={saving || piBusy !== null}
+                className="bg-white border border-g300 text-blk font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-g50 hover:border-blk disabled:opacity-50 flex items-center gap-2">
+                <svg viewBox="0 0 16 16" width="12" height="12" className="fill-current"><path d="M4 2v12h8V6l-4-4H4zm1 1h2v3h2V3h1.172L11 3.828V13H5V3zm2 6v3h2v-3H7z" /></svg>
+                {saving && piBusy === null ? 'Saving...' : (editId ? 'Save Amendments' : 'Save Sample')}
+              </button>
+              <button type="button" onClick={() => handleMakePI('pdf')} disabled={saving || piBusy !== null || !canMakePI}
+                title={canMakePI ? 'Save, then download the Proforma Invoice as PDF' : 'Add a rate to make a PI'}
+                className="bg-g700 text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-blk disabled:opacity-50 flex items-center gap-2">
+                <svg viewBox="0 0 16 16" width="12" height="12" className="fill-current"><path d="M4 2v12h8V6l-4-4H4zm1 1h2v3h2V3h1.172L11 3.828V13H5V3zm2 6v3h2v-3H7z" /></svg>
+                {piBusy === 'pdf' ? 'Working...' : 'PDF'}
+              </button>
+              <button type="button" onClick={() => handleMakePI('docx')} disabled={saving || piBusy !== null || !canMakePI}
+                title={canMakePI ? 'Save, then download the Proforma Invoice as DOCX' : 'Add a rate to make a PI'}
+                className="bg-blue-600 text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2">
+                <svg viewBox="0 0 16 16" width="12" height="12" className="fill-current"><path d="M4 2v12h8V6l-4-4H4zm1 1h2v3h2V3h1.172L11 3.828V13H5V3zm2 6v3h2v-3H7z" /></svg>
+                {piBusy === 'docx' ? 'Working...' : 'DOCX'}
+              </button>
+              <button type="button" onClick={handleSaveAndEmail} disabled={saving || piBusy !== null}
+                className="bg-blk text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-g700 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 flex items-center gap-2">
+                <svg viewBox="0 0 16 16" width="12" height="12" className="fill-current"><path d="M2 4h12v8H2zM3 5l5 3.5L13 5v-.5L8 8 3 4.5V5z" /></svg>
+                Email to Client
+              </button>
+              <div className="h-5 w-px bg-g200" />
+              <button type="button" onClick={() => navigate('/sampling')} disabled={saving} className="bg-white border border-g300 text-g600 font-mono text-[10px] font-bold tracking-widest uppercase px-[16px] py-[9px] rounded-[3px] hover:bg-g50 disabled:opacity-50">
+                Cancel
+              </button>
+            </>
+          )}
+          {errors.global && <span className="text-red-mrt text-[11px] font-bold">{errors.global}</span>}
+        </div>
       </div>
-
-      {piEmailOpen && editId && (
-        <SamplePIEmailModal sampleId={editId} onClose={() => setPiEmailOpen(false)} />
-      )}
 
       {emailModal && (
         <SampleEmailModal
@@ -967,7 +1133,9 @@ export function SamplingNew() {
           podFileName={emailModal.podFileName}
           coaUrl={emailModal.coaUrl}
           coaFileName={emailModal.coaFileName}
-          onClose={() => navigate('/sampling')}
+          withPI={canMakePI}
+          // Cancel keeps the (now saved) sample open on Preview; a sent email goes back to the list.
+          onClose={() => setEmailModal(null)}
           onSent={() => navigate('/sampling')}
         />
       )}
