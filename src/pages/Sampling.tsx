@@ -46,6 +46,7 @@ interface Sample {
     grade: string | null;
     lot_no: string | null;
     coa_url: string | null;
+    coa_file_name?: string | null;   // original name of the uploaded COA
     quantity: number;
     unit: string;
     rate?: number | null;
@@ -70,8 +71,8 @@ function PIEmailedTag({ at }: { at?: string | null }) {
   );
 }
 
-// COA file name for the list. Sample COAs keep no original file name (only
-// coa_url), so: the URL's last part, URL-decoded, without a leading
+// COA file name for the list when sample_products.coa_file_name is empty
+// (COAs uploaded before it existed, legacy samples.coa_file): the URL's last part, URL-decoded, without a leading
 // timestamp ("1733212345678_") or UUID ("<uuid>-") an upload added.
 function coaFileName(url: string): string {
   let name = (url.split(/[?#]/)[0].split('/').pop() || '').trim();
@@ -288,16 +289,16 @@ function FeedbackModal({ sample, onClose, onSaved }: {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-type ProductRow = { name: string; lot_no: string | null; coa_url: string | null; quantity: number; unit: string };
+type ProductRow = { name: string; lot_no: string | null; coa_url: string | null; coa_file_name: string | null; quantity: number; unit: string };
 
 function getSampleProducts(s: Sample): ProductRow[] {
   if (s.sample_products && s.sample_products.length > 0) {
     return [...s.sample_products]
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map(p => ({ name: p.product_name ?? '', lot_no: p.lot_no ?? null, coa_url: p.coa_url ?? null, quantity: p.quantity ?? 0, unit: p.unit ?? 'g' }));
+      .map(p => ({ name: p.product_name ?? '', lot_no: p.lot_no ?? null, coa_url: p.coa_url ?? null, coa_file_name: p.coa_file_name ?? null, quantity: p.quantity ?? 0, unit: p.unit ?? 'g' }));
   }
   // Fallback to legacy single-product columns on the samples row
-  return [{ name: s.product_name ?? '', lot_no: s.lot_no ?? null, coa_url: s.coa_file ?? null, quantity: s.quantity ?? 0, unit: s.unit ?? 'g' }];
+  return [{ name: s.product_name ?? '', lot_no: s.lot_no ?? null, coa_url: s.coa_file ?? null, coa_file_name: null, quantity: s.quantity ?? 0, unit: s.unit ?? 'g' }];
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
@@ -326,7 +327,7 @@ export function Sampling() {
   const fetchSamples = async () => {
     const { data: rows, error } = await fetchAllRows(() => supabase
       .from('samples')
-      .select('*, sample_products(id, product_name, grade, lot_no, coa_url, quantity, unit, rate, no_of_pkg, sort_order)')
+      .select('*, sample_products(id, product_name, grade, lot_no, coa_url, coa_file_name, quantity, unit, rate, no_of_pkg, sort_order)')
       .order('created_at', { ascending: false })
       .order('id'));
     if (!error && rows) setSamples(rows as Sample[]);
@@ -609,7 +610,7 @@ export function Sampling() {
                         // Same link style as the Stock Summary COA cell; one line per product, lined up with Lot No.
                         <div key={i} className="font-mono text-[10.5px] whitespace-nowrap" style={{ lineHeight: '1.6rem', minHeight: '1.6rem' }}>
                           {p.coa_url?.trim() ? (() => {
-                            const name = coaFileName(p.coa_url);
+                            const name = p.coa_file_name?.trim() || coaFileName(p.coa_url);
                             return (
                               <a href={p.coa_url} target="_blank" rel="noopener noreferrer" title={`Open ${name}`}
                                 className="text-red-mrt underline decoration-dotted hover:decoration-solid inline-block max-w-[160px] truncate align-bottom">

@@ -71,6 +71,7 @@ type SampleProduct = {
   coaFile: File | null;
   coaLocalUrl: string | null;
   existingCoaUrl: string | null;
+  existingCoaFileName: string | null;  // sample_products.coa_file_name — original name of the saved COA
   quantity: string;
   unit: string;
   rate: string;     // ₹ per unit — sample_products.rate
@@ -79,7 +80,7 @@ type SampleProduct = {
 
 const emptyProduct = (): SampleProduct => ({
   name: '', grade: '', lotNo: '',
-  coaFile: null, coaLocalUrl: null, existingCoaUrl: null,
+  coaFile: null, coaLocalUrl: null, existingCoaUrl: null, existingCoaFileName: null,
   quantity: '', unit: 'g', rate: '', noOfPkg: 'ONE',
 });
 
@@ -192,6 +193,7 @@ export function SamplingNew() {
           coaFile: null,
           coaLocalUrl: null,
           existingCoaUrl: p.coa_url ?? null,
+          existingCoaFileName: p.coa_file_name ?? null,
           quantity: p.quantity != null ? String(p.quantity) : '',
           unit: p.unit || 'g',
           rate: p.rate != null ? String(p.rate) : '',
@@ -207,6 +209,7 @@ export function SamplingNew() {
           coaFile: null,
           coaLocalUrl: null,
           existingCoaUrl: row.coa_file ?? null,
+          existingCoaFileName: null,
           quantity: row.quantity != null ? String(row.quantity) : '',
           unit: row.unit || 'g',
           rate: '',
@@ -280,12 +283,16 @@ export function SamplingNew() {
     // Upload per-product COAs and build sample_products rows
     const savedProductRows = await Promise.all(products.map(async (prod, idx) => {
       let coaUrl: string | null = prod.existingCoaUrl;
+      // Original file name of the COA: the new upload's name, else the saved
+      // one (kept while the COA is not replaced), cleared with the COA.
+      let coaFileName: string | null = prod.existingCoaUrl ? prod.existingCoaFileName : null;
       if (prod.coaFile) {
         const ext = prod.coaFile.name.split('.').pop() || 'bin';
         const { data: url } = await uploadPublicFile(
           'sample-attachments', `${sampleId}/coa-${idx + 1}.${ext}`, prod.coaFile
         );
         coaUrl = url ?? null;
+        coaFileName = coaUrl ? prod.coaFile.name : null;
       }
       return {
         sample_id:    sampleId,
@@ -293,6 +300,7 @@ export function SamplingNew() {
         grade:        prod.grade.trim() || null,  // hidden — the saved value is written back unchanged
         lot_no:       prod.lotNo.trim() || null,
         coa_url:      coaUrl,
+        coa_file_name: coaFileName,
         quantity:     parseFloat(prod.quantity) || 0,
         unit:         prod.unit,
         rate:         prod.rate.trim() === '' ? null : (parseFloat(prod.rate) || 0),
@@ -796,7 +804,7 @@ export function SamplingNew() {
                           )}
                           {!prod.coaFile && prod.existingCoaUrl && (
                             <button type="button" title="Remove existing file"
-                              onClick={() => updateProduct(idx, { existingCoaUrl: null })}
+                              onClick={() => updateProduct(idx, { existingCoaUrl: null, existingCoaFileName: null })}
                               className="text-g400 hover:text-red-mrt text-[18px] leading-none shrink-0">×</button>
                           )}
                         </div>
