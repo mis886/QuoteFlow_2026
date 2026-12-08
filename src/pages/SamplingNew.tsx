@@ -424,8 +424,9 @@ export function SamplingNew() {
       podFileName: podFile?.name
         ?? (existingPodUrl ? (existingPodUrl.split('/').pop() ?? 'POD.pdf') : 'POD.pdf'),
       coaUrl: firstCoaUrl,
-      coaFileName: products[0]?.coaFile?.name
-        ?? (firstCoaUrl ? (firstCoaUrl.split('/').pop() ?? 'COA.pdf') : 'COA.pdf'),
+      // The saved original name (sample_products.coa_file_name), else the name from the URL.
+      coaFileName: first?.coa_file_name?.trim()
+        || (firstCoaUrl ? (firstCoaUrl.split('/').pop() || 'COA.pdf') : 'COA.pdf'),
     };
   };
 

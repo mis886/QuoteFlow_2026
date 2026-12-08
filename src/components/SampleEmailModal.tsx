@@ -15,6 +15,21 @@ const TEST_TO: string = '';
 const SHISHIR = 'shishir@himalayaterpene.com';
 const OAUTH_CONFIGURED = !!import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
+// Attachment names made unique (case-insensitive): a repeat gets " (2)",
+// " (3)" … before its extension. null entries (no such attachment) stay null.
+function uniqueNames(names: (string | null)[]): (string | null)[] {
+  const taken = new Set<string>();
+  return names.map(name => {
+    if (!name) return null;
+    const dot = name.lastIndexOf('.');
+    const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+    let out = name;
+    for (let k = 2; taken.has(out.toLowerCase()); k++) out = `${base} (${k})${ext}`;
+    taken.add(out.toLowerCase());
+    return out;
+  });
+}
+
 // Added to the body (after the dispatch details) while the PI is attached.
 const piBodyLine = (piNo: string) =>
   `Please also find attached our Proforma Invoice ${piNo}. Kindly arrange the payment to our bank account mentioned in the invoice.`;
@@ -132,6 +147,12 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
   const [piError, setPiError] = useState('');
   const [attachPI, setAttachPI] = useState(true);
   const piAttached = piState === 'ready' && !!pi && attachPI;
+  // File names as sent (and listed): POD, COA, PI — never two the same.
+  const [podName, coaName, piName] = uniqueNames([
+    props.podUrl ? (props.podFileName || 'POD.pdf') : null,
+    props.coaUrl ? (props.coaFileName || 'COA.pdf') : null,
+    piAttached && pi ? `${pi.data.piNo}.pdf` : null,
+  ]);
 
   useEffect(() => {
     if (!props.withPI) return;
@@ -204,16 +225,16 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
       const attachments: Attachment[] = [];
       if (props.podUrl) {
         const { base64, mimeType } = await urlToBase64(props.podUrl);
-        attachments.push({ base64, fileName: props.podFileName || 'POD.pdf', mimeType });
+        attachments.push({ base64, fileName: podName || 'POD.pdf', mimeType });
       }
       if (props.coaUrl) {
         const { base64, mimeType } = await urlToBase64(props.coaUrl);
-        attachments.push({ base64, fileName: props.coaFileName || 'COA.pdf', mimeType });
+        attachments.push({ base64, fileName: coaName || 'COA.pdf', mimeType });
       }
       if (piAttached && pi) {
         const doc = generateSamplePIPDF(pi.data, false);
         const base64 = (doc.output('datauristring') as string).split(',')[1];
-        attachments.push({ base64, fileName: `${pi.data.piNo}.pdf`, mimeType: 'application/pdf' });
+        attachments.push({ base64, fileName: piName || `${pi.data.piNo}.pdf`, mimeType: 'application/pdf' });
       }
 
       await sendViaGmailAsUser({
@@ -274,10 +295,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
         : 'bg-g50 border-g200 text-g500 hover:border-g400'
     }`;
 
-  const attachmentNames = [
-    props.podUrl ? (props.podFileName || 'POD.pdf') : null,
-    props.coaUrl ? (props.coaFileName || 'COA.pdf') : null,
-  ].filter(Boolean) as string[];
+  const attachmentNames = [podName, coaName].filter(Boolean) as string[];
   const showPIRow = piState === 'loading' || piState === 'ready';
 
   return (
@@ -417,7 +435,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
                     <label className={`flex items-center gap-2 cursor-pointer select-none ${attachmentNames.length ? 'mt-2' : ''}`}>
                       <input type="checkbox" checked={attachPI} onChange={e => toggleAttachPI(e.target.checked)} className="accent-red-mrt" />
                       <span className="text-[11.5px] font-semibold text-blue-900">Attach Proforma Invoice</span>
-                      <span className={`text-[11px] font-mono ${attachPI ? 'text-blue-700' : 'text-g400 line-through'}`}>{pi.data.piNo}.pdf</span>
+                      <span className={`text-[11px] font-mono ${attachPI ? 'text-blue-700' : 'text-g400 line-through'}`}>{piName || `${pi.data.piNo}.pdf`}</span>
                     </label>
                   )}
                 </div>
