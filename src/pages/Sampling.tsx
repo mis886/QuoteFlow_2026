@@ -391,8 +391,11 @@ export function Sampling() {
     </div>
   );
 
-  const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[13px] py-[9px] text-left whitespace-nowrap border-b border-g200";
-  const tdCls = "px-[13px] py-[10px] align-top";
+  // Desktop table fits the screen (no sideways scroll at 1600px): tighter
+  // padding, header labels may wrap, Customer / Product / Sample ID / Linked
+  // Ref may wrap, the rest stays on one line.
+  const thCls = "font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase text-g500 px-[6px] py-[9px] text-left align-bottom border-b border-g200";
+  const tdCls = "px-[6px] py-[10px] align-top";
 
   // Row actions — shared by the desktop table and the phone cards (same buttons, same handlers).
   // Only Edit / Record Feedback / Delete here; PI PDF / DOCX / Email to Client are on the sample's Preview step.
@@ -564,17 +567,27 @@ export function Sampling() {
                 filtered.map(s => (
                   <tr key={s.id} className="group border-b border-g100 last:border-b-0 hover:bg-g50 transition-colors">
                     <td className={tdCls}>
-                      <span className="font-mono text-[10.5px] font-bold text-red-mrt">{s.id}</span>
+                      <span className="font-mono text-[10.5px] font-bold text-red-mrt break-words">{s.id}</span>
                     </td>
                     <td className={tdCls}>
-                      <div className="text-[12.5px] font-medium text-blk whitespace-nowrap">{s.cust}</div>
+                      <div className="text-[12.5px] font-medium text-blk leading-snug min-w-[125px] max-w-[200px] break-words">{s.cust}</div>
                     </td>
                     <td className={tdCls}>
-                      {getSampleProducts(s).map((p, i) => (
-                        <div key={i} className="text-[11px] text-blk whitespace-nowrap" style={{ lineHeight: '1.6rem', minHeight: '1.6rem' }}>
-                          <span className="font-medium">{p.name || '—'}</span>
-                        </div>
-                      ))}
+                      {(() => {
+                        // One product: the name may wrap. Several: one line each (cut with
+                        // "…", full name on hover), so they stay lined up with the
+                        // per-product Qty / COA / Lot No lines.
+                        const prods = getSampleProducts(s);
+                        return prods.length === 1 ? (
+                          <div className="text-[11px] text-blk leading-snug min-w-[100px] max-w-[170px] break-words pt-[3px]">
+                            <span className="font-medium">{prods[0].name || '—'}</span>
+                          </div>
+                        ) : prods.map((p, i) => (
+                          <div key={i} title={p.name || undefined} className="text-[11px] text-blk whitespace-nowrap max-w-[110px] truncate" style={{ lineHeight: '1.6rem', minHeight: '1.6rem' }}>
+                            <span className="font-medium">{p.name || '—'}</span>
+                          </div>
+                        ));
+                      })()}
                     </td>
                     <td className={tdCls}>
                       {getSampleProducts(s).map((p, i) => (
@@ -595,14 +608,14 @@ export function Sampling() {
                     <td className={`${tdCls} font-mono text-[11px] text-g600 whitespace-nowrap`}>
                       {fmtDate(s.sent_date)}
                     </td>
-                    <td className={tdCls}>
+                    <td className={`${tdCls} whitespace-nowrap`}>
                       <FollowUpCell date={s.followup_due} resolved={!!s.outcome} />
                     </td>
-                    <td className={tdCls}>
+                    <td className={`${tdCls} whitespace-nowrap`}>
                       <SampleStatusBadge status={s.status} />
                       {s.pi_email_sent_at && <div className="mt-1"><PIEmailedTag at={s.pi_email_sent_at} /></div>}
                     </td>
-                    <td className={tdCls}>
+                    <td className={`${tdCls} whitespace-nowrap`}>
                       <OutcomeCell outcome={s.outcome} />
                     </td>
                     <td className={tdCls}>
@@ -613,7 +626,7 @@ export function Sampling() {
                             const name = p.coa_file_name?.trim() || coaFileName(p.coa_url);
                             return (
                               <a href={p.coa_url} target="_blank" rel="noopener noreferrer" title={`Open ${name}`}
-                                className="text-red-mrt underline decoration-dotted hover:decoration-solid inline-block max-w-[160px] truncate align-bottom">
+                                className="text-red-mrt underline decoration-dotted hover:decoration-solid inline-block max-w-[90px] truncate align-bottom">
                                 {name}
                               </a>
                             );
