@@ -262,9 +262,20 @@ function InvoiceCell({ invoices }: { invoices: string[] }) {
 }
 
 // PO number, same look as Delivered's PO No.: up to 2 lines, full number on hover.
-function PoCell({ poNo }: { poNo?: string }) {
+// 2026-12-09: if the order has a PO document (poFileName holds its public URL),
+// the number is a link that opens the PDF in a new tab — same as the COA
+// column in Stock Summary. The click doesn't open the row's drawer.
+const poDocUrl = (url?: string) => (url && /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined);
+function PoCell({ poNo, poUrl }: { poNo?: string; poUrl?: string }) {
   if (!poNo) return <div className="font-mono text-[10.5px] text-g400 text-center">—</div>;
-  return <div className="font-mono text-[10.5px] line-clamp-2 break-words min-w-0" title={poNo}>{poNo}</div>;
+  const url = poDocUrl(poUrl);
+  if (!url) return <div className="font-mono text-[10.5px] line-clamp-2 break-words min-w-0" title={poNo}>{poNo}</div>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer"
+      onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}
+      className="font-mono text-[10.5px] line-clamp-2 break-words min-w-0 text-red-mrt underline"
+      title={`${poNo} — open PO PDF`}>{poNo}</a>
+  );
 }
 
 // Column template for every tab except Delivered (which uses its own
@@ -329,7 +340,7 @@ function Row({ card, now, onOpen, qty, deliveredEntryIds, punchedAt }: { card: B
       {/* Customer · product */}
       <CustomerCell cust={order?.cust} lines={lines} />
 
-      <PoCell poNo={order?.poNo} />
+      <PoCell poNo={order?.poNo} poUrl={order?.poFileName} />
 
       {/* Invoice no — dispatch_entries.invoice_number (Step 08), entry rows only */}
       <InvoiceCell invoices={invoices} />
@@ -436,7 +447,9 @@ function DeliveredPhoneList({ items, entryActions, renderExpanded, onOpenOrder }
       </div>
       <div className="text-[14px] font-semibold text-blk leading-snug break-words">{order?.cust || '—'}</div>
       <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12.5px]">
-        <div><div className={phoneLbl}>PO No.</div><div className="font-mono break-words">{order?.poNo || '—'}</div></div>
+        <div><div className={phoneLbl}>PO No.</div><div className="font-mono break-words">{order?.poNo && poDocUrl(order.poFileName)
+          ? <a href={poDocUrl(order.poFileName)} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="text-red-mrt underline">{order.poNo}</a>
+          : (order?.poNo || '—')}</div></div>
         <div><div className={phoneLbl}>Invoice No.</div><div className="font-mono font-semibold break-words">{entry?.invoiceNumber || '—'}</div></div>
         <div><div className={phoneLbl}>Dispatched On</div><div>{entry?.created_at ? fmtIST(new Date(entry.created_at), 'dd MMM hh:mm a') : '--'}</div></div>
         <div><div className={phoneLbl}>Email Sent On</div><div>{entry?.emailSentAt ? <>{fmtIST(new Date(entry.emailSentAt), 'dd-MMM-yyyy hh:mm a')} {entry.docsSentVia && <SentViaTag via={entry.docsSentVia} />}</> : '—'}</div></div>
@@ -523,7 +536,7 @@ function DeliveredOrderRowView({ row, qty }: { row: DeliveredOrderRow; qty?: Ord
       <OrderCell soNumber={o.soNumber} orderId={o.id} centered />
       <PunchedCell at={o.sentToDispatchAt} />
       <CustomerCell cust={o.cust} lines={lines} />
-      <PoCell poNo={o.poNo} />
+      <PoCell poNo={o.poNo} poUrl={o.poFileName} />
       <InvoiceCell invoices={[]} />
       <QtyCells qty={qty} />
       <div className="flex flex-col items-center gap-[2px] min-w-0">
