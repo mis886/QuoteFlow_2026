@@ -687,9 +687,26 @@ export function DispatchBoard({ cards, now, onOpen, qty, deliveredOrders = [], d
   ];
   // Punched At header: newest first → oldest first → back to the normal sort.
   const [punchSort, setPunchSort] = React.useState<'none' | 'desc' | 'asc'>('none');
-  const cyclePunchSort = () => setPunchSort(s => s === 'none' ? 'desc' : s === 'desc' ? 'asc' : 'none');
+  // Invoice No header (2026-12-09): low → high → high → low → back to the normal
+  // sort. Only one header sorts at a time — picking one clears the other.
+  const [invSort, setInvSort] = React.useState<'none' | 'asc' | 'desc'>('none');
+  const cyclePunchSort = () => { setInvSort('none'); setPunchSort(s => s === 'none' ? 'desc' : s === 'desc' ? 'asc' : 'none'); };
+  const cycleInvSort = () => { setPunchSort('none'); setInvSort(s => s === 'none' ? 'asc' : s === 'asc' ? 'desc' : 'none'); };
+  // An entry row's invoice (Step 08). Order rows and "marked delivered" rows have none.
+  const invOf = (it: ListItem) => (it.kind === 'card' && it.card.kind === 'entry' ? (it.card.entry.invoiceNumber || '').trim() : '') || null;
   const punchMs = (it: ListItem) => { const v = punchedAtOf(it); const t = v ? new Date(v).getTime() : NaN; return Number.isNaN(t) ? null : t; };
   const shown = items.sort((a, b) => {
+    if (invSort !== 'none') {
+      const ia = invOf(a), ib = invOf(b);
+      // Rows without an invoice stay at the bottom either way. Numbers inside
+      // invoices compare as numbers (W99 before W1721).
+      if (ia !== ib) {
+        if (ia === null) return 1;
+        if (ib === null) return -1;
+        const c = ia.localeCompare(ib, undefined, { numeric: true, sensitivity: 'base' });
+        if (c) return invSort === 'asc' ? c : -c;
+      }
+    }
     if (punchSort !== 'none') {
       const ta = punchMs(a), tb = punchMs(b);
       // Rows without a time stay at the bottom either way.
@@ -790,7 +807,16 @@ export function DispatchBoard({ cards, now, onOpen, qty, deliveredOrders = [], d
                     : punchSort === 'desc' ? <ChevronDown size={10} className="text-red-mrt" />
                     : <ChevronsUpDown size={10} className="text-g300 group-hover:text-g400" />}
                 </div>
-                <div>Customer · Product</div><div>PO No.</div><div>Invoice No</div>
+                <div>Customer · Product</div><div>PO No.</div>
+                <div role="button" tabIndex={0} onClick={cycleInvSort}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cycleInvSort(); } }}
+                  title={invSort === 'none' ? 'Sort invoices ascending' : invSort === 'asc' ? 'Sort invoices descending' : 'Back to the normal order'}
+                  className="inline-flex items-center justify-center gap-1 cursor-pointer select-none hover:text-blk group">
+                  Invoice No
+                  {invSort === 'asc' ? <ChevronUp size={10} className="text-red-mrt" />
+                    : invSort === 'desc' ? <ChevronDown size={10} className="text-red-mrt" />
+                    : <ChevronsUpDown size={10} className="text-g300 group-hover:text-g400" />}
+                </div>
                 <div>Ordered</div><div>Dispatched</div><div>Remaining</div>
                 <div>Current step</div><div>Progress</div><div>Due</div>
               </div>
