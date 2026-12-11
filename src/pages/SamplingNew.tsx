@@ -14,7 +14,7 @@ import { SampleEmailModal, type SampleEmailCoa } from '../components/SampleEmail
 import { OptionSearch } from '../components/OptionSearch';
 import { logActivity } from '../lib/activityLog';
 import { runSamplePI, buildSamplePIData } from '../lib/samplePI';
-import { isSlimNewSampleForm, followupDueFor, isSampleOnBoard, sampleStepRows, mapSamplingStepFromDB } from '../lib/samplingFlow';
+import { SLIM_FORM_MODE, BOARD_VIEW_PATH, followupDueFor, isSampleOnBoard, sampleStepRows, mapSamplingStepFromDB } from '../lib/samplingFlow';
 
 // Form → Preview, same flow and stepper as the Order form (NewOrder.tsx).
 const STEPS = ['Form', 'Preview'];
@@ -152,11 +152,12 @@ export function SamplingNew() {
   // The internal id only for a loaded row with an empty sample_no.
   const shownSampleNo = sampleNo.trim() || (originalRow ? editId ?? '' : '');
 
-  // Phase 6 (Sampling FMS): a NEW sample that goes on the board gets the slim
-  // form — S01 details only; the rest is entered at its step in the board's
-  // drawer. Test mode: only ZZ TEST CUSTOMER. Edit and every other customer
-  // keep the full form exactly as before.
-  const slim = !editId && isSlimNewSampleForm(cust);
+  // Sampling FMS: the Board's "+ New Sample" (?mode=fms) opens the slim form —
+  // S01 details only; the rest is entered at its step in the board's drawer.
+  // The List's "+ Log New Sample" and every Edit keep the full form, for
+  // every customer. The slim form returns to the Board.
+  const slim = !editId && searchParams.get('mode') === SLIM_FORM_MODE;
+  const backPath = slim ? BOARD_VIEW_PATH : '/sampling';
 
   // Load existing record (samples row + sample_products rows) in edit mode
   useEffect(() => {
@@ -484,7 +485,7 @@ export function SamplingNew() {
 
   const handleSave = async () => {
     const result = await doSave();
-    if (result) navigate('/sampling');
+    if (result) navigate(backPath);
   };
 
   // PDF / DOCX / Email to Client: save the form first (the normal Save Sample /
@@ -608,7 +609,7 @@ export function SamplingNew() {
                 </select>
               </div>
             )}
-            <Button variant="secondary" onClick={() => navigate('/sampling')} className="max-md:h-10">Back</Button>
+            <Button variant="secondary" onClick={() => navigate(backPath)} className="max-md:h-10">Back</Button>
           </div>
         </div>
       </div>
@@ -1230,7 +1231,7 @@ export function SamplingNew() {
               </button>
               </>)}
               <div className="h-5 w-px bg-g200" />
-              <button type="button" onClick={() => navigate('/sampling')} disabled={saving} className="bg-white border border-g300 text-g600 font-mono text-[10px] font-bold tracking-widest uppercase px-[16px] py-[9px] rounded-[3px] hover:bg-g50 disabled:opacity-50">
+              <button type="button" onClick={() => navigate(backPath)} disabled={saving} className="bg-white border border-g300 text-g600 font-mono text-[10px] font-bold tracking-widest uppercase px-[16px] py-[9px] rounded-[3px] hover:bg-g50 disabled:opacity-50">
                 Cancel
               </button>
             </>

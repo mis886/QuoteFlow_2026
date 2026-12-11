@@ -7,7 +7,7 @@ import { logActivity } from '../lib/activityLog';
 import { useAppStore } from '../store';
 import {
   SAMPLING_STEPS, SAMPLING_DONE, SamplingCard, SamplingColumn, SamplingStepRecord, SamplingStepRow, SamplingStepState,
-  BOARD_TEST_MODE, TEST_CUSTOMER_NAME, buildSamplingCard, canClickSamplingStep, fmtDelay, isSampleOnBoard, lastDoneStep, mapSamplingStepFromDB,
+  buildSamplingCard, canClickSamplingStep, fmtDelay, isSampleOnBoard, lastDoneStep, mapSamplingStepFromDB,
   markableStep, sampleStepRows, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
   S09_STEP, S09_AUTO_DONE_BY, STATUS_YES, canMarkS09Manually, isS09Auto, s09EmailState,
   followupDueFor, stepRequirementMissing,
@@ -19,8 +19,8 @@ import { SampleEmailModal } from './SampleEmailModal';
 // Sampling FMS board (?view=board) — same look as the Dispatch Board's List:
 // step tiles S01–S11 + Done (click to filter, click again to clear) and one
 // row per sample; a row click opens SamplingDrawer. Only samples
-// isSampleOnBoard() allows are shown AND can be written (test mode: ZZ TEST
-// CUSTOMER only). All rules live in samplingFlow.ts.
+// isSampleOnBoard() allows are shown AND can be written (created on or after
+// BOARD_START_DATE). All rules live in samplingFlow.ts.
 
 /** The fields of a samples row the board needs (Sampling.tsx loads them with select('*')). */
 export interface BoardSample {
@@ -173,7 +173,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
    */
   const markStep = async (s: BoardSample, stepNo: number, status: string, manualS09 = false) => {
     if (busy) return;
-    // Safety: test mode / go-live switch, login, allowed Status.
+    // Safety: board start date, login, allowed Status.
     if (!isSampleOnBoard(s)) { setNotice({ kind: 'err', text: 'This sample is not on the board.' }); return; }
     if (stepNo === S09_STEP && !(manualS09 && canMarkS09Manually(userEmail))) {
       setNotice({ kind: 'err', text: 'S09 completes when Email to Client is sent (or mis@ / shishir@: "Mark S09 done").' }); return;
@@ -474,11 +474,6 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col px-6 pb-5 pt-[14px] gap-3 max-md:flex-none max-md:px-4">
-      {BOARD_TEST_MODE && (
-        <div className="text-[11.5px] text-amber-800 bg-amber-50 border border-amber-200 rounded-[4px] px-3 py-1.5 max-md:text-[12.5px]">
-          Test mode — the board shows only <b>{TEST_CUSTOMER_NAME}</b> samples.
-        </div>
-      )}
       {stepsError && (
         <div className="text-[11.5px] text-red-700 bg-red-50 border border-red-200 rounded-[4px] px-3 py-1.5">Could not load the steps: {stepsError}</div>
       )}

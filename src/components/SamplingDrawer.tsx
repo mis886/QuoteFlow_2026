@@ -18,7 +18,7 @@ import type { BoardSample } from './SamplingBoard';
 // Status dropdown; the LAST done step has Undo. S03 edits each product's Lot
 // no + COA, S08 the Tracking ID (the same columns the New Sample form saves).
 // Every write goes through the callbacks (SamplingBoard), which re-check the
-// login, the test-mode switch and the saved steps before saving.
+// login, the board start date and the saved steps before saving.
 
 // "08-Dec-2026 10:13:45 AM" (IST). fmtIST has no seconds; seconds are the same in every time zone.
 const fmtWhen = (iso?: string | null) => {

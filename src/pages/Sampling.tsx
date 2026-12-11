@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Plus, Search, FlaskConical, Clock, CheckCircle2, XCircle, X, Loader2 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SamplingBoard } from '../components/SamplingBoard';
+import { SLIM_FORM_PATH } from '../lib/samplingFlow';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { useAppStore } from '../store';
@@ -519,9 +520,16 @@ export function Sampling() {
                 </button>
               ))}
             </div>
+            {/* List: the original button → full form. Board: slim FMS form (?mode=fms). */}
+            {view === 'board' ? (
+              <Button onClick={() => navigate(SLIM_FORM_PATH)} variant="primary" className="gap-2 max-md:w-full max-md:justify-center max-md:h-11 max-md:text-[12px]">
+                <Plus size={14} className="stroke-2" /> New Sample
+              </Button>
+            ) : (
             <Button onClick={() => navigate('/sampling/new')} variant="primary" className="gap-2 max-md:w-full max-md:justify-center max-md:h-11 max-md:text-[12px]">
               <Plus size={14} className="stroke-2" /> Log New Sample
             </Button>
+            )}
           </div>
         </div>
       </div>

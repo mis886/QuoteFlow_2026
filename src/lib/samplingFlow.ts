@@ -16,34 +16,26 @@
 // No hold, no skip, no cancel, no office hours.
 
 // ── Which samples are on the board ────────────────────────────────────────
-// THE SWITCH (user decision 2026-12-11):
-//   While BOARD_TEST_MODE is true, the board shows ONLY samples of
-//   TEST_CUSTOMER_NAME — no real sample can be seen or touched.
-//   At go-live: set GO_LIVE_DATE (e.g. '2026-12-20T00:00:00+05:30') and set
-//   BOARD_TEST_MODE to false → the board shows every customer's samples
-//   created on or after GO_LIVE_DATE. Samples created before it never show
-//   and never get step rows.
-export const BOARD_TEST_MODE = true;
-export const TEST_CUSTOMER_NAME = 'ZZ TEST CUSTOMER';
-export const GO_LIVE_DATE: string | null = null;
+// LIVE (user decision 2026-12-11, same approach as Dispatch: List and Board
+// side by side). The board shows EVERY customer's samples created on or after
+// BOARD_START_DATE (Indian time) — whether made from the Board's slim form or
+// the List's full form. Older samples never show and never get step rows.
+export const BOARD_START_DATE = '2026-12-11T00:00:00+05:30';
 
-export function isSampleOnBoard(s: { cust?: string | null; created_at?: string | null }): boolean {
-  if (BOARD_TEST_MODE) return (s.cust || '').trim().toUpperCase() === TEST_CUSTOMER_NAME;
-  // Not in test mode but no go-live date set yet → show nothing (safe).
-  if (!GO_LIVE_DATE || !s.created_at) return false;
-  return ms(s.created_at) >= ms(GO_LIVE_DATE);
+export function isSampleOnBoard(s: { created_at?: string | null }): boolean {
+  if (!s.created_at) return false;
+  const t = ms(s.created_at);
+  return !Number.isNaN(t) && t >= ms(BOARD_START_DATE);
 }
 
-// ── Slim "Log New Sample" form (Phase 6, user decision 2026-12-11) ────────
-// A NEW sample that will be on the board asks only for the S01 details
+// ── Slim "New Sample" form (Board only) ───────────────────────────────────
+// The Board's "+ New Sample" opens /sampling/new?mode=fms: S01 details only
 // (Customer, Linked Ref, products: name / unit / qty / no. of pkg, Remarks);
-// every other detail is entered at its own step in the drawer. Same switch as
-// the board: test mode → only TEST_CUSTOMER_NAME; after go-live → every new
-// sample (it is created now, so after GO_LIVE_DATE). Edit always keeps the
-// full form, and so does every sample the board does not show.
-export function isSlimNewSampleForm(cust: string | null | undefined): boolean {
-  return isSampleOnBoard({ cust, created_at: new Date().toISOString() });
-}
+// the rest is entered at its step in the drawer. The List's "+ Log New
+// Sample" and every Edit always open the FULL form, for every customer.
+export const SLIM_FORM_MODE = 'fms';
+export const SLIM_FORM_PATH = `/sampling/new?mode=${SLIM_FORM_MODE}`;
+export const BOARD_VIEW_PATH = '/sampling?view=board';
 
 // ── Step inputs in the drawer (Phase 6) ───────────────────────────────────
 /** S07 Sent By — the form's two names + the sheet's "Courier/Kiran/Sunny/Sachin". Any name can still be typed. */
