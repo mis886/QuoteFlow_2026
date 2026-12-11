@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Search } from 'lucide-react';
 import { supabase, uploadPublicFile } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
-import { fmtIST, doerLabel } from '../lib/utils';
+import { fmtIST, doerLabel, normalizeSearchText } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
 import { useAppStore } from '../store';
 import {
@@ -61,6 +61,22 @@ export interface BoardSample {
 
 const sampleNoOf = (s: BoardSample) => s.sample_no?.trim() || s.id;
 
+// Pills (same look as the Dispatch Board's pills).
+export type SamplingPill = 'all' | 'free' | 'paid' | 'delayed' | 'feedback' | 'done';
+const SAMPLING_PILLS: { key: SamplingPill; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'free', label: 'Free Sample' },       // S01 status
+  { key: 'paid', label: 'Paid Sample' },       // S01 status
+  { key: 'delayed', label: 'Delayed' },        // current step is late
+  { key: 'feedback', label: 'Awaiting feedback' }, // current step is S11
+  { key: 'done', label: 'Done' },              // all 11 steps done
+];
+// Same classes as Dispatch.tsx pillCls.
+const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
+
+/** Header stat boxes — the Sampling page shows them top right while the Board is open. */
+export interface SamplingHeaderCounts { inProgress: number; delayed: number; done: number; emailSent: number }
+
 /** "Pine Oil 85 × 1 L", one per product (legacy single-product row as fallback). */
 function productLines(s: BoardSample): string[] {
   const ps = [...(s.sample_products || [])].sort((a, b) => a.sort_order - b.sort_order);
@@ -114,12 +130,16 @@ function StepCell({ card }: { card: SamplingCard }) {
 const GRID = 'grid grid-cols-[minmax(120px,120fr)_minmax(150px,150fr)_minmax(280px,280fr)_minmax(190px,190fr)_minmax(150px,150fr)_minmax(110px,110fr)] gap-x-1 px-3 text-center';
 const GRID_MIN_W = 'min-w-[1040px]';
 
-export function SamplingBoard({ samples, loading, onSamplesChanged }: {
+export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCounts }: {
   samples: BoardSample[];
   loading: boolean;
   /** Reload the samples after the drawer saved Lot no / COA / Tracking ID. */
   onSamplesChanged?: () => Promise<void> | void;
+  /** The header stat boxes' numbers (In progress / Delayed / Done / Email sent). */
+  onHeaderCounts?: (c: SamplingHeaderCounts) => void;
 }) {
+  const [pill, setPill] = useState<SamplingPill>('all');
+  const [search, setSearch] = useState('');
   const { user, data, activeDoer } = useAppStore() as any;
   const userEmail: string = (user?.email ?? '').trim().toLowerCase();
 
@@ -458,8 +478,41 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [records, onBoard]);
 
+  // ── Pills + search (filters only, on data the board already has) ────────
+  // Search and the pill narrow the samples first; the step tiles, their
+  // counts and the header boxes then work on what is left — so a pill, a
+  // tile and the search combine (e.g. Paid Sample + STEP 06).
+  type BoardCardRow = typeof cards[number];
+  const s01Status = (c: BoardCardRow) => (c.card.rows[0]?.state === 'done' ? c.card.rows[0].status || '' : '');
+  const PILL_TEST: Record<SamplingPill, (c: BoardCardRow) => boolean> = {
+    all: () => true,
+    free: c => s01Status(c) === 'Free Sample',
+    paid: c => s01Status(c) === 'Paid Sample',
+    delayed: c => c.card.late,
+    feedback: c => c.card.column === 11,
+    done: c => c.card.column === SAMPLING_DONE,
+  };
+  const q = normalizeSearchText(search.trim());
+  const searchHit = (s: BoardSample) => !q || [
+    s.sample_no || s.id, s.cust, s.product_name, s.lot_no, s.tracking_number,
+    ...(s.sample_products || []).flatMap(p => [p.product_name, p.lot_no]),
+  ].some(v => normalizeSearchText(v || '').includes(q));
+  const searched = cards.filter(c => searchHit(c.sample));
+  const pillCounts = Object.fromEntries(SAMPLING_PILLS.map(p => [p.key, searched.filter(PILL_TEST[p.key]).length])) as Record<SamplingPill, number>;
+  const pillCards = searched.filter(PILL_TEST[pill]);
+
+  // Header stat boxes (shown in the page header) — follow the pill + search, like Dispatch.
+  const headerCounts: SamplingHeaderCounts = {
+    inProgress: pillCards.filter(c => c.card.column !== SAMPLING_DONE).length,
+    delayed: pillCards.filter(c => c.card.late).length,
+    done: pillCards.filter(c => c.card.column === SAMPLING_DONE).length,
+    emailSent: pillCards.filter(c => !!c.sample.email_sent_at).length,
+  };
+  const headerKey = JSON.stringify(headerCounts);
+  useEffect(() => { onHeaderCounts?.(headerCounts); }, [headerKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const tiles = [...SAMPLING_STEPS.map(s => s.no as SamplingColumn), SAMPLING_DONE].map(col => {
-    const list = cards.filter(c => c.card.column === col);
+    const list = pillCards.filter(c => c.card.column === col);
     return {
       col,
       // Same tile label as the Dispatch Board: "STEP 01" … "STEP 11", "DONE".
@@ -469,11 +522,38 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
       delayed: list.filter(c => c.card.late).length,
     };
   });
-  const shown = stepFilter === 'all' ? cards : cards.filter(c => c.card.column === stepFilter);
+  const shown = stepFilter === 'all' ? pillCards : pillCards.filter(c => c.card.column === stepFilter);
   const open = (c: typeof cards[number]) => setOpenId(c.sample.id);
+  // The drawer stays open even if a filter hides its sample.
   const opened = openId ? cards.find(c => c.sample.id === openId) : undefined;
 
-  return (
+  return (<>
+    {/* Pills · search · legend — same bar as the Dispatch Board */}
+    <div className="flex items-center gap-2 px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap max-md:px-4">
+      <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
+        {SAMPLING_PILLS.map(p => (
+          <div key={p.key} role="button" tabIndex={0} onClick={() => setPill(p.key)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPill(p.key); } }}
+            className={pillCls(pill === p.key)}>{p.label} ({pillCounts[p.key]})</div>
+        ))}
+      </div>
+      <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
+      <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[280px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:min-w-0 max-md:basis-full max-md:h-10">
+        <Search size={11} className="text-g400 shrink-0" />
+        <input
+          type="text"
+          placeholder="Sample No, customer, product, lot no, tracking ID…"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
+        />
+      </div>
+      <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap max-md:ml-0 max-md:flex-wrap max-md:text-[12px] max-md:gap-y-1">
+        <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#107E3E]" />On time</span>
+        <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#BB0000]" />Delayed</span>
+      </div>
+    </div>
+
     <div className="flex-1 min-h-0 flex flex-col px-6 pb-5 pt-[14px] gap-3 max-md:flex-none max-md:px-4">
       {stepsError && (
         <div className="text-[11.5px] text-red-700 bg-red-50 border border-red-200 rounded-[4px] px-3 py-1.5">Could not load the steps: {stepsError}</div>
@@ -627,5 +707,5 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
         );
       })()}
     </div>
-  );
+  </>);
 }

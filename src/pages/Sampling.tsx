@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Plus, Search, FlaskConical, Clock, CheckCircle2, XCircle, X, Loader2 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { SamplingBoard } from '../components/SamplingBoard';
+import { SamplingBoard, type SamplingHeaderCounts } from '../components/SamplingBoard';
 import { SLIM_FORM_PATH } from '../lib/samplingFlow';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
@@ -378,6 +378,8 @@ export function Sampling() {
   // List / Board toggle (Sampling FMS board, ?view=board). The list below is unchanged.
   const [searchParams, setSearchParams] = useSearchParams();
   const view: 'list' | 'board' = searchParams.get('view') === 'board' ? 'board' : 'list';
+  // Board header stat boxes — the numbers come from SamplingBoard (pill + search applied).
+  const [boardCounts, setBoardCounts] = useState<SamplingHeaderCounts>({ inProgress: 0, delayed: 0, done: 0, emailSent: 0 });
   const setView = (v: 'list' | 'board') => {
     const next = new URLSearchParams(searchParams);
     if (v === 'board') next.set('view', 'board'); else next.delete('view');
@@ -512,6 +514,22 @@ export function Sampling() {
             <p className="text-xs text-g500 mt-1 font-light">New customer samples only · Status tracked per batch</p>
           </div>
           <div className="flex items-center gap-2 mt-1 shrink-0 max-md:flex-col max-md:items-stretch">
+            {/* Board only: stat boxes, same as the Dispatch Board header */}
+            {view === 'board' && (
+              <div className="flex items-stretch gap-2 shrink-0 mr-2 max-md:mr-0 max-md:overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-1">
+                {([
+                  ['In progress', boardCounts.inProgress, 'bg-white text-blk'],
+                  ['Delayed', boardCounts.delayed, 'bg-[#FFEBEE] text-[#9A0000]'],
+                  ['Done', boardCounts.done, 'bg-white text-blk'],
+                  ['Email sent', boardCounts.emailSent, 'bg-[#E8F5E9] text-[#0B5C2A]'],
+                ] as const).map(([label, count, cls]) => (
+                  <div key={label} className={`border border-g200 rounded-[6px] px-3 py-1.5 min-w-[92px] max-md:shrink-0 ${cls}`}>
+                    <div className="font-mono text-[8.5px] font-bold tracking-[1.5px] uppercase opacity-80 max-md:text-[10px] max-md:whitespace-nowrap">{label}</div>
+                    <div className="text-[22px] font-bold leading-tight">{count}</div>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
               {(['list', 'board'] as const).map(v => (
                 <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v}
@@ -534,7 +552,7 @@ export function Sampling() {
         </div>
       </div>
 
-      {view === 'board' ? <SamplingBoard samples={samples} loading={loading} onSamplesChanged={fetchSamples} /> : <>
+      {view === 'board' ? <SamplingBoard samples={samples} loading={loading} onSamplesChanged={fetchSamples} onHeaderCounts={setBoardCounts} /> : <>
       {/* Stat cards */}
       {/* Phones: the five stat cards are one sideways-scrolling row. */}
       <div className="px-6 pt-4 grid grid-cols-5 gap-3 max-md:flex max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[&>*]:w-[150px] max-md:[&>*]:shrink-0 max-md:[&>*]:p-3">
