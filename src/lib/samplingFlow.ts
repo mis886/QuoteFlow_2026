@@ -1,0 +1,212 @@
+// Sampling FMS board — an exact copy of the Google Sheet "Sample FMS v1.0".
+// Pure functions only (no store, no Supabase), so the board, the drawer and
+// the Sampling page share one source of truth — same idea as dispatchFlow.ts.
+//
+// The sheet's rules, and nothing else:
+//   • 11 steps, done strictly in order (a step can be marked only after the
+//     previous one is done).
+//   • Planned = previous step's Actual + this step's time limit.
+//     S01 Planned = the sample's created time (+ 0).
+//     Previous step not done → Planned is EMPTY (never a fake date).
+//   • Actual = when the Status was set.
+//   • Status = "Yes" for S02–S11; S01 has its own list (S01_STATUS_OPTIONS).
+//   • Time Delay = Actual − Planned (not done yet: Now − Planned), on a
+//     normal 24-hour clock, shown as total hours "hh:mm:ss" (e.g. 49:30:00).
+//     Done early → 00:00:00 (never a minus). Red when late.
+// No hold, no skip, no cancel, no office hours.
+
+// ── Which samples are on the board ────────────────────────────────────────
+// THE SWITCH (user decision 2026-12-11):
+//   While BOARD_TEST_MODE is true, the board shows ONLY samples of
+//   TEST_CUSTOMER_NAME — no real sample can be seen or touched.
+//   At go-live: set GO_LIVE_DATE (e.g. '2026-12-20T00:00:00+05:30') and set
+//   BOARD_TEST_MODE to false → the board shows every customer's samples
+//   created on or after GO_LIVE_DATE. Samples created before it never show
+//   and never get step rows.
+export const BOARD_TEST_MODE = true;
+export const TEST_CUSTOMER_NAME = 'ZZ TEST CUSTOMER';
+export const GO_LIVE_DATE: string | null = null;
+
+export function isSampleOnBoard(s: { cust?: string | null; created_at?: string | null }): boolean {
+  if (BOARD_TEST_MODE) return (s.cust || '').trim().toUpperCase() === TEST_CUSTOMER_NAME;
+  // Not in test mode but no go-live date set yet → show nothing (safe).
+  if (!GO_LIVE_DATE || !s.created_at) return false;
+  return ms(s.created_at) >= ms(GO_LIVE_DATE);
+}
+
+// ── The 11 steps (exactly as in the sheet) ────────────────────────────────
+export type SamplingStepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+/** Board column: S01–S11, or 12 = Done. */
+export type SamplingColumn = SamplingStepNo | 12;
+export const SAMPLING_DONE = 12 as const;
+
+export interface SamplingStepDef {
+  no: SamplingStepNo;
+  code: string;        // "S01"
+  what: string;
+  who: string;
+  how: string;
+  limitMs: number;     // time limit
+  limitLabel: string;  // as written in the sheet
+}
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+export const SAMPLING_STEPS: SamplingStepDef[] = [
+  { no: 1,  code: 'S01', what: 'Request Sample',                  who: 'Customer',                   how: 'Courier',   limitMs: 0,          limitLabel: '0' },
+  { no: 2,  code: 'S02', what: 'Is it Preshipment Sample',        who: 'CRM',                        how: 'Sheet',     limitMs: 10 * MIN,   limitLabel: '10 min' },
+  { no: 3,  code: 'S03', what: 'Check if Lot Available',          who: 'CRM',                        how: 'Sheet',     limitMs: 10 * MIN,   limitLabel: '10 min' },
+  { no: 4,  code: 'S04', what: 'Block the Lot Quantity',          who: 'CRM',                        how: 'Sheet',     limitMs: 30 * MIN,   limitLabel: '30 min' },
+  { no: 5,  code: 'S05', what: 'Get it Prepared',                 who: 'Senior QC',                  how: 'Manually',  limitMs: 30 * MIN,   limitLabel: '30 min' },
+  { no: 6,  code: 'S06', what: 'Get Payment',                     who: 'CRM',                        how: 'Manually',  limitMs: 24 * HOUR,  limitLabel: '1 day' },
+  { no: 7,  code: 'S07', what: 'Send Sample',                     who: 'Courier/Kiran/Sunny/Sachin', how: 'Manually',  limitMs: 24 * HOUR,  limitLabel: '1 day' },
+  { no: 8,  code: 'S08', what: 'Tracking Number',                 who: 'Courier',                    how: 'Manually',  limitMs: 30 * MIN,   limitLabel: '30 min' },
+  { no: 9,  code: 'S09', what: 'Inform Details to Client',        who: 'Autosheet',                  how: 'Automatic', limitMs: 0,          limitLabel: '0' },
+  { no: 10, code: 'S10', what: 'Track when Received & Inform',    who: 'CRM',                        how: 'Sheet',     limitMs: 12 * HOUR,  limitLabel: '12 hours' },
+  { no: 11, code: 'S11', what: 'Followup After 3 Days for Order', who: 'CRM',                        how: 'Sheet',     limitMs: 72 * HOUR,  limitLabel: '72 hours' },
+];
+
+export const samplingStepDef = (no: number): SamplingStepDef => SAMPLING_STEPS[no - 1];
+export const samplingColumnLabel = (col: SamplingColumn) => col === SAMPLING_DONE ? 'DONE' : samplingStepDef(col).code;
+
+// ── Status dropdown ───────────────────────────────────────────────────────
+export const STATUS_YES = 'Yes';
+// TODO(user): the S01 list from the sheet. While empty, S01 cannot be marked.
+export const S01_STATUS_OPTIONS: string[] = [];
+export const statusOptionsFor = (stepNo: number): string[] =>
+  stepNo === 1 ? S01_STATUS_OPTIONS : [STATUS_YES];
+
+// ── Who can click which step (user decision 2026-12-11) ───────────────────
+// mis@ and shishir@ can click every step. Undo of a step = the same people
+// as that step. S01 and S09 have no own login in the user's list, so only
+// mis@ / shishir@ for now.
+const DOMAIN = '@himalayaterpene.com';
+export const SAMPLING_ALL_STEPS_EMAILS = [`mis${DOMAIN}`, `shishir${DOMAIN}`];
+const CRM = [`sales${DOMAIN}`];
+// TODO(user): the Senior QC login for S05. While empty, only mis@ / shishir@.
+const QC: string[] = [];
+const MUM = [`mum${DOMAIN}`];
+export const SAMPLING_STEP_EMAILS: Record<SamplingStepNo, string[]> = {
+  1: [], 2: CRM, 3: CRM, 4: CRM, 5: QC, 6: CRM, 7: MUM, 8: MUM, 9: [], 10: CRM, 11: CRM,
+};
+export function canClickSamplingStep(email: string | null | undefined, stepNo: number): boolean {
+  const e = (email ?? '').trim().toLowerCase();
+  if (!e) return false;
+  return SAMPLING_ALL_STEPS_EMAILS.includes(e) || (SAMPLING_STEP_EMAILS[stepNo as SamplingStepNo] || []).includes(e);
+}
+
+// ── Saved rows (sampling_steps table) ─────────────────────────────────────
+export interface SamplingStepRecord {
+  id: string;
+  sampleId: string;
+  stepNo: number;
+  status: string;
+  plannedAt?: string;
+  doneAt?: string;
+  doneBy?: string;
+  createdAt?: string;
+}
+export const mapSamplingStepFromDB = (r: any): SamplingStepRecord => ({
+  id: r.id,
+  sampleId: r.sample_id,
+  stepNo: r.step_no,
+  status: r.status,
+  plannedAt: r.planned_at ?? undefined,
+  doneAt: r.done_at ?? undefined,
+  doneBy: r.done_by ?? undefined,
+  createdAt: r.created_at ?? undefined,
+});
+
+// Timestamps arrive as "2026-09-26 05:27:07+00" or "…Z" — always compare as real times.
+function ms(iso: string | undefined | null): number {
+  return iso ? new Date(iso).getTime() : NaN;
+}
+
+// ── Time Delay ────────────────────────────────────────────────────────────
+/** Total hours:minutes:seconds, like a Sheets duration — 49:30:00, 00:05:12. */
+export function fmtDelay(durationMs: number): string {
+  const total = Math.max(0, Math.floor(durationMs / 1000));
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(h)}:${p(m)}:${p(s)}`;
+}
+
+// ── One sample's 11 steps ─────────────────────────────────────────────────
+export type SamplingStepState = 'done' | 'current' | 'upcoming';
+export interface SamplingStepRow {
+  def: SamplingStepDef;
+  state: SamplingStepState;
+  plannedAt?: string;   // empty when the previous step has no Actual yet
+  doneAt?: string;      // Actual
+  status?: string;
+  doneBy?: string;
+  delayMs?: number;     // ≥ 0; undefined when Planned is empty
+  late: boolean;        // red
+  record?: SamplingStepRecord;
+}
+
+/**
+ * The sheet's 11 columns for one sample. Steps are walked in order: the
+ * first step without a saved row is "current"; after it, everything is
+ * "upcoming" (with an empty Planned, as its previous step has no Actual).
+ * A saved row only counts while every step before it is saved too.
+ */
+export function sampleStepRows(createdAt: string | undefined | null, records: SamplingStepRecord[], now: number): SamplingStepRow[] {
+  const rows: SamplingStepRow[] = [];
+  let prevActual: string | undefined = createdAt || undefined;   // S01 Planned = created time
+  let reachedCurrent = false;
+  for (const def of SAMPLING_STEPS) {
+    const rec = reachedCurrent ? undefined : records.find(r => r.stepNo === def.no);
+    const plannedAt = !reachedCurrent && prevActual && !Number.isNaN(ms(prevActual))
+      ? new Date(ms(prevActual) + def.limitMs).toISOString()
+      : undefined;
+    if (rec && rec.doneAt) {
+      const delayMs = plannedAt ? Math.max(0, ms(rec.doneAt) - ms(plannedAt)) : undefined;
+      rows.push({ def, state: 'done', plannedAt, doneAt: rec.doneAt, status: rec.status, doneBy: rec.doneBy, delayMs, late: (delayMs ?? 0) > 0, record: rec });
+      prevActual = rec.doneAt;
+      continue;
+    }
+    if (!reachedCurrent) {
+      reachedCurrent = true;
+      const delayMs = plannedAt ? Math.max(0, now - ms(plannedAt)) : undefined;
+      rows.push({ def, state: 'current', plannedAt, delayMs, late: (delayMs ?? 0) > 0 });
+      continue;
+    }
+    rows.push({ def, state: 'upcoming', late: false });
+  }
+  return rows;
+}
+
+/** Where a sample sits: its current step, or Done once S11 is marked. */
+export function sampleColumn(rows: SamplingStepRow[]): SamplingColumn {
+  const cur = rows.find(r => r.state === 'current');
+  return cur ? cur.def.no : SAMPLING_DONE;
+}
+
+/** The step that may be marked now (the current one), or undefined when Done. */
+export const markableStep = (rows: SamplingStepRow[]) => rows.find(r => r.state === 'current');
+
+/** Undo takes back the LAST done step only. */
+export function lastDoneStep(rows: SamplingStepRow[]): SamplingStepRow | undefined {
+  return [...rows].reverse().find(r => r.state === 'done');
+}
+
+// ── Board card ────────────────────────────────────────────────────────────
+export interface SamplingCard {
+  sampleId: string;
+  column: SamplingColumn;
+  rows: SamplingStepRow[];
+  current?: SamplingStepRow;   // undefined when Done
+  late: boolean;               // the current step is past its Planned time
+}
+
+export function buildSamplingCard(
+  sample: { id: string; created_at?: string | null },
+  records: SamplingStepRecord[],
+  now: number,
+): SamplingCard {
+  const rows = sampleStepRows(sample.created_at, records.filter(r => r.sampleId === sample.id), now);
+  const current = markableStep(rows);
+  return { sampleId: sample.id, column: sampleColumn(rows), rows, current, late: !!current?.late };
+}
