@@ -265,6 +265,24 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   useEffect(() => { setFbNotes(sample.notes || ''); }, [sample.notes]);
   const podName = (sample.pod_file || '').split(/[?#]/)[0].split('/').pop() || 'POD';
 
+  // ↶ Undo last step — on the CURRENT step's button line (right side), or on
+  // the S11 row once the sample is Done. Takes back the LAST done step (same
+  // undo, confirm, log and logins as before). Hidden when nothing is done or
+  // for logins that can't mark that step; while the current step is on hold
+  // it shows greyed out (undo the hold first — same rule as before).
+  const undoLastBtn = () => {
+    if (!last || !canClickSamplingStep(userEmail, last.def.no)) return null;
+    const held = card.onHold;
+    return (
+      <button type="button" onClick={() => onUndo(last)} disabled={held || busy || !!marking}
+        title={held ? `Undo the hold first — then you can take back ${last.def.code}`
+          : last.record?.holdAt ? `Takes back: ${last.def.code} ${last.def.what} — it goes back On hold` : `Takes back: ${last.def.code} ${last.def.what}`}
+        className="ml-auto inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] bg-white hover:bg-red-lt transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 max-md:ml-0 max-md:h-10 max-md:px-3 max-md:text-[13px]">
+        <Undo2 size={11} /> Undo last step
+      </button>
+    );
+  };
+
   const stepRow = (r: SamplingStepRow) => {
     const def = r.def;
     const isCur = r.state === 'current';
@@ -369,6 +387,10 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
               : `by ${doerLabel(r.doneBy, roster)}${def.no === S09_STEP ? ' (manual — informed another way)' : ''}`}
           </div>
         )}
+        {/* Sample Done (no current step): Undo last step sits on the S11 row. */}
+        {card.column === SAMPLING_DONE && def.no === 11 && r.state === 'done' && (
+          <div className="ml-[26px] mt-2 flex items-center max-md:flex-col max-md:items-stretch">{undoLastBtn()}</div>
+        )}
 
         {/* S09 — no dropdown: completes from Email to Client sent after S08 */}
         {isCur && def.no === S09_STEP && (
@@ -396,6 +418,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
                   {S09_MANUAL_LABEL}
                 </button>
               )}
+              {undoLastBtn()}
             </div>
           </div>
         )}
@@ -417,6 +440,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
                   onClick={() => runLocked('unhold', () => onUndoHold(def.no))} className={btnLight}>
                   {marking === 'unhold' ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : 'Undo hold'}
                 </button>
+                {undoLastBtn()}
               </div>
             ) : def.no === 1 ? (
               <div className="flex items-center gap-2 flex-wrap max-md:flex-col max-md:items-stretch" title={allowed ? undefined : `Only ${samplingStepLoginsText(def.no)} can mark ${def.code}`}>
@@ -426,6 +450,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
                     {marking === o ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : o}
                   </button>
                 ))}
+                {undoLastBtn()}
               </div>
             ) : (
               <>
@@ -438,6 +463,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
                     onClick={() => setHoldAsk(true)} className={btnLight}>
                     ✗ No
                   </button>
+                  {undoLastBtn()}
                 </div>
                 {holdAsk && allowed && (
                   <div className="mt-1 border border-[#E9730C]/40 bg-[#FFF3E0] rounded-[4px] p-2 flex flex-col gap-1.5">
@@ -670,20 +696,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
           <div className="px-4 py-3">
             <div className="flex items-center justify-between gap-2 mb-1 max-md:flex-wrap max-md:mb-2">
               <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt max-md:text-[10.5px]">Steps</div>
-              <div className="flex items-center gap-2 min-w-0 max-md:flex-wrap">
-                <div className="text-[10.5px] text-g400">Time Delay = Actual − Planned (not done: Now − Planned)</div>
-                {/* ↶ Undo last step — same button as Dispatch's. Takes back the most
-                    recent done step; hidden when nothing is done, while the current
-                    step is on hold (undo the hold first), and for logins that can't
-                    mark that step. */}
-                {last && !card.onHold && canClickSamplingStep(userEmail, last.def.no) && (
-                  <button type="button" onClick={() => onUndo(last)} disabled={busy || !!marking}
-                    title={last.record?.holdAt ? `Takes back: ${last.def.code} ${last.def.what} — it goes back On hold` : `Takes back: ${last.def.code} ${last.def.what}`}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 disabled:cursor-wait shrink-0 max-md:h-10 max-md:px-3 max-md:text-[13px]">
-                    <Undo2 size={11} /> Undo last step
-                  </button>
-                )}
-              </div>
+              <div className="text-[10.5px] text-g400">Time Delay = Actual − Planned (not done: Now − Planned)</div>
             </div>
             {card.rows.map(stepRow)}
           </div>
