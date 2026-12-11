@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, Loader2, Undo2, X } from 'lucide-react';
 import { fmtIST, doerLabel, localDateStr } from '../lib/utils';
@@ -119,9 +119,17 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   const email = (sample.client_email || '').trim() || customerEmail(cust);
   const last = lastDoneStep(card.rows);
 
-  // Status dropdown of the current step.
-  const [status, setStatus] = useState('');
-  useEffect(() => { setStatus(''); }, [card.column, sample.id]);
+  // One-click step buttons. The ref locks at once (before React re-renders
+  // with busy=true), so a double-click can never save the step twice.
+  const markLock = useRef(false);
+  const [marking, setMarking] = useState('');
+  const clickMark = async (stepNo: number, status: string) => {
+    if (markLock.current || busy) return;
+    markLock.current = true;
+    setMarking(status);
+    try { await onMark(stepNo, status); }
+    finally { markLock.current = false; setMarking(''); }
+  };
 
   // S03: Lot no + COA per product. S08: Tracking ID.
   const [lots, setLots] = useState<string[]>(() => products.map(p => p.lotNo));
@@ -250,22 +258,22 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
           </div>
         )}
 
-        {/* Status dropdown — current step only (not S09) */}
+        {/* One-click buttons — current step only (not S09). S01: one button per
+            Status (Free / Paid); S02–S11: "✓ Mark Sxx done" = Status "Yes". */}
         {isCur && def.no !== S09_STEP && (
           <div className="ml-[26px] mt-2 flex flex-col gap-1">
             {lockedS01 ? (
               <div className="text-[11.5px] font-semibold text-amber-700">S01 is locked — its Status list has not been set yet.</div>
             ) : (
-              <div className="flex items-center gap-2 max-md:flex-col max-md:items-stretch" title={allowed ? undefined : `Only ${samplingStepLoginsText(def.no)} can mark ${def.code}`}>
-                <select value={status} onChange={e => setStatus(e.target.value)} disabled={!allowed || busy}
-                  className={`${inputCls} max-w-[200px] max-md:max-w-none`}>
-                  <option value="">— Status —</option>
-                  {options.map(o => <option key={o} value={o}>{o}</option>)}
-                </select>
-                <button type="button" disabled={!allowed || busy || !status || !!missing} onClick={() => onMark(def.no, status)} className={btnDark}
-                  title={missing || undefined}>
-                  {busy ? <Loader2 size={12} className="animate-spin inline" /> : `Save ${def.code}`}
-                </button>
+              <div className="flex items-center gap-2 flex-wrap max-md:flex-col max-md:items-stretch" title={allowed ? (missing || undefined) : `Only ${samplingStepLoginsText(def.no)} can mark ${def.code}`}>
+                {options.map(o => (
+                  <button key={o} type="button" disabled={!allowed || busy || !!marking || !!missing}
+                    onClick={() => clickMark(def.no, o)} className={btnDark}>
+                    {marking === o
+                      ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</>
+                      : def.no === 1 ? o : `✓ Mark ${def.code} done`}
+                  </button>
+                ))}
               </div>
             )}
             {missing && <div className="text-[11px] font-semibold text-amber-700 max-md:text-[12px]">{missing} (below)</div>}
