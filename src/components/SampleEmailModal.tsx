@@ -71,6 +71,14 @@ export interface SampleEmailModalProps {
   coas: SampleEmailCoa[];
   /** At least one product has a rate > 0: make the Proforma Invoice and attach it (user can untick). */
   withPI: boolean;
+  /**
+   * Sampling Board S06 "Email PI" (Phase 6). OFF by default — without it this
+   * window is exactly the normal Email to Client. ON: subject / body about the
+   * Proforma Invoice, ONLY the PI attached (no POD / COA), and the send saves
+   * ONLY samples.pi_email_sent_at (+ the first-time pi_no) — never status,
+   * email_sent / email_sent_at / client_email or any dispatch field.
+   */
+  piOnly?: boolean;
   onClose: () => void;
   onSent: () => void;
 }
@@ -122,7 +130,32 @@ function buildBody(p: SampleEmailModalProps): string {
   return lines.filter(l => l !== null).join('\n');
 }
 
+// PI-only mode (Sampling Board S06) — subject and body about the PI alone.
+const piOnlySubject = (p: SampleEmailModalProps, piNo?: string) =>
+  `Proforma Invoice${piNo ? ` ${piNo}` : ''} — ${p.productName} — ${p.sampleNo?.trim() || p.sampleId} — HIMALAYA TERPENES PVT. LTD.`;
+
+function buildPIOnlyBody(p: SampleEmailModalProps, piNo: string): string {
+  return [
+    'Dear Sir / Madam,',
+    '',
+    `Greetings from Himalaya Terpenes Pvt. Ltd. Thank you for your interest in a sample of ${p.productName}.`,
+    '',
+    piBodyLine(piNo),
+    '',
+    'We will dispatch the sample once the payment is received, and share the dispatch details with you.',
+    '',
+    'Warm regards,',
+    '',
+    'Sales Team',
+    'Himalaya Terpenes Pvt. Ltd.',
+    'Tel.: 91-22-35397800/01',
+    'E-mail: mum@himalayaterpene.com',
+    'Web: www.himalayaterpene.com',
+  ].join('\n');
+}
+
 export function SampleEmailModal(props: SampleEmailModalProps) {
+  const piOnly = props.piOnly === true;
   const { activeDoer, user, data: store } = useAppStore();
   const senderEmail = activeDoer?.email ?? user?.email ?? '';
   const userName = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
@@ -134,10 +167,10 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
 
   const [to, setTo]           = useState('');
   const [toError, setToError] = useState('');
-  const [subject, setSubject] = useState(
+  const [subject, setSubject] = useState(piOnly ? piOnlySubject(props) :
     `Sample Dispatched — ${props.productName} — ${props.sampleNo?.trim() || props.sampleId} — HIMALAYA TERPENES PVT. LTD.`
   );
-  const [body, setBody]         = useState(() => buildBody(props));
+  const [body, setBody]         = useState(() => (piOnly ? '' : buildBody(props)));
   const [customCC, setCustomCC] = useState('');
   const [extraCCs, setExtraCCs] = useState<string[]>([...defaultCCs]);
   const [selectedCC, setSelectedCC] = useState<Set<string>>(() => new Set(defaultCCs));
@@ -148,14 +181,17 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
   // Proforma Invoice: the same prepareSamplePI + generateSamplePIPDF the PI PDF
   // button uses, so the attached PDF is exactly the downloaded one.
   const [pi, setPi] = useState<{ data: SamplePIData; prevSentAt: string | null } | null>(null);
-  const [piState, setPiState] = useState<'none' | 'loading' | 'ready' | 'error'>(props.withPI ? 'loading' : 'none');
+  const [piState, setPiState] = useState<'none' | 'loading' | 'ready' | 'error'>(props.withPI || piOnly ? 'loading' : 'none');
   const [piError, setPiError] = useState('');
   const [attachPI, setAttachPI] = useState(true);
-  const piAttached = piState === 'ready' && !!pi && attachPI;
+  // PI-only: the PI is always attached (it is the whole email).
+  const piAttached = piState === 'ready' && !!pi && (attachPI || piOnly);
   // File names as sent (and listed): POD, each COA, PI — never two the same.
-  const coas = props.coas ?? [];
+  // PI-only sends no POD / COA.
+  const coas = piOnly ? [] : (props.coas ?? []);
+  const podUrl = piOnly ? null : props.podUrl;
   const named = uniqueNames([
-    props.podUrl ? (props.podFileName || 'POD.pdf') : null,
+    podUrl ? (props.podFileName || 'POD.pdf') : null,
     ...coas.map(c => c.fileName || 'COA.pdf'),
     piAttached && pi ? `${pi.data.piNo}.pdf` : null,
   ]);
@@ -166,20 +202,23 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
   const [failedCoas, setFailedCoas] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!props.withPI) return;
+    if (!props.withPI && !piOnly) return;
     let live = true;
     // Test mode saves nothing — not even the first-time pi_no.
     prepareSamplePI(props.sampleId, store.customers, userName, { savePiNo: !TEST_TO })
       .then(({ data, row, saveWarning }) => {
         if (!live) return;
         setPi({ data, prevSentAt: row.pi_email_sent_at ?? null });
-        setBody(b => withPILine(b, data.piNo, true));
+        if (piOnly) { setBody(buildPIOnlyBody(props, data.piNo)); setSubject(piOnlySubject(props, data.piNo)); }
+        else setBody(b => withPILine(b, data.piNo, true));
         if (saveWarning) setPiError(saveWarning);
         setPiState('ready');
       })
       .catch(err => {
         if (!live) return;
-        setPiError(`The Proforma Invoice could not be made: ${err?.message || err}. The email can still be sent without it.`);
+        setPiError(piOnly
+          ? `The Proforma Invoice could not be made: ${err?.message || err}.`
+          : `The Proforma Invoice could not be made: ${err?.message || err}. The email can still be sent without it.`);
         setPiState('error');
       });
     return () => { live = false; };
@@ -233,9 +272,10 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
     setErrorMsg('');
 
     try {
+      if (piOnly && !(piAttached && pi)) throw new Error('The Proforma Invoice is not ready — it cannot be sent.');
       const attachments: Attachment[] = [];
-      if (props.podUrl) {
-        const { base64, mimeType } = await urlToBase64(props.podUrl);
+      if (podUrl) {
+        const { base64, mimeType } = await urlToBase64(podUrl);
         attachments.push({ base64, fileName: podName || 'POD.pdf', mimeType });
       }
       // Every COA. One that cannot be downloaded stops this Send with a warning
@@ -276,6 +316,25 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
     if (TEST_TO) {
       setStatus('sent');
       setTimeout(() => { props.onSent(); props.onClose(); }, 1500);
+      return;
+    }
+
+    // PI-only: record ONLY the PI-sent time — no status, email_sent_at,
+    // client_email or dispatch field (so S09 / "Dispatched" are untouched).
+    if (piOnly) {
+      const piSentAt = new Date().toISOString();
+      const { error: piErr } = await supabase.from('samples').update({ pi_email_sent_at: piSentAt }).eq('id', props.sampleId);
+      if (piErr) {
+        setSentNote(`The email was sent, but the PI-sent time could not be saved: ${piErr.message}`);
+      } else {
+        logActivity({
+          module: 'samples', recordId: props.sampleId, recordLabel: props.customerName, action: 'update',
+          before: { pi_email_sent_at: pi?.prevSentAt ?? null },
+          after: { pi_email_sent_at: piSentAt },
+        });
+      }
+      setStatus('sent');
+      if (!piErr) setTimeout(() => { props.onSent(); props.onClose(); }, 1500);
       return;
     }
 
@@ -333,9 +392,11 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
             <Mail size={15} className="text-red-mrt" />
             <div>
               <h2 className="font-serif text-[16px] text-blk tracking-tight leading-tight">
-                Email <em className="italic text-red-mrt">Sample Dispatch</em>
+                Email <em className="italic text-red-mrt">{piOnly ? 'Proforma Invoice' : 'Sample Dispatch'}</em>
               </h2>
-              <p className="text-[10.5px] text-g400 mt-[1px]">Sends via Gmail · Attaches POD / COA if uploaded{props.withPI ? ' · Proforma Invoice PDF' : ''}</p>
+              <p className="text-[10.5px] text-g400 mt-[1px]">{piOnly
+                ? 'Sends via Gmail · Attaches only the Proforma Invoice PDF · Saves only the PI-sent time'
+                : `Sends via Gmail · Attaches POD / COA if uploaded${props.withPI ? ' · Proforma Invoice PDF' : ''}`}</p>
             </div>
           </div>
           <button type="button" onClick={props.onClose} className="text-g400 hover:text-blk transition-colors p-1 rounded">
@@ -351,7 +412,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
               </svg>
             </div>
             <div className="font-semibold text-[15px] text-blk">Email sent successfully</div>
-            <div className="text-[12px] text-g400">Dispatch notification delivered to {TEST_TO || to}</div>
+            <div className="text-[12px] text-g400">{piOnly ? 'Proforma Invoice' : 'Dispatch notification'} delivered to {TEST_TO || to}</div>
             {sentNote && (
               <>
                 <div className="text-[11.5px] text-amber-800 bg-amber-50 border border-amber-200 rounded-[3px] px-3 py-2">{sentNote}</div>
@@ -458,7 +519,10 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
                       <Loader2 size={12} className="animate-spin" /> Preparing the Proforma Invoice…
                     </div>
                   )}
-                  {piState === 'ready' && pi && (
+                  {piState === 'ready' && pi && piOnly && (
+                    <div className="text-[11.5px] font-semibold text-blue-900">{piName || `${pi.data.piNo}.pdf`}</div>
+                  )}
+                  {piState === 'ready' && pi && !piOnly && (
                     <label className={`flex items-center gap-2 cursor-pointer select-none ${attachmentNames.length ? 'mt-2' : ''}`}>
                       <input type="checkbox" checked={attachPI} onChange={e => toggleAttachPI(e.target.checked)} className="accent-red-mrt" />
                       <span className="text-[11.5px] font-semibold text-blue-900">Attach Proforma Invoice</span>
@@ -507,7 +571,7 @@ export function SampleEmailModal(props: SampleEmailModalProps) {
               <Button type="button" variant="secondary" onClick={props.onClose} disabled={status === 'sending'}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" disabled={status === 'sending' || !OAUTH_CONFIGURED || piState === 'loading'}>
+              <Button type="submit" variant="primary" disabled={status === 'sending' || !OAUTH_CONFIGURED || piState === 'loading' || (piOnly && piState !== 'ready')}>
                 {status === 'sending'
                   ? <><Loader2 size={13} className="animate-spin mr-1.5" />Sending…</>
                   : <><Send size={13} className="stroke-[2.5px] mr-1.5" />Send Email</>}

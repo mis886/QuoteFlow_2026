@@ -10,8 +10,11 @@ import {
   BOARD_TEST_MODE, TEST_CUSTOMER_NAME, buildSamplingCard, canClickSamplingStep, fmtDelay, isSampleOnBoard, lastDoneStep, mapSamplingStepFromDB,
   markableStep, sampleStepRows, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
   S09_STEP, S09_AUTO_DONE_BY, STATUS_YES, canMarkS09Manually, isS09Auto, s09EmailState,
+  followupDueFor, stepRequirementMissing,
 } from '../lib/samplingFlow';
-import { SamplingDrawer, LotCoaEdit } from './SamplingDrawer';
+import { runSamplePI } from '../lib/samplePI';
+import { SamplingDrawer, LotCoaEdit, PiEdit, DispatchEdit, FeedbackEdit, drawerProducts } from './SamplingDrawer';
+import { SampleEmailModal } from './SampleEmailModal';
 
 // Sampling FMS board (?view=board) — same look as the Dispatch Board's List:
 // step tiles S01–S11 + Done (click to filter, click again to clear) and one
@@ -34,9 +37,25 @@ export interface BoardSample {
   quantity: number;
   unit: string;
   created_at?: string | null;
+  // Phase 6 step inputs — the same samples columns the sample form saves.
+  cost?: number | null;               // S06 Sample Cost
+  pi_date?: string | null;            // S06
+  pi_validity?: string | null;        // S06
+  gst_type?: string | null;           // S06
+  gst_rate?: number | null;           // S06
+  pi_email_sent_at?: string | null;   // S06 Email PI
+  sent_date?: string | null;          // S07 Dispatch Date
+  sent_by?: string | null;            // S07
+  followup_due?: string | null;       // S07 → Dispatch Date + 3
+  courier_details?: string | null;    // S08 Courier
+  pod_file?: string | null;           // S10
+  outcome?: string | null;            // S11
+  notes?: string | null;              // S11 (same column as Remarks, as Record Feedback)
+  status?: string | null;             // S11
   sample_products?: Array<{
     id?: string; product_name: string | null; quantity: number; unit: string; sort_order: number;
     lot_no?: string | null; coa_url?: string | null; coa_file_name?: string | null;
+    rate?: number | null; no_of_pkg?: string | null;
   }> | null;
 }
 
@@ -101,7 +120,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
   /** Reload the samples after the drawer saved Lot no / COA / Tracking ID. */
   onSamplesChanged?: () => Promise<void> | void;
 }) {
-  const { user, data } = useAppStore() as any;
+  const { user, data, activeDoer } = useAppStore() as any;
   const userEmail: string = (user?.email ?? '').trim().toLowerCase();
 
   // Time Delay is hh:mm:ss, so the clock ticks every second.
@@ -165,6 +184,13 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
     try {
       const cur = markableStep(await freshRows(s));
       if (!cur || cur.def.no !== stepNo) { await changedElsewhere(); return; }
+      // S07 needs a saved Dispatch Date, S08 a saved Tracking ID — checked on the saved row.
+      if (stepNo === 7 || stepNo === 8) {
+        const { data: fresh, error: fErr } = await supabase.from('samples').select('sent_date, tracking_number').eq('id', s.id).maybeSingle();
+        if (fErr) throw fErr;
+        const missing = stepRequirementMissing(stepNo, fresh || {});
+        if (missing) { setNotice({ kind: 'err', text: missing }); await onSamplesChanged?.(); return; }
+      }
       const row = {
         sample_id: s.id, step_no: stepNo, status,
         planned_at: cur.plannedAt ?? null,
@@ -265,24 +291,127 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
     }
   };
 
-  /** S08: Tracking ID → samples.tracking_number (the form's own column). */
-  const saveTracking = async (s: BoardSample, tracking: string) => {
-    if (busy) return;
-    if (!isSampleOnBoard(s) || !canClickSamplingStep(userEmail, 8)) { setNotice({ kind: 'err', text: `Only ${samplingStepLoginsText(8)} can edit the Tracking ID.` }); return; }
+  /**
+   * Phase 6 step inputs. Each one: switch + login check, write the SAME
+   * columns the sample form writes, History Log, reload. `what` names the
+   * fields in the messages. Returns true when saved.
+   */
+  const saveStepFields = async (s: BoardSample, stepNo: number, what: string, write: () => Promise<{ before: any; after: any } | null>) => {
+    if (busy) return false;
+    if (!isSampleOnBoard(s) || !canClickSamplingStep(userEmail, stepNo)) {
+      setNotice({ kind: 'err', text: `Only ${samplingStepLoginsText(stepNo)} can edit ${what}.` }); return false;
+    }
     setBusy(true);
     try {
-      const value = tracking.trim() || null;
-      const { error } = await supabase.from('samples').update({ tracking_number: value, updated_at: new Date().toISOString() }).eq('id', s.id);
-      if (error) throw error;
-      logActivity({ module: 'samples', recordId: s.id, recordLabel: s.cust, action: 'update', before: { tracking_number: s.tracking_number ?? null }, after: { tracking_number: value } });
+      const log = await write();
+      if (log) logActivity({ module: 'samples', recordId: s.id, recordLabel: s.cust, action: 'update', before: log.before, after: log.after });
       await onSamplesChanged?.();
-      setNotice({ kind: 'ok', text: 'Tracking ID saved.' });
+      setNotice({ kind: 'ok', text: `${what} saved.` });
+      return true;
     } catch (err: any) {
-      setNotice({ kind: 'err', text: `Could not save the Tracking ID: ${err?.message || 'check your connection'}` });
+      setNotice({ kind: 'err', text: `Could not save ${what}: ${err?.message || 'check your connection'}` });
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  const updateSample = async (s: BoardSample, patch: Record<string, any>) => {
+    const { error } = await supabase.from('samples').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', s.id);
+    if (error) throw error;
+  };
+  const pick = (s: BoardSample, keys: string[]) => Object.fromEntries(keys.map(k => [k, (s as any)[k] ?? null]));
+
+  /** S08: Courier → samples.courier_details, Tracking ID → samples.tracking_number (the form's own columns). */
+  const saveTracking = (s: BoardSample, tracking: string, courier: string) =>
+    saveStepFields(s, 8, 'Courier / Tracking ID', async () => {
+      const patch = { tracking_number: tracking.trim() || null, courier_details: courier.trim() || null };
+      await updateSample(s, patch);
+      return { before: pick(s, Object.keys(patch)), after: patch };
+    });
+
+  /** S06: Rate per product (sample_products.rate), Sample Cost + PI fields (samples). */
+  const savePI = (s: BoardSample, ed: PiEdit) =>
+    saveStepFields(s, 6, 'Rate / PI', async () => {
+      const before: any = pick(s, ['cost', 'pi_date', 'pi_validity', 'gst_type', 'gst_rate']);
+      const after: any = {
+        cost: parseFloat(ed.cost) || 0,
+        pi_date: ed.piDate || null,
+        pi_validity: ed.piValidity.trim() || '3 DAYS',
+        gst_type: ed.gstType === 'CGST_SGST' ? 'CGST_SGST' : 'IGST',
+        gst_rate: ed.gstRate.trim() === '' ? 18 : (parseFloat(ed.gstRate) || 0),
+      };
+      const rb: any[] = [], ra: any[] = [];
+      for (const r of ed.rates) {
+        if (!r.product.id) continue;
+        const rate = r.rate.trim() === '' ? null : (parseFloat(r.rate) || 0);
+        if (rate === (r.product.rate ?? null)) continue;
+        const { error } = await supabase.from('sample_products').update({ rate }).eq('id', r.product.id).eq('sample_id', s.id);
+        if (error) throw error;
+        rb.push({ product_name: r.product.name, rate: r.product.rate ?? null });
+        ra.push({ product_name: r.product.name, rate });
+      }
+      await updateSample(s, after);
+      if (ra.length) { before.products = rb; after.products = ra; }
+      return { before, after };
+    });
+
+  /** S06: PI PDF / DOCX — the existing runSamplePI (saved values; the drawer saves first). */
+  const makePI = async (s: BoardSample, kind: 'pdf' | 'docx') => {
+    if (busy) return;
+    if (!isSampleOnBoard(s) || !canClickSamplingStep(userEmail, 6)) { setNotice({ kind: 'err', text: `Only ${samplingStepLoginsText(6)} can make the PI.` }); return; }
+    setBusy(true);
+    try {
+      const userName = activeDoer?.display_name || user?.user_metadata?.full_name || user?.email || '';
+      const { saveWarning } = await runSamplePI(kind, s.id, data?.customers || [], userName);
+      if (saveWarning) setNotice({ kind: 'err', text: saveWarning });
+      await onSamplesChanged?.();
+    } catch (err: any) {
+      setNotice({ kind: 'err', text: `Could not make the PI: ${err?.message || err}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** S06: Email PI — the Email to Client window in PI-only mode. */
+  const [piEmailFor, setPiEmailFor] = useState<BoardSample | null>(null);
+  const openEmailPI = (s: BoardSample) => {
+    if (!isSampleOnBoard(s) || !canClickSamplingStep(userEmail, 6)) { setNotice({ kind: 'err', text: `Only ${samplingStepLoginsText(6)} can email the PI.` }); return; }
+    setPiEmailFor(s);
+  };
+
+  /** S07: Dispatch Date → sent_date (+ followup_due = date + 3, as the form), Sent By → sent_by. */
+  const saveDispatch = (s: BoardSample, ed: DispatchEdit) =>
+    saveStepFields(s, 7, 'Dispatch Date / Sent By', async () => {
+      const patch = {
+        sent_date: ed.sentDate || null,
+        followup_due: ed.sentDate ? followupDueFor(ed.sentDate) : (s.followup_due ?? null),
+        sent_by: ed.sentBy.trim() || null,
+      };
+      await updateSample(s, patch);
+      return { before: pick(s, Object.keys(patch)), after: patch };
+    });
+
+  /** S10: POD → samples.pod_file, same bucket + path (<id>/pod.<ext>) as the form. */
+  const savePod = (s: BoardSample, file: File) =>
+    saveStepFields(s, 10, 'POD', async () => {
+      const ext = file.name.split('.').pop() || 'bin';
+      const { data: url, error: upErr } = await uploadPublicFile('sample-attachments', `${s.id}/pod.${ext}`, file);
+      if (upErr || !url) throw new Error(`upload failed: ${upErr?.message || 'no URL'}`);
+      await updateSample(s, { pod_file: url });
+      return { before: { pod_file: s.pod_file ?? null }, after: { pod_file: url } };
+    });
+
+  /** S11: exactly today's Record Feedback (Sampling.tsx FeedbackModal). */
+  const saveFeedback = (s: BoardSample, ed: FeedbackEdit) =>
+    saveStepFields(s, 11, 'Feedback', async () => {
+      const newStatus = ed.outcome === 'approved' ? 'approved' : 'rejected';
+      const patch = { outcome: ed.outcome, status: newStatus, feedback_received: true, notes: ed.notes.trim() || null };
+      const at = new Date().toISOString();
+      const { error } = await supabase.from('samples').update({ ...patch, updated_at: at }).eq('id', s.id);
+      if (error) throw error;
+      await supabase.from('sample_status_history').insert({ sample_id: s.id, status: newStatus, changed_at: at });
+      return { before: pick(s, ['outcome', 'status', 'notes']), after: patch };
+    });
 
   // Newest sample first, like the Sampling list.
   const onBoard = useMemo(() => samples.filter(isSampleOnBoard)
@@ -460,9 +589,45 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
           onMarkS09Manual={() => markStep(opened.sample, S09_STEP, STATUS_YES, true)}
           onUndo={row => undoStep(opened.sample, row)}
           onSaveLotCoa={edits => saveLotCoa(opened.sample, edits)}
-          onSaveTracking={tracking => saveTracking(opened.sample, tracking)}
+          onSaveTracking={(tracking, courier) => saveTracking(opened.sample, tracking, courier)}
+          onSavePI={ed => savePI(opened.sample, ed)}
+          onMakePI={kind => makePI(opened.sample, kind)}
+          onEmailPI={() => openEmailPI(opened.sample)}
+          onSaveDispatch={ed => saveDispatch(opened.sample, ed)}
+          onSavePod={file => savePod(opened.sample, file)}
+          onSaveFeedback={ed => saveFeedback(opened.sample, ed)}
         />
       )}
+
+      {/* S06 Email PI — the Email to Client window in PI-only mode (z above the drawer). */}
+      {piEmailFor && (() => {
+        const first = drawerProducts(piEmailFor)[0];
+        return (
+          <div className="relative z-[70]">
+            <SampleEmailModal
+              piOnly
+              withPI
+              sampleId={piEmailFor.id}
+              sampleNo={piEmailFor.sample_no}
+              customerName={piEmailFor.cust}
+              productName={first?.name || piEmailFor.product_name || ''}
+              quantity={String(first?.qty ?? '')}
+              unit={first?.unit || piEmailFor.unit || 'g'}
+              lotNo={first?.lotNo || ''}
+              sentDate={piEmailFor.sent_date || ''}
+              followupDue={piEmailFor.followup_due || ''}
+              courier={piEmailFor.courier_details || ''}
+              trackingNumber={piEmailFor.tracking_number || ''}
+              sentBy={piEmailFor.sent_by || ''}
+              podUrl={null}
+              podFileName=""
+              coas={[]}
+              onClose={() => setPiEmailFor(null)}
+              onSent={() => { setNotice({ kind: 'ok', text: 'Proforma Invoice emailed.' }); onSamplesChanged?.(); }}
+            />
+          </div>
+        );
+      })()}
     </div>
   );
 }

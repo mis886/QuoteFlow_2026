@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, Loader2, Undo2, X } from 'lucide-react';
-import { fmtIST, doerLabel } from '../lib/utils';
+import { fmtIST, doerLabel, localDateStr } from '../lib/utils';
+import { OptionSearch } from './OptionSearch';
 import type { Customer, TeamMember } from '../lib/types';
 import {
   SamplingCard, SamplingStepRow, SAMPLING_DONE, S01_STATUS_OPTIONS,
   canClickSamplingStep, fmtDelay, lastDoneStep, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
   S09_STEP, S09_MANUAL_LABEL, canMarkS09Manually, isS09Auto, s09EmailState,
+  SAMPLING_SENT_BY_OPTIONS, stepRequirementMissing,
 } from '../lib/samplingFlow';
 import type { BoardSample } from './SamplingBoard';
 
@@ -30,15 +32,16 @@ const inputCls = 'w-full font-sans text-[12.5px] text-blk bg-white border border
 const btnDark = 'text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-blk text-white hover:bg-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[11px] max-md:text-[13.5px]';
 
 /** One product line of a sample, as the drawer shows / edits it. */
-export interface DrawerProduct { id?: string; name: string; qty: number; unit: string; lotNo: string; coaUrl: string; coaFileName: string; sortOrder: number }
+export interface DrawerProduct { id?: string; name: string; qty: number; unit: string; lotNo: string; coaUrl: string; coaFileName: string; sortOrder: number; rate: number | null }
 
 export function drawerProducts(s: BoardSample): DrawerProduct[] {
   const ps = [...(s.sample_products || [])].sort((a, b) => a.sort_order - b.sort_order);
   if (ps.length) return ps.map(p => ({
     id: p.id, name: p.product_name || '', qty: Number(p.quantity) || 0, unit: p.unit, lotNo: p.lot_no || '',
     coaUrl: p.coa_url || '', coaFileName: p.coa_file_name || '', sortOrder: p.sort_order,
+    rate: p.rate == null ? null : Number(p.rate),
   }));
-  return [{ name: s.product_name || '', qty: Number(s.quantity) || 0, unit: s.unit, lotNo: s.lot_no || '', coaUrl: s.coa_file || '', coaFileName: '', sortOrder: 1 }];
+  return [{ name: s.product_name || '', qty: Number(s.quantity) || 0, unit: s.unit, lotNo: s.lot_no || '', coaUrl: s.coa_file || '', coaFileName: '', sortOrder: 1, rate: null }];
 }
 const coaShownName = (p: DrawerProduct) => p.coaFileName.trim()
   || decodeURIComponent((p.coaUrl.split(/[?#]/)[0].split('/').pop() || 'COA'));
@@ -54,6 +57,23 @@ function customerEmail(c?: Customer): string {
 }
 
 export interface LotCoaEdit { product: DrawerProduct; lotNo: string; coaFile: File | null }
+/** S06 inputs (strings as typed; SamplingBoard converts like the sample form does). */
+export interface PiEdit { rates: { product: DrawerProduct; rate: string }[]; cost: string; piDate: string; piValidity: string; gstType: string; gstRate: string }
+/** S07 inputs. */
+export interface DispatchEdit { sentDate: string; sentBy: string }
+/** S11 inputs — the same as Record Feedback. */
+export type FeedbackOutcome = 'approved' | 'rejected' | 'reformulation_needed';
+export interface FeedbackEdit { outcome: FeedbackOutcome; notes: string }
+
+const FEEDBACK_OUTCOMES: { value: FeedbackOutcome; label: string; on: string; off: string }[] = [
+  { value: 'approved', label: '✓ Approved', on: 'bg-emerald-600 text-white border-emerald-600', off: 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:border-emerald-400' },
+  { value: 'rejected', label: '✗ Rejected', on: 'bg-red-600 text-white border-red-600', off: 'bg-red-50 text-red-700 border-red-200 hover:border-red-400' },
+  { value: 'reformulation_needed', label: '↺ Reformulation', on: 'bg-amber-500 text-white border-amber-500', off: 'bg-amber-50 text-amber-700 border-amber-200 hover:border-amber-400' },
+];
+const fmtINR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const todayLocal = () => localDateStr(new Date());
+const rateText = (r: number | null) => (r == null ? '' : String(r));
+const numText = (n: number | null | undefined) => (n == null ? '' : String(n));
 
 function Info({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
   return (
@@ -64,7 +84,8 @@ function Info({ label, children, wide }: { label: string; children: React.ReactN
   );
 }
 
-export function SamplingDrawer({ sample, card, customers, roster, userEmail, busy, onClose, onMark, onMarkS09Manual, onUndo, onSaveLotCoa, onSaveTracking }: {
+export function SamplingDrawer({ sample, card, customers, roster, userEmail, busy, onClose, onMark, onMarkS09Manual, onUndo, onSaveLotCoa, onSaveTracking,
+  onSavePI, onMakePI, onEmailPI, onSaveDispatch, onSavePod, onSaveFeedback }: {
   sample: BoardSample;
   card: SamplingCard;
   customers: Customer[];
@@ -77,7 +98,13 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   onMarkS09Manual: () => Promise<void>;
   onUndo: (row: SamplingStepRow) => Promise<void>;
   onSaveLotCoa: (edits: LotCoaEdit[]) => Promise<void>;
-  onSaveTracking: (tracking: string) => Promise<void>;
+  onSaveTracking: (tracking: string, courier: string) => Promise<boolean>;
+  onSavePI: (ed: PiEdit) => Promise<boolean>;
+  onMakePI: (kind: 'pdf' | 'docx') => Promise<void>;
+  onEmailPI: () => void;
+  onSaveDispatch: (ed: DispatchEdit) => Promise<boolean>;
+  onSavePod: (file: File) => Promise<boolean>;
+  onSaveFeedback: (ed: FeedbackEdit) => Promise<boolean>;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -100,14 +127,56 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   const [lots, setLots] = useState<string[]>(() => products.map(p => p.lotNo));
   const [coaFiles, setCoaFiles] = useState<(File | null)[]>(() => products.map(() => null));
   const [tracking, setTracking] = useState(sample.tracking_number || '');
-  const productsKey = products.map(p => `${p.id}|${p.lotNo}|${p.coaUrl}`).join(',');
-  useEffect(() => { setLots(products.map(p => p.lotNo)); setCoaFiles(products.map(() => null)); }, [productsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [courier, setCourier] = useState(sample.courier_details || '');
+  const productsKey = products.map(p => `${p.id}|${p.lotNo}|${p.coaUrl}|${p.rate}`).join(',');
+  useEffect(() => { setLots(products.map(p => p.lotNo)); setCoaFiles(products.map(() => null)); setRates(products.map(p => rateText(p.rate))); }, [productsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setTracking(sample.tracking_number || ''); }, [sample.tracking_number]);
+  useEffect(() => { setCourier(sample.courier_details || ''); }, [sample.courier_details]);
   const lotsChanged = products.some((p, i) => (lots[i] ?? '').trim() !== p.lotNo.trim() || !!coaFiles[i]);
-  const trackingChanged = tracking.trim() !== (sample.tracking_number || '').trim();
+  const trackingChanged = tracking.trim() !== (sample.tracking_number || '').trim() || courier.trim() !== (sample.courier_details || '').trim();
   const canS03 = canClickSamplingStep(userEmail, 3);
+  const canS06 = canClickSamplingStep(userEmail, 6);
+  const canS07 = canClickSamplingStep(userEmail, 7);
   const canS08 = canClickSamplingStep(userEmail, 8);
+  const canS10 = canClickSamplingStep(userEmail, 10);
+  const canS11 = canClickSamplingStep(userEmail, 11);
   const noProductRows = !(sample.sample_products || []).length;
+
+  // S06: Rate per product, Sample Cost, PI Date / Validity / GST Type / GST %.
+  const savedPi = {
+    cost: sample.cost ? String(sample.cost) : '',
+    piDate: sample.pi_date || todayLocal(),
+    piValidity: sample.pi_validity || '3 DAYS',
+    gstType: sample.gst_type === 'CGST_SGST' ? 'CGST_SGST' : 'IGST',
+    gstRate: sample.gst_rate == null ? '18' : numText(sample.gst_rate),
+  };
+  const savedPiKey = JSON.stringify(savedPi);
+  const [rates, setRates] = useState<string[]>(() => products.map(p => rateText(p.rate)));
+  const [pi, setPi] = useState(savedPi);
+  useEffect(() => { setPi(savedPi); }, [savedPiKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const piChanged = JSON.stringify(pi) !== savedPiKey || products.some((p, i) => (rates[i] ?? '').trim() !== rateText(p.rate));
+  const piSubtotal = products.reduce((s, p, i) => s + p.qty * (parseFloat(rates[i] ?? '') || 0), 0);
+  const piGstPct = pi.gstRate.trim() === '' ? 18 : (parseFloat(pi.gstRate) || 0);
+  const piGst = piSubtotal * piGstPct / 100;
+  const hasRate = products.some((p, i) => (parseFloat(rates[i] ?? '') || 0) > 0);
+  const piEdit = (): PiEdit => ({ rates: products.map((p, i) => ({ product: p, rate: rates[i] ?? '' })), ...pi });
+  // PDF / DOCX / Email PI use the SAVED values: save the inputs first when changed.
+  const savePiFirst = async () => (piChanged ? onSavePI(piEdit()) : true);
+
+  // S07: Dispatch Date (default today) + Sent By.
+  const savedDispatch = { sentDate: sample.sent_date || todayLocal(), sentBy: sample.sent_by || '' };
+  const savedDispatchKey = JSON.stringify(savedDispatch);
+  const [dispatch, setDispatch] = useState(savedDispatch);
+  useEffect(() => { setDispatch(savedDispatch); }, [savedDispatchKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dispatchChanged = !sample.sent_date || JSON.stringify(dispatch) !== savedDispatchKey;
+
+  // S10: POD.  S11: Feedback (same as Record Feedback).
+  const [podFile, setPodFile] = useState<File | null>(null);
+  const [outcome, setOutcome] = useState<FeedbackOutcome | null>((sample.outcome as FeedbackOutcome) || null);
+  const [fbNotes, setFbNotes] = useState(sample.notes || '');
+  useEffect(() => { setOutcome((sample.outcome as FeedbackOutcome) || null); }, [sample.outcome]);
+  useEffect(() => { setFbNotes(sample.notes || ''); }, [sample.notes]);
+  const podName = (sample.pod_file || '').split(/[?#]/)[0].split('/').pop() || 'POD';
 
   const stepRow = (r: SamplingStepRow) => {
     const def = r.def;
@@ -116,6 +185,8 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
     const options = statusOptionsFor(def.no);
     const lockedS01 = def.no === 1 && S01_STATUS_OPTIONS.length === 0;
     const delay = r.delayMs === undefined ? '' : fmtDelay(r.delayMs);
+    // S07 / S08: the saved Dispatch Date / Tracking ID must exist before "Yes".
+    const missing = isCur ? stepRequirementMissing(def.no, sample) : '';
     return (
       <div key={def.no} className={`py-2.5 border-b border-g100 last:border-b-0 ${isCur ? 'bg-red-lt -mx-4 px-4' : ''}`}>
         <div className="flex items-center gap-2">
@@ -191,11 +262,13 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
                   <option value="">— Status —</option>
                   {options.map(o => <option key={o} value={o}>{o}</option>)}
                 </select>
-                <button type="button" disabled={!allowed || busy || !status} onClick={() => onMark(def.no, status)} className={btnDark}>
+                <button type="button" disabled={!allowed || busy || !status || !!missing} onClick={() => onMark(def.no, status)} className={btnDark}
+                  title={missing || undefined}>
                   {busy ? <Loader2 size={12} className="animate-spin inline" /> : `Save ${def.code}`}
                 </button>
               </div>
             )}
+            {missing && <div className="text-[11px] font-semibold text-amber-700 max-md:text-[12px]">{missing} (below)</div>}
             {!allowed && !lockedS01 && <div className="text-[11px] text-g500">Only {samplingStepLoginsText(def.no)} can mark {def.code}.</div>}
           </div>
         )}
@@ -234,16 +307,129 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
           </div>
         )}
 
-        {/* S08: Tracking ID */}
+        {/* S06: Rate per product, Sample Cost, PI fields + PI PDF / DOCX / Email PI */}
+        {def.no === 6 && (
+          <fieldset disabled={!canS06 || busy} className="ml-[26px] mt-2 border border-g200 rounded-[4px] p-2.5 bg-white flex flex-col gap-2 min-w-0">
+            <div className={lbl}>Rate + Proforma Invoice</div>
+            {noProductRows ? (
+              <div className="text-[11.5px] text-g500">This sample has no product rows — edit its Rate in the sample form.</div>
+            ) : products.map((p, i) => (
+              <div key={p.id || i} className="grid grid-cols-[1fr_130px_110px] gap-2 items-center max-md:grid-cols-[1fr_1fr]">
+                <div className="text-[11.5px] min-w-0 max-md:col-span-2"><span className="font-semibold text-blk">{p.name || '—'}</span>
+                  <span className="text-g500"> · {p.qty} {p.unit}</span></div>
+                <input type="number" min="0" step="any" value={rates[i] ?? ''} placeholder="Rate ₹ / unit"
+                  onChange={e => setRates(r => r.map((v, k) => k === i ? e.target.value : v))} className={inputCls} />
+                <div className="text-right font-mono text-[11.5px] text-g700">₹ {fmtINR(p.qty * (parseFloat(rates[i] ?? '') || 0))}</div>
+              </div>
+            ))}
+            <div className="grid grid-cols-3 gap-2 max-md:grid-cols-2">
+              <label className="block"><div className={lbl}>Sample Cost ₹</div>
+                <input type="number" min="0" step="any" value={pi.cost} placeholder="0" onChange={e => setPi(v => ({ ...v, cost: e.target.value }))} className={inputCls} /></label>
+              <label className="block"><div className={lbl}>PI Date</div>
+                <input type="date" value={pi.piDate} onChange={e => setPi(v => ({ ...v, piDate: e.target.value }))} className={inputCls} /></label>
+              <label className="block"><div className={lbl}>Validity</div>
+                <input value={pi.piValidity} placeholder="3 DAYS" onChange={e => setPi(v => ({ ...v, piValidity: e.target.value }))} className={inputCls} /></label>
+              <label className="block"><div className={lbl}>GST Type</div>
+                <select value={pi.gstType} onChange={e => setPi(v => ({ ...v, gstType: e.target.value }))} className={inputCls}>
+                  <option value="IGST">IGST</option><option value="CGST_SGST">CGST + SGST</option>
+                </select></label>
+              <label className="block"><div className={lbl}>GST %</div>
+                <input type="number" min="0" step="any" value={pi.gstRate} placeholder="18" onChange={e => setPi(v => ({ ...v, gstRate: e.target.value }))} className={inputCls} /></label>
+            </div>
+            <div className="border border-g200 rounded-[3px] bg-g50 p-[8px_10px] text-[11.5px] max-md:text-[12.5px]">
+              <div className="flex justify-between"><span className="text-g600">Subtotal</span><span className="font-mono">₹ {fmtINR(piSubtotal)}</span></div>
+              <div className="flex justify-between"><span className="text-g600">{pi.gstType === 'CGST_SGST' ? 'CGST + SGST' : 'IGST'} @ {piGstPct}%</span><span className="font-mono">₹ {fmtINR(piGst)}</span></div>
+              <div className="flex justify-between pt-1 mt-1 border-t border-g200 font-semibold text-blk"><span>Total</span><span className="font-mono">₹ {fmtINR(piSubtotal + piGst)}</span></div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap max-md:flex-col max-md:items-stretch">
+              <button type="button" disabled={!piChanged || noProductRows} onClick={() => onSavePI(piEdit())} className={btnDark}>Save Rate / PI</button>
+              <button type="button" disabled={!hasRate || noProductRows} title={hasRate ? 'Save, then download the PI as PDF' : 'Add a rate to make a PI'}
+                onClick={async () => { if (await savePiFirst()) await onMakePI('pdf'); }} className={btnDark}>PI PDF</button>
+              <button type="button" disabled={!hasRate || noProductRows} title={hasRate ? 'Save, then download the PI as DOCX' : 'Add a rate to make a PI'}
+                onClick={async () => { if (await savePiFirst()) await onMakePI('docx'); }} className={btnDark}>PI DOCX</button>
+              <button type="button" disabled={!hasRate || noProductRows} title={hasRate ? 'Save, then email only the PI (does not mark Dispatched)' : 'Add a rate to make a PI'}
+                onClick={async () => { if (await savePiFirst()) onEmailPI(); }}
+                className="text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-red-mrt text-white hover:bg-red-h transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[11px] max-md:text-[13.5px]">Email PI</button>
+            </div>
+            {sample.pi_email_sent_at && <div className="text-[11px] text-[#0B5C2A]">PI emailed {fmtWhen(sample.pi_email_sent_at)}</div>}
+            {!canS06 && <span className="text-[11px] text-g500">Only {samplingStepLoginsText(6)} can edit.</span>}
+          </fieldset>
+        )}
+
+        {/* S07: Dispatch Date (required for S07) + Sent By */}
+        {def.no === 7 && (
+          <fieldset disabled={!canS07 || busy} className="ml-[26px] mt-2 border border-g200 rounded-[4px] p-2.5 bg-white flex flex-col gap-2 min-w-0">
+            <div className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+              <label className="block"><div className={lbl}>Dispatch Date <span className="text-red-mrt">*</span></div>
+                <input type="date" value={dispatch.sentDate} onChange={e => setDispatch(v => ({ ...v, sentDate: e.target.value }))} className={inputCls} /></label>
+              <div><div className={lbl}>Sent By</div>
+                <div className="bg-white border border-g300 rounded-[3px] p-[5px_8px] focus-within:border-red-mrt">
+                  <OptionSearch options={SAMPLING_SENT_BY_OPTIONS} value={dispatch.sentBy} onChange={v => setDispatch(d => ({ ...d, sentBy: v }))}
+                    placeholder="Pick or type a name" freeText />
+                </div></div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button type="button" disabled={!dispatchChanged || !dispatch.sentDate} onClick={() => onSaveDispatch(dispatch)} className={btnDark}>Save Dispatch Date / Sent By</button>
+              {sample.sent_date
+                ? <span className="text-[11px] text-g500">Follow-up due {sample.followup_due || '—'} (Dispatch Date + 3 days)</span>
+                : <span className="text-[11px] text-amber-700">Not saved yet — S07 needs a saved Dispatch Date.</span>}
+            </div>
+            {!canS07 && <span className="text-[11px] text-g500">Only {samplingStepLoginsText(7)} can edit.</span>}
+          </fieldset>
+        )}
+
+        {/* S08: Courier + Tracking ID (required for S08) */}
         {def.no === 8 && (
-          <div className="ml-[26px] mt-2 border border-g200 rounded-[4px] p-2.5 bg-white flex flex-col gap-1.5">
-            <div className={lbl}>Tracking ID</div>
-            <div className="flex items-center gap-2 max-md:flex-col max-md:items-stretch">
-              <input value={tracking} onChange={e => setTracking(e.target.value)} disabled={!canS08 || busy} placeholder="AWB / Tracking ID" className={`${inputCls} max-w-[260px] max-md:max-w-none`} />
-              <button type="button" disabled={!canS08 || busy || !trackingChanged} onClick={() => onSaveTracking(tracking)} className={btnDark}>Save Tracking ID</button>
+          <fieldset disabled={!canS08 || busy} className="ml-[26px] mt-2 border border-g200 rounded-[4px] p-2.5 bg-white flex flex-col gap-1.5 min-w-0">
+            <div className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+              <label className="block"><div className={lbl}>Courier</div>
+                <input value={courier} onChange={e => setCourier(e.target.value)} placeholder="Blue Dart, DTDC, India Post..." className={inputCls} /></label>
+              <label className="block"><div className={lbl}>Tracking ID <span className="text-red-mrt">*</span></div>
+                <input value={tracking} onChange={e => setTracking(e.target.value)} placeholder="AWB / Tracking ID" className={inputCls} /></label>
+            </div>
+            <div>
+              <button type="button" disabled={!trackingChanged} onClick={() => onSaveTracking(tracking, courier)} className={btnDark}>Save Courier / Tracking ID</button>
             </div>
             {!canS08 && <span className="text-[11px] text-g500">Only {samplingStepLoginsText(8)} can edit.</span>}
-          </div>
+          </fieldset>
+        )}
+
+        {/* S10: POD upload */}
+        {def.no === 10 && (
+          <fieldset disabled={!canS10 || busy} className="ml-[26px] mt-2 border border-g200 rounded-[4px] p-2.5 bg-white flex flex-col gap-1.5 min-w-0">
+            <div className={lbl}>POD (proof of delivery)</div>
+            <div className="text-[11.5px] truncate">{sample.pod_file
+              ? <a href={sample.pod_file} target="_blank" rel="noopener noreferrer" className="text-red-mrt underline">{decodeURIComponent(podName)}</a>
+              : <span className="text-g400">No POD yet</span>}</div>
+            <div className="flex items-center gap-2 max-md:flex-col max-md:items-stretch">
+              <input type="file" accept=".pdf,.jpeg,.jpg,.png" onChange={e => setPodFile(e.target.files?.[0] || null)} className="text-[11px] w-full disabled:opacity-50" />
+              <button type="button" disabled={!podFile} onClick={async () => { if (podFile && await onSavePod(podFile)) setPodFile(null); }} className={`${btnDark} shrink-0`}>
+                {sample.pod_file ? 'Replace POD' : 'Upload POD'}</button>
+            </div>
+            {!canS10 && <span className="text-[11px] text-g500">Only {samplingStepLoginsText(10)} can edit.</span>}
+          </fieldset>
+        )}
+
+        {/* S11: Feedback — the same fields as Record Feedback */}
+        {def.no === 11 && (
+          <fieldset disabled={!canS11 || busy} className="ml-[26px] mt-2 border border-g200 rounded-[4px] p-2.5 bg-white flex flex-col gap-2 min-w-0">
+            <div className={lbl}>Feedback — Outcome</div>
+            <div className="grid grid-cols-3 gap-2">
+              {FEEDBACK_OUTCOMES.map(o => (
+                <button key={o.value} type="button" onClick={() => setOutcome(o.value)}
+                  className={`px-2 py-2 border rounded-[5px] text-[11px] font-bold tracking-wide transition-all disabled:opacity-60 max-md:text-[12.5px] max-md:py-3 ${outcome === o.value ? o.on : o.off}`}>{o.label}</button>
+              ))}
+            </div>
+            <label className="block"><div className={lbl}>Notes</div>
+              <textarea value={fbNotes} onChange={e => setFbNotes(e.target.value)} rows={3} placeholder="Customer feedback, test results, observations..."
+                className={`${inputCls} resize-none`} /></label>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button type="button" disabled={!outcome || (outcome === (sample.outcome || null) && fbNotes.trim() === (sample.notes || '').trim())}
+                onClick={() => outcome && onSaveFeedback({ outcome, notes: fbNotes })} className={btnDark}>Save Feedback</button>
+              {sample.outcome && <span className="text-[11px] text-g500">Saved: {FEEDBACK_OUTCOMES.find(o => o.value === sample.outcome)?.label || sample.outcome}</span>}
+            </div>
+            {!canS11 && <span className="text-[11px] text-g500">Only {samplingStepLoginsText(11)} can edit.</span>}
+          </fieldset>
         )}
       </div>
     );

@@ -34,6 +34,39 @@ export function isSampleOnBoard(s: { cust?: string | null; created_at?: string |
   return ms(s.created_at) >= ms(GO_LIVE_DATE);
 }
 
+// ── Slim "Log New Sample" form (Phase 6, user decision 2026-12-11) ────────
+// A NEW sample that will be on the board asks only for the S01 details
+// (Customer, Linked Ref, products: name / unit / qty / no. of pkg, Remarks);
+// every other detail is entered at its own step in the drawer. Same switch as
+// the board: test mode → only TEST_CUSTOMER_NAME; after go-live → every new
+// sample (it is created now, so after GO_LIVE_DATE). Edit always keeps the
+// full form, and so does every sample the board does not show.
+export function isSlimNewSampleForm(cust: string | null | undefined): boolean {
+  return isSampleOnBoard({ cust, created_at: new Date().toISOString() });
+}
+
+// ── Step inputs in the drawer (Phase 6) ───────────────────────────────────
+/** S07 Sent By — the form's two names + the sheet's "Courier/Kiran/Sunny/Sachin". Any name can still be typed. */
+export const SAMPLING_SENT_BY_OPTIONS = ['Nimisha Pawar', 'Ruby B', 'Courier', 'Kiran', 'Sunny', 'Sachin'];
+/** Follow-up Due = Dispatch Date + 3 days — the same rule as the sample form. */
+export const FOLLOWUP_DAYS = 3;
+export function followupDueFor(dispatchDate: string): string {
+  const d = new Date(`${dispatchDate}T00:00:00`);
+  d.setDate(d.getDate() + FOLLOWUP_DAYS);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+/**
+ * The only step inputs that block marking a step "Yes" (user, 2026-12-11):
+ * S07 needs a saved Dispatch Date, S08 a saved Tracking ID. Returns the
+ * message to show, or '' when the step can be marked.
+ */
+export function stepRequirementMissing(stepNo: number, s: { sent_date?: string | null; tracking_number?: string | null }): string {
+  if (stepNo === 7 && !(s.sent_date || '').trim()) return 'Save a Dispatch Date first.';
+  if (stepNo === 8 && !(s.tracking_number || '').trim()) return 'Save a Tracking ID first.';
+  return '';
+}
+
 // ── The 11 steps (exactly as in the sheet) ────────────────────────────────
 export type SamplingStepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 /** Board column: S01–S11, or 12 = Done. */

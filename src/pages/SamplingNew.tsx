@@ -14,6 +14,7 @@ import { SampleEmailModal, type SampleEmailCoa } from '../components/SampleEmail
 import { OptionSearch } from '../components/OptionSearch';
 import { logActivity } from '../lib/activityLog';
 import { runSamplePI, buildSamplePIData } from '../lib/samplePI';
+import { isSlimNewSampleForm, followupDueFor } from '../lib/samplingFlow';
 
 // Form → Preview, same flow and stepper as the Order form (NewOrder.tsx).
 const STEPS = ['Form', 'Preview'];
@@ -151,6 +152,12 @@ export function SamplingNew() {
   // The internal id only for a loaded row with an empty sample_no.
   const shownSampleNo = sampleNo.trim() || (originalRow ? editId ?? '' : '');
 
+  // Phase 6 (Sampling FMS): a NEW sample that goes on the board gets the slim
+  // form — S01 details only; the rest is entered at its step in the board's
+  // drawer. Test mode: only ZZ TEST CUSTOMER. Edit and every other customer
+  // keep the full form exactly as before.
+  const slim = !editId && isSlimNewSampleForm(cust);
+
   // Load existing record (samples row + sample_products rows) in edit mode
   useEffect(() => {
     if (!editId) return;
@@ -274,7 +281,7 @@ export function SamplingNew() {
 
     // Upload shared POD
     let podUrl: string | null = editId ? existingPodUrl : null;
-    if (podFile) {
+    if (podFile && !slim) {
       const ext = podFile.name.split('.').pop() || 'bin';
       const { data: url } = await uploadPublicFile('sample-attachments', `${sampleId}/pod.${ext}`, podFile);
       podUrl = url ?? null;
@@ -286,6 +293,13 @@ export function SamplingNew() {
 
     // Upload per-product COAs and build sample_products rows
     const savedProductRows = await Promise.all(products.map(async (prod, idx) => {
+      // Slim form: Lot no / COA (S03) and Rate (S06) are entered in the drawer.
+      if (slim) return {
+        sample_id: sampleId, product_name: prod.name.trim() || null, grade: prod.grade.trim() || null,
+        lot_no: null, coa_url: null, coa_file_name: null,
+        quantity: parseFloat(prod.quantity) || 0, unit: prod.unit, rate: null,
+        no_of_pkg: prod.noOfPkg.trim() || 'ONE', sort_order: idx + 1,
+      };
       let coaUrl: string | null = prod.existingCoaUrl;
       // Original file name of the COA: the new upload's name, else the saved
       // one (kept while the COA is not replaced), cleared with the COA.
@@ -359,6 +373,22 @@ export function SamplingNew() {
       gst_type:        gstType,
       gst_rate:        gstRate.trim() === '' ? 18 : (parseFloat(gstRate) || 0),
       updated_at:      new Date().toISOString(),
+      // Slim form: these are entered at their steps (S06 / S07 / S08 / S10).
+      // Dispatch Date stays empty until S07; Follow-up Due is filled as the
+      // full form's default (today + 3) and moves to Dispatch Date + 3 at S07.
+      // PI fields get the full form's defaults (GST type from the customer).
+      ...(slim ? {
+        sent_date:       null,
+        followup_due:    followupDueFor(today),
+        courier_details: null,
+        tracking_number: null,
+        pod_file:        null,
+        cost:            0,
+        sent_by:         null,
+        pi_date:         today,
+        pi_validity:     '3 DAYS',
+        gst_rate:        18,
+      } : {}),
     };
 
     let error: any;
@@ -599,7 +629,15 @@ export function SamplingNew() {
           {/* LEFT — main form sections */}
           <div className="flex flex-col gap-[14px]">
 
+            {slim && (
+              <div className="bg-amber-50 border border-amber-200 rounded-[3px] p-[10px_14px] text-[11.5px] text-amber-800 max-md:text-[12.5px]">
+                This sample goes on the <b>Sampling Board</b>: enter only the request here. Lot / COA (S03), Rate &amp; PI (S06),
+                Dispatch Date &amp; Sent By (S07), Courier &amp; Tracking (S08), POD (S10) and Feedback (S11) are entered at their step on the board.
+              </div>
+            )}
+
             {/* DISPATCH INFORMATION */}
+            {!slim && (
             <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
               <div className={sectionHeaderCls}>Dispatch Information</div>
               <div className="grid grid-cols-2 gap-[12px] max-md:grid-cols-1">
@@ -673,6 +711,7 @@ export function SamplingNew() {
                 </div>
               </div>
             </div>
+            )}
 
             {/* CUSTOMER & CONTACT */}
             <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
@@ -704,7 +743,7 @@ export function SamplingNew() {
                     );
                   })()}
                 </div>
-                <div>
+                <div className={slim ? 'hidden' : undefined}>
                   <label className={labelCls}>Sent By</label>
                   <div className="bg-white border border-g300 rounded-[3px] p-[8px_10px] focus-within:border-red-mrt focus-within:ring-[3px] focus-within:ring-red-lt transition-all">
                     <OptionSearch
@@ -776,7 +815,7 @@ export function SamplingNew() {
                           written back unchanged on Save, never shown. */}
 
                       {/* LOT NO */}
-                      <div>
+                      <div className={slim ? 'hidden' : undefined}>
                         <label className={labelCls}>Lot No</label>
                         <input type="text" value={prod.lotNo}
                           onChange={e => updateProduct(idx, { lotNo: e.target.value })}
@@ -784,7 +823,7 @@ export function SamplingNew() {
                       </div>
 
                       {/* COA */}
-                      <div>
+                      <div className={slim ? 'hidden' : undefined}>
                         <label className={labelCls}>COA</label>
                         <div className="flex items-center gap-1.5">
                           <input type="file" id={`coa-upload-${idx}`} className="hidden"
@@ -846,7 +885,7 @@ export function SamplingNew() {
                       </div>
 
                       {/* RATE */}
-                      <div>
+                      <div className={slim ? 'hidden' : undefined}>
                         <label className={labelCls}>Rate (₹)</label>
                         <input type="number" value={prod.rate}
                           onChange={e => updateProduct(idx, { rate: e.target.value })}
@@ -863,7 +902,7 @@ export function SamplingNew() {
 
                     </div>
 
-                    {(parseFloat(prod.rate) || 0) > 0 && (
+                    {!slim && (parseFloat(prod.rate) || 0) > 0 && (
                       <div className="mt-[10px] text-[11px] text-g600 max-md:text-[12.5px]">
                         Amount: <span className="font-mono font-semibold text-blk">₹ {fmtINR(lineAmount(prod))}</span>
                       </div>
@@ -884,6 +923,7 @@ export function SamplingNew() {
             </div>
 
             {/* PROFORMA INVOICE — Phase 1: inputs only (no PDF / email yet) */}
+            {!slim && (
             <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
               <div className={sectionHeaderCls}>Proforma Invoice</div>
               <div className="grid grid-cols-2 gap-[12px] max-md:grid-cols-1">
@@ -929,6 +969,7 @@ export function SamplingNew() {
                 Fill Rate in products to generate a Proforma Invoice.
               </div>
             </div>
+            )}
 
             {/* TECHNICAL SPECS / REMARKS */}
             <div className="bg-white border border-g200 p-[18px_20px] max-md:p-4">
@@ -1009,7 +1050,56 @@ export function SamplingNew() {
         </>)}
 
         {/* ══ STEP 2: Preview ══ (same cards as the Order preview) */}
-        {step === 2 && previewPI && (() => {
+        {/* Slim Preview (board sample): the request only — no dispatch / PI cards. */}
+        {step === 2 && slim && (
+          <div className="space-y-[12px]">
+            <div className="grid grid-cols-2 gap-[12px] max-md:grid-cols-1">
+              <div className="bg-white border border-g200 rounded-[3px] p-4">
+                <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-red-mrt pb-2 border-b border-g200 mb-3">Sample Info</div>
+                <div className="space-y-1.5 text-[12px]">
+                  <div className="flex justify-between gap-3"><span className="text-g500">Sample No</span><span className="font-mono font-bold text-blk">{shownSampleNo || <span className="text-g400 font-normal">Generated on save</span>}</span></div>
+                  {canSeeEnqQuote && <div className="flex justify-between gap-3"><span className="text-g500">Linked Ref</span><span className="font-mono">{linkedRef.trim() || '—'}</span></div>}
+                  <div className="flex justify-between gap-3"><span className="text-g500">Status</span><span className="font-bold uppercase text-[10px] px-2 py-0.5 bg-g100 rounded">{statusLabel}</span></div>
+                </div>
+              </div>
+              <div className="bg-white border border-g200 rounded-[3px] p-4">
+                <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-red-mrt pb-2 border-b border-g200 mb-3">Customer</div>
+                <div className="text-[12px] space-y-1">
+                  <div className="font-bold text-[14px] text-blk">{cust.trim() || '—'}</div>
+                  {previewEmail && <div className="text-g400 text-[11px] break-all">{previewEmail}</div>}
+                  {previewAddress && <div className="text-g400 text-[11px] mt-1 border-t border-g100 pt-1 whitespace-pre-line">{previewAddress}</div>}
+                </div>
+              </div>
+            </div>
+            <div className="bg-white border border-g200 rounded-[3px]">
+              <div className="p-[11px_16px] border-b border-g200">
+                <span className="font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-g600">{products.length} Product{products.length !== 1 ? 's' : ''}</span>
+              </div>
+              <div className="overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <tbody>
+                  {products.map((p, i) => (
+                    <tr key={i} className="border-b border-g200 last:border-0">
+                      <td className="px-4 py-2 font-mono text-g400 text-[10px] w-8">{i + 1}</td>
+                      <td className="px-4 py-2 text-blk">{p.name || <span className="text-g300 italic">No product</span>}</td>
+                      <td className="px-4 py-2 text-g500 text-right w-28 whitespace-nowrap">{p.quantity || '0'} {p.unit}</td>
+                      <td className="px-4 py-2 text-g500 text-right w-32 whitespace-nowrap">Pkg: {p.noOfPkg.trim() || 'ONE'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+            </div>
+            {notes.trim() && (
+              <div className="bg-white border border-g200 rounded-[3px] p-4">
+                <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-red-mrt pb-2 border-b border-g200 mb-3">Technical Specs / Remarks</div>
+                <div className="text-[12px] text-blk whitespace-pre-line">{notes.trim()}</div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 2 && !slim && previewPI && (() => {
           // PI rows are the products with a rate, in order — pair them back up.
           let piRow = 0;
           const lines = products.map(p => ((parseFloat(p.rate) || 0) > 0 ? previewPI.rows[piRow++] : null));
@@ -1114,6 +1204,7 @@ export function SamplingNew() {
                 <svg viewBox="0 0 16 16" width="12" height="12" className="fill-current"><path d="M4 2v12h8V6l-4-4H4zm1 1h2v3h2V3h1.172L11 3.828V13H5V3zm2 6v3h2v-3H7z" /></svg>
                 {saving && piBusy === null ? 'Saving...' : (editId ? 'Save Amendments' : 'Save Sample')}
               </button>
+              {!slim && (<>
               <button type="button" onClick={() => handleMakePI('pdf')} disabled={saving || piBusy !== null || !canMakePI}
                 title={canMakePI ? 'Save, then download the Proforma Invoice as PDF' : 'Add a rate to make a PI'}
                 className="bg-g700 text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-blk disabled:opacity-50 flex items-center gap-2">
@@ -1131,6 +1222,7 @@ export function SamplingNew() {
                 <svg viewBox="0 0 16 16" width="12" height="12" className="fill-current"><path d="M2 4h12v8H2zM3 5l5 3.5L13 5v-.5L8 8 3 4.5V5z" /></svg>
                 Email to Client
               </button>
+              </>)}
               <div className="h-5 w-px bg-g200" />
               <button type="button" onClick={() => navigate('/sampling')} disabled={saving} className="bg-white border border-g300 text-g600 font-mono text-[10px] font-bold tracking-widest uppercase px-[16px] py-[9px] rounded-[3px] hover:bg-g50 disabled:opacity-50">
                 Cancel
