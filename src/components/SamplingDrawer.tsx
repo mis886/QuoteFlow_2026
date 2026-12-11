@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Loader2, Undo2, X } from 'lucide-react';
+import { Check, Loader2, Pencil, Trash2, Undo2, X } from 'lucide-react';
 import { fmtIST, doerLabel, localDateStr } from '../lib/utils';
 import { OptionSearch } from './OptionSearch';
 import { Button } from './ui';
@@ -31,7 +31,8 @@ const fmtWhen = (iso?: string | null) => {
 const lbl = 'font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-0.5 max-md:text-[10.5px]';
 const inputCls = 'w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] p-[5px_8px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 disabled:text-g500 max-md:text-[16px] max-md:min-h-[44px]';
 const btnDark = 'text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-blk text-white hover:bg-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[11px] max-md:text-[13.5px]';
-const btnLight = 'text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-white text-blk border border-g300 hover:bg-g100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[11px] max-md:text-[13.5px]';
+const iconBtn = 'inline-flex items-center justify-center w-[24px] h-[22px] rounded-[4px] border border-g200 text-g500 hover:text-blk hover:bg-g100 transition-colors disabled:opacity-50 disabled:cursor-wait max-md:w-10 max-md:h-10';
+const btnLight ='text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-white text-blk border border-g300 hover:bg-g100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[11px] max-md:text-[13.5px]';
 
 /** One product line of a sample, as the drawer shows / edits it. */
 export interface DrawerProduct { id?: string; name: string; qty: number; unit: string; lotNo: string; coaUrl: string; coaFileName: string; sortOrder: number; rate: number | null }
@@ -66,6 +67,17 @@ export interface DispatchEdit { sentDate: string; sentBy: string }
 /** S11 inputs — the same as Record Feedback. */
 export type FeedbackOutcome = 'approved' | 'rejected' | 'reformulation_needed';
 export interface FeedbackEdit { outcome: FeedbackOutcome; notes: string }
+/** ✏ Edit step: Status (S01 only changes), Actual (ISO), hold reason (if it was on hold). */
+export interface StepEdit { status: string; doneAt: string; holdReason: string }
+
+// datetime-local value in the browser's own time (IST here).
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const toLocalInput = (iso?: string) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
 
 const FEEDBACK_OUTCOMES: { value: FeedbackOutcome; label: string; on: string; off: string }[] = [
   { value: 'approved', label: '✓ Approved', on: 'bg-emerald-600 text-white border-emerald-600', off: 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:border-emerald-400' },
@@ -87,7 +99,7 @@ function Info({ label, children, wide }: { label: string; children: React.ReactN
 }
 
 export function SamplingDrawer({ sample, card, customers, roster, userEmail, busy, onClose, onMark, onMarkS09Manual, onUndo, onSaveLotCoa, onSaveTracking,
-  onSavePI, onMakePI, onEmailPI, onSaveDispatch, onSavePod, onSaveFeedback, onHold, onResume, onUndoHold, onEdit, canDelete, onDelete }: {
+  onSavePI, onMakePI, onEmailPI, onSaveDispatch, onSavePod, onSaveFeedback, onHold, onResume, onUndoHold, onEdit, canDelete, onDelete, onEditStep, canDeleteSteps, onDeleteStep }: {
   sample: BoardSample;
   card: SamplingCard;
   customers: Customer[];
@@ -110,6 +122,11 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   /** Header Delete — the List's Delete; mis@ / shishir@ only (as Dispatch). */
   canDelete: boolean;
   onDelete: () => Promise<void>;
+  /** ✏ Edit step — returns '' when saved, else the error to show. */
+  onEditStep: (stepNo: number, ed: StepEdit) => Promise<string>;
+  /** 🗑 Delete step (and every later step) — mis@ / shishir@ only. */
+  canDeleteSteps: boolean;
+  onDeleteStep: (stepNo: number) => Promise<void>;
   onSaveLotCoa: (edits: LotCoaEdit[]) => Promise<void>;
   onSaveTracking: (tracking: string, courier: string) => Promise<boolean>;
   onSavePI: (ed: PiEdit) => Promise<boolean>;
@@ -157,6 +174,29 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   useEffect(() => { setHoldAsk(false); setHoldReason(''); }, [card.column, card.onHold, sample.id]);
   const saveHold = (stepNo: number) => runLocked('hold', async () => {
     if (await onHold(stepNo, holdReason)) { setHoldAsk(false); setHoldReason(''); }
+  });
+
+  // ✏ Edit step box (one step at a time).
+  const [editNo, setEditNo] = useState<number | null>(null);
+  const [edStatus, setEdStatus] = useState('');
+  const [edAt, setEdAt] = useState('');
+  const [edReason, setEdReason] = useState('');
+  const [edErr, setEdErr] = useState('');
+  useEffect(() => { setEditNo(null); }, [sample.id]);
+  const openEdit = (r: SamplingStepRow) => {
+    setEditNo(r.def.no); setEdErr('');
+    setEdStatus(r.status || ''); setEdAt(toLocalInput(r.doneAt)); setEdReason(r.record?.holdReason || '');
+  };
+  const saveEdit = (r: SamplingStepRow) => runLocked('edit', async () => {
+    let doneAt = '';
+    if (r.state === 'done') {
+      if (!edAt) { setEdErr('Enter the Actual date & time.'); return; }
+      const d = new Date(edAt);
+      if (Number.isNaN(d.getTime())) { setEdErr('Enter the Actual date & time.'); return; }
+      doneAt = d.toISOString();
+    }
+    const err = await onEditStep(r.def.no, { status: edStatus, doneAt, holdReason: edReason });
+    if (err) setEdErr(err); else setEditNo(null);
   });
 
   // S03: Lot no + COA per product. S08: Tracking ID.
@@ -223,6 +263,8 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
     const delay = r.delayMs === undefined ? '' : fmtDelay(r.delayMs);
     // S07 / S08: the saved Dispatch Date / Tracking ID must exist before "Yes".
     const missing = isCur ? stepRequirementMissing(def.no, sample) : '';
+    // A saved row behind the step: done, or the open hold.
+    const hasRow = !!r.record && (r.state === 'done' || !!r.onHold);
     return (
       <div key={def.no} className={`py-2.5 border-b border-g100 last:border-b-0 ${isCur ? 'bg-red-lt -mx-4 px-4' : ''}`}>
         <div className="flex items-center gap-2">
@@ -231,18 +273,32 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
             : <span className={`w-[18px] h-[18px] rounded-full inline-block shrink-0 ${isCur ? 'border-[2.5px] border-red-mrt bg-white' : 'border-2 border-g300 bg-white'}`} />}
           <span className="font-mono text-[10px] font-bold tracking-[1px] text-red-mrt shrink-0 max-md:text-[11px]">{def.code}</span>
           <span className={`text-[12.5px] font-semibold max-md:text-[13.5px] ${r.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{def.what}</span>
-          {isCur && (r.onHold
-            ? <span className="ml-auto text-[10px] font-semibold text-[#B45309] shrink-0 max-md:text-[12px]">On hold</span>
-            : <span className="ml-auto text-[10px] font-semibold text-red-mrt shrink-0 max-md:text-[12px]">Current</span>)}
-          {/* ↶ Undo step — the last done step only; not while the next step is
-              on hold (undo the hold first, as Dispatch's last-click undo). */}
-          {last && last.def.no === def.no && !card.onHold && canClickSamplingStep(userEmail, def.no) && (
-            <button type="button" disabled={busy || !!marking} onClick={() => onUndo(r)}
-              title={r.record?.holdAt ? `Undo ${def.code}: remove its "Yes" — it goes back On hold` : `Undo ${def.code}: delete its Status and Actual`}
-              className="ml-auto inline-flex items-center gap-1 text-[12px] font-bold text-white bg-red-mrt border border-red-mrt rounded-[4px] px-2.5 py-[3px] hover:bg-red-h disabled:opacity-50 disabled:cursor-wait shrink-0 max-md:h-10 max-md:px-3 max-md:text-[13px]">
-              <Undo2 size={12} /> Undo step
-            </button>
-          )}
+          <div className="ml-auto flex items-center gap-1.5 shrink-0">
+            {isCur && (r.onHold
+              ? <span className="text-[10px] font-semibold text-[#B45309] max-md:text-[12px]">On hold</span>
+              : <span className="text-[10px] font-semibold text-red-mrt max-md:text-[12px]">Current</span>)}
+            {/* ✏ Edit step — done / on-hold steps; the step's own logins + mis@/shishir@. */}
+            {hasRow && canClickSamplingStep(userEmail, def.no) && (
+              <button type="button" disabled={busy || !!marking} onClick={() => (editNo === def.no ? setEditNo(null) : openEdit(r))}
+                title={`Edit ${def.code}`} aria-label={`Edit ${def.code}`}
+                className={`${iconBtn} ${editNo === def.no ? 'bg-g100 text-blk' : ''}`}><Pencil size={12} /></button>
+            )}
+            {/* 🗑 Delete step (and all later steps) — mis@ / shishir@ only. */}
+            {hasRow && canDeleteSteps && (
+              <button type="button" disabled={busy || !!marking} onClick={() => onDeleteStep(def.no)}
+                title={`Delete ${def.code} and every step after it`} aria-label={`Delete ${def.code}`}
+                className={`${iconBtn} hover:text-red-600 hover:border-red-300`}><Trash2 size={12} /></button>
+            )}
+            {/* ↶ Undo step — the last done step only; not while the next step is
+                on hold (undo the hold first, as Dispatch's last-click undo). */}
+            {last && last.def.no === def.no && !card.onHold && canClickSamplingStep(userEmail, def.no) && (
+              <button type="button" disabled={busy || !!marking} onClick={() => onUndo(r)}
+                title={r.record?.holdAt ? `Undo ${def.code}: remove its "Yes" — it goes back On hold` : `Undo ${def.code}: delete its Status and Actual`}
+                className="inline-flex items-center gap-1 text-[12px] font-bold text-white bg-red-mrt border border-red-mrt rounded-[4px] px-2.5 py-[3px] hover:bg-red-h disabled:opacity-50 disabled:cursor-wait max-md:h-10 max-md:px-3 max-md:text-[13px]">
+                <Undo2 size={12} /> Undo step
+              </button>
+            )}
+          </div>
         </div>
         <div className="ml-[26px] text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">
           Who: {def.who} · How: {def.how} · Time limit: {def.limitLabel}
@@ -256,6 +312,48 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
               ? <div className="font-semibold text-[#B45309]">On hold</div>
               : <div className={`font-mono ${r.late ? 'text-[#9A0000] font-bold' : 'text-g700'}`}>{delay || <span className="text-g300">—</span>}</div>}</div>
         </div>
+        {/* ✏ Edit step box */}
+        {editNo === def.no && hasRow && (
+          <div className="ml-[26px] mt-2 border border-g300 rounded-[4px] p-2.5 bg-g50 flex flex-col gap-2">
+            <div className={lbl}>Edit {def.code}</div>
+            {r.state === 'done' && (
+              <div className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+                <div>
+                  <div className={lbl}>Status</div>
+                  {def.no === 1 ? (
+                    <select value={edStatus} onChange={e => { setEdStatus(e.target.value); setEdErr(''); }} className={inputCls} disabled={!!marking}>
+                      {S01_STATUS_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  ) : (
+                    <div className="text-[12.5px] text-blk font-semibold py-[5px]">
+                      {r.status}{def.no === S09_STEP ? (isS09Auto(r) ? ' (automatic)' : ' (manual)') : ''}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className={lbl}>Actual date &amp; time</div>
+                  <input type="datetime-local" value={edAt} max={toLocalInput(new Date().toISOString())}
+                    onChange={e => { setEdAt(e.target.value); setEdErr(''); }} className={inputCls} disabled={!!marking} />
+                </div>
+              </div>
+            )}
+            {r.record?.holdAt && (
+              <div>
+                <div className={lbl}>Hold reason</div>
+                <input value={edReason} onChange={e => { setEdReason(e.target.value); setEdErr(''); }} maxLength={200} className={inputCls} disabled={!!marking} />
+              </div>
+            )}
+            <div className="text-[10.5px] text-g500 max-md:text-[12px]">The later steps' Planned and Time Delay are worked out again from the new Actual.</div>
+            {edErr && <div className="text-[11px] font-semibold text-red-700 max-md:text-[12px]">{edErr}</div>}
+            <div className="flex items-center gap-2 max-md:flex-col max-md:items-stretch">
+              <button type="button" disabled={busy || !!marking} onClick={() => saveEdit(r)} className={btnDark}>
+                {marking === 'edit' ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : `Save ${def.code}`}
+              </button>
+              <button type="button" disabled={!!marking} onClick={() => setEditNo(null)} className={btnLight}>Cancel</button>
+            </div>
+          </div>
+        )}
+
         {/* Hold details: while on hold, and kept on the step after Resume. */}
         {r.record?.holdAt && (
           <div className={`ml-[26px] mt-1.5 rounded-[4px] border px-2.5 py-1.5 text-[11.5px] max-md:text-[12.5px] ${r.onHold ? 'bg-[#FFF3E0] border-[#E9730C]/40 text-[#7A3E00]' : 'bg-g50 border-g200 text-g600'}`}>

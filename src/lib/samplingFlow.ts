@@ -166,6 +166,29 @@ export const mapSamplingStepFromDB = (r: any): SamplingStepRecord => ({
 // the Resume time (+ its time limit) — so a "Resume (Yes)" step shows
 // 00:00:00 and lateness from before the hold is dropped.
 export const HOLD_STATUS = 'On hold';
+
+// ── ✏ Edit step / 🗑 Delete step (2026-12-11) ─────────────────────────────
+// Edit: on a done or on-hold step, by the step's own logins (+ mis@/shishir@
+// — canClickSamplingStep). Delete: mis@ / shishir@ only; removes the step
+// AND every later step (sampling_steps rows only), so order + times stay right.
+export const canDeleteSamplingSteps = (email: string | null | undefined) =>
+  SAMPLING_ALL_STEPS_EMAILS.includes((email ?? '').trim().toLowerCase());
+
+/**
+ * Allowed range for a done step's new Actual: not before the previous step's
+ * Actual (S01: the sample's created time), not after the next done step's
+ * Actual, never in the future. Returns the error to show, or '' when OK.
+ */
+export function stepActualError(rows: SamplingStepRow[], stepNo: number, newIso: string, createdAt: string | null | undefined, now: number): string {
+  const t = ms(newIso);
+  if (Number.isNaN(t)) return 'Enter the Actual date & time.';
+  if (t > now) return 'Actual can’t be in the future.';
+  const prev = stepNo === 1 ? (createdAt || undefined) : rows.find(r => r.def.no === stepNo - 1)?.doneAt;
+  if (prev && t < Math.floor(ms(prev) / 60000) * 60000) return `Actual can’t be before ${stepNo === 1 ? 'the sample was created' : `S${String(stepNo - 1).padStart(2, '0')}'s Actual`}.`;
+  const next = rows.find(r => r.def.no === stepNo + 1);
+  if (next?.state === 'done' && next.doneAt && t > ms(next.doneAt)) return `Actual can’t be after S${String(stepNo + 1).padStart(2, '0')}'s Actual.`;
+  return '';
+}
 export const isHoldRecord = (r: SamplingStepRecord | undefined) => !!r && r.status === HOLD_STATUS && !r.doneAt;
 
 // Timestamps arrive as "2026-09-26 05:27:07+00" or "…Z" — always compare as real times.

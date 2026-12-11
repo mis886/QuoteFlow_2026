@@ -11,10 +11,10 @@ import {
   buildSamplingCard, canClickSamplingStep, fmtDelay, isSampleOnBoard, lastDoneStep, mapSamplingStepFromDB,
   markableStep, sampleStepRows, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
   S09_STEP, S09_AUTO_DONE_BY, STATUS_YES, canMarkS09Manually, isS09Auto, s09EmailState,
-  followupDueFor, stepRequirementMissing, HOLD_STATUS,
+  followupDueFor, stepRequirementMissing, HOLD_STATUS, canDeleteSamplingSteps, stepActualError,
 } from '../lib/samplingFlow';
 import { runSamplePI } from '../lib/samplePI';
-import { SamplingDrawer, LotCoaEdit, PiEdit, DispatchEdit, FeedbackEdit, drawerProducts } from './SamplingDrawer';
+import { SamplingDrawer, LotCoaEdit, PiEdit, DispatchEdit, FeedbackEdit, StepEdit, drawerProducts } from './SamplingDrawer';
 import { SampleEmailModal } from './SampleEmailModal';
 
 // Sampling FMS board (?view=board) — same look as the Dispatch Board's List:
@@ -394,6 +394,101 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
       setNotice({ kind: 'ok', text: `Hold on ${def.code} undone.` });
     } catch (err: any) {
       setNotice({ kind: 'err', text: `Could not undo: ${err?.message || 'check your connection'}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ── ✏ Edit step ─────────────────────────────────────────────────────────
+  // A done step: Status (S01 Free/Paid; others stay "Yes"), Actual, and the
+  // hold reason if it was on hold. An on-hold step: the hold reason only.
+  // The later steps' Planned / Time Delay follow from the new Actual (they
+  // are worked out from the Actuals); their stored planned_at is refreshed too.
+  const editStep = async (s: BoardSample, stepNo: number, ed: StepEdit): Promise<string> => {
+    if (busy) return 'Busy — try again.';
+    if (!isSampleOnBoard(s)) return 'This sample is not on the board.';
+    if (!canClickSamplingStep(userEmail, stepNo)) return `Only ${samplingStepLoginsText(stepNo)} can edit ${samplingStepDef(stepNo).code}.`;
+    setBusy(true);
+    try {
+      const fresh = await freshRows(s);
+      const row = fresh.find(r => r.def.no === stepNo);
+      const rec = row?.record;
+      if (!row || !rec || (row.state !== 'done' && !row.onHold)) { await changedElsewhere(); return 'Changed on another screen.'; }
+      const def = row.def;
+      const patch: Record<string, any> = {};
+      const changes: string[] = [];
+      if (row.state === 'done') {
+        const status = stepNo === 1 ? ed.status : rec.status;
+        if (!statusOptionsFor(stepNo).includes(status)) return 'Pick a Status.';
+        const err = stepActualError(fresh, stepNo, ed.doneAt, s.created_at, Date.now());
+        if (err) return err;
+        if (status !== rec.status) { patch.status = status; changes.push(`Status ${rec.status} → ${status}`); }
+        const oldAt = rec.doneAt || '';
+        // The input has minutes only: changed = a different minute.
+        const minute = (iso: string) => Math.floor(new Date(iso).getTime() / 60000);
+        if (minute(ed.doneAt) !== minute(oldAt)) {
+          patch.done_at = new Date(ed.doneAt).toISOString();
+          // Resume (Yes) = done at the resume moment — keep them together.
+          if (rec.resumedAt) patch.resumed_at = patch.done_at;
+          changes.push(`Actual ${fmtStamp(oldAt)} → ${fmtStamp(patch.done_at)}`);
+        }
+      }
+      if (rec.holdAt) {
+        const why = ed.holdReason.trim();
+        if (!why) return 'The hold reason can’t be empty.';
+        if (why !== (rec.holdReason || '')) { patch.hold_reason = why; changes.push(`Hold reason "${rec.holdReason || ''}" → "${why}"`); }
+      }
+      if (!changes.length) return 'Nothing changed.';
+      const { data: updated, error } = await supabase.from('sampling_steps').update(patch).eq('id', rec.id).select('*');
+      if (error) throw error;
+      if (!updated?.length) { await changedElsewhere(); return 'Changed on another screen.'; }
+      logActivity({ module: 'sampling_steps', recordId: s.id, action: 'update', before: { ...rec }, after: updated[0],
+        recordLabel: `${sampleNoLabel(s)} · Edited ${def.code}: ${changes.join('; ')}` });
+      // Refresh the stored Planned of this step and the ones after it.
+      if (patch.done_at) {
+        const { data: all } = await supabase.from('sampling_steps').select('*').eq('sample_id', s.id);
+        const recs = (all || []).map(mapSamplingStepFromDB);
+        for (const r of sampleStepRows(s.created_at, recs, Date.now())) {
+          if (r.def.no < stepNo || !r.record || !r.plannedAt) continue;
+          if (r.record.plannedAt && Math.abs(new Date(r.record.plannedAt).getTime() - new Date(r.plannedAt).getTime()) < 1000) continue;
+          await supabase.from('sampling_steps').update({ planned_at: r.plannedAt }).eq('id', r.record.id);
+        }
+      }
+      await reloadSteps();
+      setNotice({ kind: 'ok', text: `${def.code} edited.` });
+      return '';
+    } catch (err: any) {
+      return `Could not save: ${err?.message || 'check your connection'}`;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ── 🗑 Delete step — mis@ / shishir@ only ──────────────────────────────
+  // Deletes this step's row AND every later step's row (sampling_steps only;
+  // the sample's own fields are never touched). This step is current again.
+  const deleteSteps = async (s: BoardSample, stepNo: number) => {
+    if (busy) return;
+    if (!isSampleOnBoard(s) || !canDeleteSamplingSteps(userEmail)) { setNotice({ kind: 'err', text: 'Only mis@ / shishir@ can delete steps.' }); return; }
+    const mine = records.filter(r => r.sampleId === s.id && r.stepNo >= stepNo).sort((a, b) => a.stepNo - b.stepNo);
+    if (!mine.some(r => r.stepNo === stepNo)) return;
+    const code = (n: number) => samplingStepDef(n).code;
+    const later = mine.filter(r => r.stepNo !== stepNo).map(r => code(r.stepNo));
+    const s09Note = mine.some(r => r.stepNo === S09_STEP) && !mine.some(r => r.stepNo === 8) && s.email_sent_at
+      ? `\n\nNote: Email to Client was already sent, so S09 will mark itself done again the next time the board is opened.` : '';
+    if (!window.confirm(`Delete ${code(stepNo)}${later.length ? ` and also ${later.join(', ')}` : ''}? This can't be undone.\n\n${code(stepNo)} becomes the current step again. Only the step records are removed — the sample's own details (lot, tracking, POD…) stay.${s09Note}`)) return;
+    setBusy(true);
+    try {
+      const { data: deleted, error } = await supabase.from('sampling_steps').delete().eq('sample_id', s.id).gte('step_no', stepNo).select('*');
+      if (error) throw error;
+      if (!deleted?.length) { await changedElsewhere(); return; }
+      const removed = [...deleted].sort((a: any, b: any) => a.step_no - b.step_no).map((r: any) => code(r.step_no));
+      logActivity({ module: 'sampling_steps', recordId: s.id, action: 'delete', before: { rows: deleted },
+        recordLabel: `${sampleNoLabel(s)} · Deleted steps: ${removed.join(', ')}` });
+      await reloadSteps();
+      setNotice({ kind: 'ok', text: `Deleted ${removed.join(', ')}. ${code(stepNo)} is the current step again.` });
+    } catch (err: any) {
+      setNotice({ kind: 'err', text: `Could not delete: ${err?.message || 'check your connection'}` });
     } finally {
       setBusy(false);
     }
@@ -811,6 +906,9 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
           onHold={(stepNo, reason) => holdStep(opened.sample, stepNo, reason)}
           onResume={stepNo => resumeStep(opened.sample, stepNo)}
           onUndoHold={stepNo => undoHold(opened.sample, stepNo)}
+          onEditStep={(stepNo, ed) => editStep(opened.sample, stepNo, ed)}
+          canDeleteSteps={canDeleteSamplingSteps(userEmail)}
+          onDeleteStep={stepNo => deleteSteps(opened.sample, stepNo)}
           onEdit={() => navigate(`/sampling/new?id=${encodeURIComponent(opened.sample.id)}&from=board`)}
           canDelete={canDelete && !!onDeleteSample}
           onDelete={async () => { if (onDeleteSample && await onDeleteSample(opened.sample.id)) setOpenId(null); }}
