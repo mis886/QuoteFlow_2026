@@ -72,15 +72,16 @@ export const samplingColumnLabel = (col: SamplingColumn) => col === SAMPLING_DON
 
 // ── Status dropdown ───────────────────────────────────────────────────────
 export const STATUS_YES = 'Yes';
-// TODO(user): the S01 list from the sheet. While empty, S01 cannot be marked.
-export const S01_STATUS_OPTIONS: string[] = [];
+// The S01 list, exactly as in the sheet (user, 2026-12-11). Only a label —
+// Free / Paid changes nothing else (no step is skipped; the sheet doesn't).
+export const S01_STATUS_OPTIONS: string[] = ['Free Sample', 'Paid Sample'];
 export const statusOptionsFor = (stepNo: number): string[] =>
   stepNo === 1 ? S01_STATUS_OPTIONS : [STATUS_YES];
 
 // ── Who can click which step (user decision 2026-12-11) ───────────────────
 // mis@ and shishir@ can click every step. Undo of a step = the same people
-// as that step. S01: sales@ too (2026-12-11), but S01 stays locked while
-// S01_STATUS_OPTIONS is empty. S09: decided in Phase 4 — mis@ / shishir@ only.
+// as that step. S01: sales@ too (2026-12-11). S09: decided in Phase 4 —
+// mis@ / shishir@ only until then.
 const DOMAIN = '@himalayaterpene.com';
 export const SAMPLING_ALL_STEPS_EMAILS = [`mis${DOMAIN}`, `shishir${DOMAIN}`];
 const CRM = [`sales${DOMAIN}`];
