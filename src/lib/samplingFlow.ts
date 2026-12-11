@@ -79,8 +79,8 @@ export const statusOptionsFor = (stepNo: number): string[] =>
 
 // ── Who can click which step (user decision 2026-12-11) ───────────────────
 // mis@ and shishir@ can click every step. Undo of a step = the same people
-// as that step. S01 and S09 have no own login in the user's list, so only
-// mis@ / shishir@ for now.
+// as that step. S01: sales@ too (2026-12-11), but S01 stays locked while
+// S01_STATUS_OPTIONS is empty. S09: decided in Phase 4 — mis@ / shishir@ only.
 const DOMAIN = '@himalayaterpene.com';
 export const SAMPLING_ALL_STEPS_EMAILS = [`mis${DOMAIN}`, `shishir${DOMAIN}`];
 const CRM = [`sales${DOMAIN}`];
@@ -88,7 +88,7 @@ const CRM = [`sales${DOMAIN}`];
 const QC: string[] = [];
 const MUM = [`mum${DOMAIN}`];
 export const SAMPLING_STEP_EMAILS: Record<SamplingStepNo, string[]> = {
-  1: [], 2: CRM, 3: CRM, 4: CRM, 5: QC, 6: CRM, 7: MUM, 8: MUM, 9: [], 10: CRM, 11: CRM,
+  1: CRM, 2: CRM, 3: CRM, 4: CRM, 5: QC, 6: CRM, 7: MUM, 8: MUM, 9: [], 10: CRM, 11: CRM,
 };
 export function canClickSamplingStep(email: string | null | undefined, stepNo: number): boolean {
   const e = (email ?? '').trim().toLowerCase();

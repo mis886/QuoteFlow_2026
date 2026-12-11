@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Plus, Search, FlaskConical, Clock, CheckCircle2, XCircle, X, Loader2 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { SamplingBoard } from '../components/SamplingBoard';
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { useAppStore } from '../store';
@@ -373,6 +374,14 @@ export function Sampling() {
   const [feedbackTarget, setFeedbackTarget] = useState<Sample | null>(null);
   const [tabFilter, setTabFilter] = useState<'all' | SampleStatus>('all');
   const tableScrollRef = useRef<HTMLDivElement>(null);
+  // List / Board toggle (Sampling FMS board, ?view=board). The list below is unchanged.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view: 'list' | 'board' = searchParams.get('view') === 'board' ? 'board' : 'list';
+  const setView = (v: 'list' | 'board') => {
+    const next = new URLSearchParams(searchParams);
+    if (v === 'board') next.set('view', 'board'); else next.delete('view');
+    setSearchParams(next, { replace: true });
+  };
 
   const handleDelete = async (id: string) => {
     const before = samples.find(s => s.id === id);
@@ -501,7 +510,15 @@ export function Sampling() {
             </h1>
             <p className="text-xs text-g500 mt-1 font-light">New customer samples only · Status tracked per batch</p>
           </div>
-          <div className="flex items-center gap-2 mt-1 shrink-0">
+          <div className="flex items-center gap-2 mt-1 shrink-0 max-md:flex-col max-md:items-stretch">
+            <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
+              {(['list', 'board'] as const).map(v => (
+                <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v}
+                  className={`px-[12px] py-1 rounded-[3px] text-[11.5px] font-medium transition-colors max-md:flex-1 max-md:py-[9px] max-md:text-[13px] ${view === v ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`}>
+                  {v === 'list' ? 'List' : 'Board'}
+                </button>
+              ))}
+            </div>
             <Button onClick={() => navigate('/sampling/new')} variant="primary" className="gap-2 max-md:w-full max-md:justify-center max-md:h-11 max-md:text-[12px]">
               <Plus size={14} className="stroke-2" /> Log New Sample
             </Button>
@@ -509,6 +526,7 @@ export function Sampling() {
         </div>
       </div>
 
+      {view === 'board' ? <SamplingBoard samples={samples} loading={loading} /> : <>
       {/* Stat cards */}
       {/* Phones: the five stat cards are one sideways-scrolling row. */}
       <div className="px-6 pt-4 grid grid-cols-5 gap-3 max-md:flex max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[&>*]:w-[150px] max-md:[&>*]:shrink-0 max-md:[&>*]:p-3">
@@ -668,6 +686,7 @@ export function Sampling() {
         </div>
       </div>
       <FloatingHorizontalScrollbar containerRef={tableScrollRef} />
+      </>}
 
       {/* Modals */}
       {feedbackTarget && (
