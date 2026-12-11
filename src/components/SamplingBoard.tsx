@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { supabase, uploadPublicFile } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
@@ -9,6 +9,7 @@ import {
   SAMPLING_STEPS, SAMPLING_DONE, SamplingCard, SamplingColumn, SamplingStepRecord, SamplingStepRow, SamplingStepState,
   BOARD_TEST_MODE, TEST_CUSTOMER_NAME, buildSamplingCard, canClickSamplingStep, fmtDelay, isSampleOnBoard, lastDoneStep, mapSamplingStepFromDB,
   markableStep, sampleStepRows, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
+  S09_STEP, S09_AUTO_DONE_BY, STATUS_YES, canMarkS09Manually, isS09Auto, s09EmailState,
 } from '../lib/samplingFlow';
 import { SamplingDrawer, LotCoaEdit } from './SamplingDrawer';
 
@@ -28,6 +29,7 @@ export interface BoardSample {
   tracking_number?: string | null;
   lot_no?: string | null;
   coa_file?: string | null;
+  email_sent_at?: string | null;   // last "Email to Client" send (SampleEmailModal) — drives S09
   product_name: string;
   quantity: number;
   unit: string;
@@ -115,9 +117,13 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
     setStepsError('');
     setRecords((rows || []).map(mapSamplingStepFromDB));
   });
+  // The samples are refreshed on the same minute tick, so an Email to Client
+  // sent from another tab reaches S09 without a page reload.
+  const refreshSamples = useRef(onSamplesChanged);
+  refreshSamples.current = onSamplesChanged;
   useEffect(() => {
     reloadSteps();
-    const t = setInterval(reloadSteps, 60000);
+    const t = setInterval(() => { reloadSteps(); refreshSamples.current?.(); }, 60000);
     return () => clearInterval(t);
   }, []);
 
@@ -141,11 +147,18 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
     setNotice({ kind: 'err', text: 'This sample changed on another screen. Screen refreshed — please check and try again.' });
   };
 
-  /** Status dropdown → save the CURRENT step (only that one, in order). */
-  const markStep = async (s: BoardSample, stepNo: number, status: string) => {
+  /**
+   * Status dropdown → save the CURRENT step (only that one, in order).
+   * S09 has no dropdown: it completes from Email to Client (below), or by
+   * "Mark S09 done (informed another way)" → manualS09 (mis@ / shishir@ only).
+   */
+  const markStep = async (s: BoardSample, stepNo: number, status: string, manualS09 = false) => {
     if (busy) return;
     // Safety: test mode / go-live switch, login, allowed Status.
     if (!isSampleOnBoard(s)) { setNotice({ kind: 'err', text: 'This sample is not on the board.' }); return; }
+    if (stepNo === S09_STEP && !(manualS09 && canMarkS09Manually(userEmail))) {
+      setNotice({ kind: 'err', text: 'S09 completes when Email to Client is sent (or mis@ / shishir@: "Mark S09 done").' }); return;
+    }
     if (!canClickSamplingStep(userEmail, stepNo)) { setNotice({ kind: 'err', text: `Only ${samplingStepLoginsText(stepNo)} can mark this step.` }); return; }
     if (!statusOptionsFor(stepNo).includes(status)) { setNotice({ kind: 'err', text: 'Pick a Status first.' }); return; }
     setBusy(true);
@@ -162,7 +175,8 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
       if (error?.code === '23505') { await changedElsewhere(); return; }
       if (error) throw error;
       const def = samplingStepDef(stepNo);
-      logActivity({ module: 'sampling_steps', recordId: s.id, recordLabel: `${sampleNoLabel(s)} · ${def.code} ${def.what} · ${status}`, action: 'insert', after: inserted?.[0] ?? row });
+      const how = manualS09 ? ' (manual — informed another way)' : '';
+      logActivity({ module: 'sampling_steps', recordId: s.id, recordLabel: `${sampleNoLabel(s)} · ${def.code} ${def.what} · ${status}${how}`, action: 'insert', after: inserted?.[0] ?? row });
       await reloadSteps();
       setNotice({ kind: 'ok', text: `${def.code} saved.` });
     } catch (err: any) {
@@ -177,7 +191,13 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
     if (busy || !row.record) return;
     if (!isSampleOnBoard(s) || !canClickSamplingStep(userEmail, row.def.no)) { setNotice({ kind: 'err', text: `Only ${samplingStepLoginsText(row.def.no)} can undo ${row.def.code}.` }); return; }
     const when = row.doneAt ? fmtIST(new Date(row.doneAt), 'dd MMM, hh:mm a') : '';
-    if (!window.confirm(`Undo ${row.def.code} ${row.def.what}?\n\nStatus "${row.status}"${when ? `, done ${when}` : ''}${row.doneBy ? ` by ${doerLabel(row.doneBy, data?.roster || [])}` : ''} will be removed.`)) return;
+    const by = row.doneBy ? (isS09Auto(row) ? ' automatically (Email to Client)' : ` by ${doerLabel(row.doneBy, data?.roster || [])}`) : '';
+    // S09: while an Email to Client sent after S08 exists, the automatic rule
+    // would mark S09 again — say so (it is not redone during this visit).
+    const rowsNow = sampleStepRows(s.created_at, records.filter(r => r.sampleId === s.id && r.stepNo !== S09_STEP), Date.now());
+    const s09Again = row.def.no === S09_STEP && s09EmailState(rowsNow, s.email_sent_at).kind === 'due';
+    const warn = s09Again ? `\n\nNote: Email to Client was sent after S08, so S09 will mark itself done again the next time the board is opened. To redo S09, undo S08 as well.` : '';
+    if (!window.confirm(`Undo ${row.def.code} ${row.def.what}?\n\nStatus "${row.status}"${when ? `, done ${when}` : ''}${by} will be removed.${warn}`)) return;
     setBusy(true);
     try {
       const last = lastDoneStep(await freshRows(s));
@@ -268,6 +288,46 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
   const onBoard = useMemo(() => samples.filter(isSampleOnBoard)
     .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')), [samples]);
   const cards = onBoard.map(s => ({ sample: s, card: buildSamplingCard(s, records, now) }));
+
+  // ── S09 automatic: Email to Client sent after S08 → S09 = "Yes" ─────────
+  // Runs whenever the steps or the samples are (re)loaded. Each sample +
+  // email time is tried at most once per visit (so an Undo of S09 is not
+  // redone at once). Re-checked against the saved steps right before saving;
+  // Actual = the email's own send time, so the delay is right even if the
+  // board is opened later.
+  const s09Tried = useRef(new Set<string>());
+  useEffect(() => {
+    const due = onBoard.filter(s => {
+      const rows = sampleStepRows(s.created_at, records.filter(r => r.sampleId === s.id), Date.now());
+      return s09EmailState(rows, s.email_sent_at).kind === 'due' && !s09Tried.current.has(`${s.id}|${s.email_sent_at}`);
+    });
+    if (!due.length) return;
+    for (const s of due) s09Tried.current.add(`${s.id}|${s.email_sent_at}`);
+    (async () => {
+      let saved = 0;
+      for (const s of due) {
+        try {
+          if (!isSampleOnBoard(s)) continue;
+          const rows = await freshRows(s);
+          const st = s09EmailState(rows, s.email_sent_at);
+          const cur = markableStep(rows);
+          if (st.kind !== 'due' || !cur || cur.def.no !== S09_STEP) continue;
+          const row = { sample_id: s.id, step_no: S09_STEP, status: STATUS_YES, planned_at: cur.plannedAt ?? null, done_at: st.emailAt, done_by: S09_AUTO_DONE_BY };
+          const { data: inserted, error } = await supabase.from('sampling_steps').insert(row).select('*');
+          if (error?.code === '23505') continue;   // another screen saved it first
+          if (error) throw error;
+          saved++;
+          logActivity({ module: 'sampling_steps', recordId: s.id, action: 'insert', after: inserted?.[0] ?? row,
+            recordLabel: `${sampleNoLabel(s)} · S09 Inform Details to Client · Yes (auto — Email to Client sent ${fmtIST(new Date(st.emailAt), 'dd MMM, hh:mm a')})` });
+        } catch (err) {
+          console.error(`S09 auto-complete failed for ${s.id}:`, err);
+        }
+      }
+      if (saved) { await reloadSteps(); setNotice({ kind: 'ok', text: `S09 marked done automatically (Email to Client sent after S08).` }); }
+    })();
+    // freshRows / reloadSteps are stable enough here; re-run only on new data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, onBoard]);
 
   const tiles = [...SAMPLING_STEPS.map(s => s.no as SamplingColumn), SAMPLING_DONE].map(col => {
     const list = cards.filter(c => c.card.column === col);
@@ -397,6 +457,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
           busy={busy}
           onClose={() => setOpenId(null)}
           onMark={(stepNo, status) => markStep(opened.sample, stepNo, status)}
+          onMarkS09Manual={() => markStep(opened.sample, S09_STEP, STATUS_YES, true)}
           onUndo={row => undoStep(opened.sample, row)}
           onSaveLotCoa={edits => saveLotCoa(opened.sample, edits)}
           onSaveTracking={tracking => saveTracking(opened.sample, tracking)}

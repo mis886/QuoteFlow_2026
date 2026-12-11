@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Check, Loader2, Undo2, X } from 'lucide-react';
 import { fmtIST, doerLabel } from '../lib/utils';
 import type { Customer, TeamMember } from '../lib/types';
 import {
   SamplingCard, SamplingStepRow, SAMPLING_DONE, S01_STATUS_OPTIONS,
   canClickSamplingStep, fmtDelay, lastDoneStep, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
+  S09_STEP, S09_MANUAL_LABEL, canMarkS09Manually, isS09Auto, s09EmailState,
 } from '../lib/samplingFlow';
 import type { BoardSample } from './SamplingBoard';
 
@@ -62,7 +64,7 @@ function Info({ label, children, wide }: { label: string; children: React.ReactN
   );
 }
 
-export function SamplingDrawer({ sample, card, customers, roster, userEmail, busy, onClose, onMark, onUndo, onSaveLotCoa, onSaveTracking }: {
+export function SamplingDrawer({ sample, card, customers, roster, userEmail, busy, onClose, onMark, onMarkS09Manual, onUndo, onSaveLotCoa, onSaveTracking }: {
   sample: BoardSample;
   card: SamplingCard;
   customers: Customer[];
@@ -71,6 +73,8 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   busy: boolean;
   onClose: () => void;
   onMark: (stepNo: number, status: string) => Promise<void>;
+  /** "Mark S09 done (informed another way)" — mis@ / shishir@ only. */
+  onMarkS09Manual: () => Promise<void>;
   onUndo: (row: SamplingStepRow) => Promise<void>;
   onSaveLotCoa: (edits: LotCoaEdit[]) => Promise<void>;
   onSaveTracking: (tracking: string) => Promise<void>;
@@ -81,7 +85,9 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const navigate = useNavigate();
   const products = drawerProducts(sample);
+  const s09 = s09EmailState(card.rows, sample.email_sent_at);
   const cust = customerOf(sample, customers);
   const email = (sample.client_email || '').trim() || customerEmail(cust);
   const last = lastDoneStep(card.rows);
@@ -137,11 +143,44 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
             <div className={`font-mono ${r.late ? 'text-[#9A0000] font-bold' : 'text-g700'}`}>{delay || <span className="text-g300">—</span>}</div></div>
         </div>
         {r.state === 'done' && r.doneBy && (
-          <div className="ml-[26px] text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">by {doerLabel(r.doneBy, roster)}</div>
+          <div className="ml-[26px] text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">
+            {def.no === S09_STEP && isS09Auto(r) ? 'Automatic — Email to Client sent'
+              : `by ${doerLabel(r.doneBy, roster)}${def.no === S09_STEP ? ' (manual — informed another way)' : ''}`}
+          </div>
         )}
 
-        {/* Status dropdown — current step only */}
-        {isCur && (
+        {/* S09 — no dropdown: completes from Email to Client sent after S08 */}
+        {isCur && def.no === S09_STEP && (
+          <div className="ml-[26px] mt-2 flex flex-col gap-1.5">
+            <div className="text-[11.5px] text-g700 max-md:text-[12.5px]">
+              Completes automatically when <b>Email to Client</b> is sent <b>after S08</b> (Actual = the email's send time).
+            </div>
+            {s09.kind === 'before_s08' && (
+              <div className="text-[11.5px] font-semibold text-amber-700 max-md:text-[12.5px]">
+                Email to Client was sent {fmtWhen(s09.emailAt)} — before S08 ({fmtWhen(s09.s08At)}), so it doesn't count. Send it again.
+              </div>
+            )}
+            {s09.kind === 'due' && (
+              <div className="text-[11.5px] font-semibold text-[#0B5C2A]">Email to Client sent {fmtWhen(s09.emailAt)} — saving S09…</div>
+            )}
+            <div className="flex items-center gap-2 flex-wrap max-md:flex-col max-md:items-stretch">
+              <button type="button" onClick={() => navigate(`/sampling/new?id=${encodeURIComponent(sample.id)}`)}
+                className="text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-red-mrt text-white hover:bg-red-h transition-colors max-md:py-[11px] max-md:text-[13.5px]">
+                Open sample → Email to Client
+              </button>
+              {canMarkS09Manually(userEmail) && (
+                <button type="button" disabled={busy}
+                  onClick={() => { if (window.confirm(`${S09_MANUAL_LABEL}?\n\nUse this only if the client was given the details some other way (WhatsApp, phone…). It is saved as manual, by you, with Actual = now.`)) onMarkS09Manual(); }}
+                  className="text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-white text-blk border border-g300 hover:bg-g100 transition-colors disabled:opacity-50 disabled:cursor-wait max-md:py-[11px] max-md:text-[13.5px]">
+                  {S09_MANUAL_LABEL}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Status dropdown — current step only (not S09) */}
+        {isCur && def.no !== S09_STEP && (
           <div className="ml-[26px] mt-2 flex flex-col gap-1">
             {lockedS01 ? (
               <div className="text-[11.5px] font-semibold text-amber-700">S01 is locked — its Status list has not been set yet.</div>

@@ -198,6 +198,37 @@ export function lastDoneStep(rows: SamplingStepRow[]): SamplingStepRow | undefin
   return [...rows].reverse().find(r => r.state === 'done');
 }
 
+// ── S09 Inform Details to Client — "Automatic" (user decisions 2026-12-11) ─
+// S09 is done by the EXISTING "Email to Client" (SampleEmailModal, on the
+// sample's Preview step) — no new email. Rule: the sample is at S09 and its
+// samples.email_sent_at is AFTER S08's Actual (an email sent before S08 does
+// not count — the client must have had the tracking number). The board then
+// saves S09 = "Yes" with Actual = email_sent_at, done_by = S09_AUTO_DONE_BY.
+// Fallback: "Mark S09 done (informed another way)" — mis@ / shishir@ only,
+// saved with the login as done_by and logged as manual.
+export const S09_STEP = 9;
+export const S09_AUTO_DONE_BY = 'auto (Email to Client)';
+export const S09_MANUAL_LABEL = 'Mark S09 done (informed another way)';
+export const isS09Auto = (r: { doneBy?: string }) => r.doneBy === S09_AUTO_DONE_BY;
+export const canMarkS09Manually = (email: string | null | undefined) =>
+  SAMPLING_ALL_STEPS_EMAILS.includes((email ?? '').trim().toLowerCase());
+
+export type S09EmailState =
+  | { kind: 'not_at_s09' }
+  | { kind: 'no_email' }
+  | { kind: 'before_s08'; emailAt: string; s08At: string }   // sent, but before S08 → doesn't count
+  | { kind: 'due'; emailAt: string };                         // sent after S08 → S09 completes
+
+/** How the sample's last Email to Client stands against S09 (only while S09 is the current step). */
+export function s09EmailState(rows: SamplingStepRow[], emailSentAt: string | null | undefined): S09EmailState {
+  const cur = rows.find(r => r.state === 'current');
+  const s08 = rows.find(r => r.def.no === 8);
+  if (!cur || cur.def.no !== S09_STEP || !s08?.doneAt) return { kind: 'not_at_s09' };
+  if (!emailSentAt || Number.isNaN(ms(emailSentAt))) return { kind: 'no_email' };
+  if (ms(emailSentAt) > ms(s08.doneAt)) return { kind: 'due', emailAt: emailSentAt };
+  return { kind: 'before_s08', emailAt: emailSentAt, s08At: s08.doneAt };
+}
+
 // ── Board card ────────────────────────────────────────────────────────────
 export interface SamplingCard {
   sampleId: string;
