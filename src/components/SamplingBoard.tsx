@@ -462,7 +462,8 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
     const list = cards.filter(c => c.card.column === col);
     return {
       col,
-      top: samplingColumnLabel(col),
+      // Same tile label as the Dispatch Board: "STEP 01" … "STEP 11", "DONE".
+      top: col === SAMPLING_DONE ? 'DONE' : `STEP ${String(col).padStart(2, '0')}`,
       title: col === SAMPLING_DONE ? 'All steps done' : samplingStepDef(col).what,
       count: list.length,
       delayed: list.filter(c => c.card.late).length,
@@ -485,19 +486,21 @@ export function SamplingBoard({ samples, loading, onSamplesChanged }: {
       )}
 
       {/* Step tiles — click to show only that step, click again to show all.
-          Two rows of 6 so every step name shows in full (wraps, never cut). */}
-      <div className="grid grid-cols-6 max-lg:grid-cols-4 gap-[6px] shrink-0 max-md:flex max-md:overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-1 max-md:snap-x">
+          Same tile as the Dispatch Board (sizes, fonts, colours, one-line name
+          cut with "…" + full name on hover). Always ONE row of 12: equal widths
+          filling the row; when the screen is too narrow (phones) it scrolls sideways. */}
+      <div className="flex gap-[6px] shrink-0 overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-1 max-md:snap-x">
         {tiles.map(t => {
           const on = stepFilter === t.col;
           return (
             <button key={t.col} type="button" onClick={() => setStepFilter(on ? 'all' : t.col)} aria-pressed={on}
-              title={on ? 'Click again to show all steps' : t.title}
-              className={`text-left rounded-[6px] p-[7px_8px] min-w-0 border transition-colors max-md:w-[118px] max-md:shrink-0 max-md:snap-start max-md:p-[9px_10px] ${on ? 'border-red-mrt bg-red-lt' : 'border-g200 bg-white hover:bg-g100'}`}>
+              title={on ? 'Click again to show all steps' : undefined}
+              className={`flex-1 basis-0 min-w-[84px] text-left rounded-[6px] p-[7px_8px] border transition-colors max-md:flex-none max-md:w-[118px] max-md:shrink-0 max-md:snap-start max-md:p-[9px_10px] ${on ? 'border-red-mrt bg-red-lt' : 'border-g200 bg-white hover:bg-g100'}`}>
               <div className="flex items-start justify-between gap-1">
-                <span className="font-mono text-[12px] leading-none font-bold tracking-[0.3px] text-red-mrt">{t.top}</span>
+                <span className="font-mono text-[12px] leading-none font-bold tracking-[0.3px] text-red-mrt whitespace-nowrap">{t.top}</span>
                 <span className={`text-[15px] font-bold leading-none ${t.count ? 'text-blk' : 'text-g400'}`}>{t.count}</span>
               </div>
-              <div className="text-[11px] text-g700 leading-snug break-words mt-[3px] max-md:text-[12px]">{t.title}</div>
+              <div className="text-[11px] text-g700 truncate mt-[3px] max-md:text-[12px]" title={t.title}>{t.title}</div>
               <div className={`text-[10px] mt-[1px] max-md:text-[12px] ${t.delayed ? 'text-[#9A0000] font-semibold' : 'text-g400'}`}>{t.delayed ? `${t.delayed} delayed` : '—'}</div>
             </button>
           );
