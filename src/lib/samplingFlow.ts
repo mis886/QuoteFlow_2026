@@ -90,6 +90,11 @@ const MUM = [`mum${DOMAIN}`];
 export const SAMPLING_STEP_EMAILS: Record<SamplingStepNo, string[]> = {
   1: CRM, 2: CRM, 3: CRM, 4: CRM, 5: QC, 6: CRM, 7: MUM, 8: MUM, 9: [], 10: CRM, 11: CRM,
 };
+/** "sales@, mis@, shishir@" — the logins that may mark (and undo) this step. */
+export function samplingStepLoginsText(stepNo: number): string {
+  const list = [...(SAMPLING_STEP_EMAILS[stepNo as SamplingStepNo] || []), ...SAMPLING_ALL_STEPS_EMAILS];
+  return [...new Set(list)].map(e => e.replace(DOMAIN, '@')).join(', ');
+}
 export function canClickSamplingStep(email: string | null | undefined, stepNo: number): boolean {
   const e = (email ?? '').trim().toLowerCase();
   if (!e) return false;

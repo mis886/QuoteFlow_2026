@@ -526,7 +526,7 @@ export function Sampling() {
         </div>
       </div>
 
-      {view === 'board' ? <SamplingBoard samples={samples} loading={loading} /> : <>
+      {view === 'board' ? <SamplingBoard samples={samples} loading={loading} onSamplesChanged={fetchSamples} /> : <>
       {/* Stat cards */}
       {/* Phones: the five stat cards are one sideways-scrolling row. */}
       <div className="px-6 pt-4 grid grid-cols-5 gap-3 max-md:flex max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[&>*]:w-[150px] max-md:[&>*]:shrink-0 max-md:[&>*]:p-3">

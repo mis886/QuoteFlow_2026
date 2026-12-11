@@ -44,6 +44,9 @@ const MODULE_LABELS: Record<string, string> = {
   // Outward "Email to Client" sent (see markOutwardEmailSent in
   // src/pages/NewStockOutward.tsx) — record_label carries the DO Number.
   stock_movements: 'Stock Movements',
+  // Sampling FMS board: step marked / undone (src/components/SamplingBoard.tsx)
+  // — record_id is the internal samples.id, like 'samples'.
+  sampling_steps: 'Sampling Board',
 };
 const moduleLabel = (m: string) => MODULE_LABELS[m] ?? m;
 
@@ -67,7 +70,7 @@ const MODULE_NO_MODULES = new Set(['enquiries', 'quotes', 'orders', 'followups',
 // Sampling rows: record_id stays the internal samples.id; the Module No. shown
 // is that sample's sample_no (SAM-2026-0136), looked up per page (sampleNos).
 // sample_products is never logged as its own module (folded into 'samples').
-const SAMPLE_MODULES = new Set(['samples']);
+const SAMPLE_MODULES = new Set(['samples', 'sampling_steps']);
 
 // sample_no from the logged snapshot: a delete / insert stores the whole row,
 // an update stores { field: { old, new } }.
@@ -266,7 +269,7 @@ export function HistoryLog() {
         const { data: hits } = await supabase.from('samples').select('id').ilike('sample_no', `%${searchTerm}%`).limit(200);
         if (cancelled) return;
         const ids = (hits ?? []).map((h: any) => String(h.id)).filter(Boolean);
-        if (ids.length) conds.push(`and(module.eq.samples,record_id.in.(${ids.map(pgQuote).join(',')}))`);
+        if (ids.length) conds.push(`and(module.in.(samples,sampling_steps),record_id.in.(${ids.map(pgQuote).join(',')}))`);
         query = query.or(conds.join(','));
       }
       query = query.range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
