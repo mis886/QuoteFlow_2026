@@ -11,7 +11,7 @@ import {
   buildSamplingCard, canClickSamplingStep, fmtDelay, isSampleOnBoard, lastDoneStep, mapSamplingStepFromDB,
   markableStep, sampleStepRows, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
   S09_STEP, S09_AUTO_DONE_BY, STATUS_YES, canMarkS09Manually, isS09Auto, s09EmailState,
-  followupDueFor, stepRequirementMissing, HOLD_STATUS, canDeleteSamplingSteps, stepActualError,
+  followupDueFor, stepRequirementMissing, HOLD_STATUS, stepActualError,
 } from '../lib/samplingFlow';
 import { runSamplePI } from '../lib/samplePI';
 import { SamplingDrawer, LotCoaEdit, PiEdit, DispatchEdit, FeedbackEdit, StepEdit, drawerProducts } from './SamplingDrawer';
@@ -144,9 +144,9 @@ function StepCell({ card }: { card: SamplingCard }) {
   );
 }
 
-// Sample No 120 · Timestamp 150 · Customer · Product 280 · Current step 190 · Progress 150 · Time Delay 110
-const GRID = 'grid grid-cols-[minmax(120px,120fr)_minmax(150px,150fr)_minmax(280px,280fr)_minmax(190px,190fr)_minmax(150px,150fr)_minmax(110px,110fr)] gap-x-1 px-3 text-center';
-const GRID_MIN_W = 'min-w-[1040px]';
+// Sample No 120 · Timestamp 150 · Customer · Product 280 · Current step 190 · Progress 150 · Time Delay 150 (room for the admins' row Delete)
+const GRID = 'grid grid-cols-[minmax(120px,120fr)_minmax(150px,150fr)_minmax(280px,280fr)_minmax(190px,190fr)_minmax(150px,150fr)_minmax(150px,150fr)] gap-x-1 px-3 text-center';
+const GRID_MIN_W = 'min-w-[1080px]';
 
 export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCounts, canDelete = false, onDeleteSample }: {
   samples: BoardSample[];
@@ -464,36 +464,6 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
     }
   };
 
-  // ── 🗑 Delete step — mis@ / shishir@ only ──────────────────────────────
-  // Deletes this step's row AND every later step's row (sampling_steps only;
-  // the sample's own fields are never touched). This step is current again.
-  const deleteSteps = async (s: BoardSample, stepNo: number) => {
-    if (busy) return;
-    if (!isSampleOnBoard(s) || !canDeleteSamplingSteps(userEmail)) { setNotice({ kind: 'err', text: 'Only mis@ / shishir@ can delete steps.' }); return; }
-    const mine = records.filter(r => r.sampleId === s.id && r.stepNo >= stepNo).sort((a, b) => a.stepNo - b.stepNo);
-    if (!mine.some(r => r.stepNo === stepNo)) return;
-    const code = (n: number) => samplingStepDef(n).code;
-    const later = mine.filter(r => r.stepNo !== stepNo).map(r => code(r.stepNo));
-    const s09Note = mine.some(r => r.stepNo === S09_STEP) && !mine.some(r => r.stepNo === 8) && s.email_sent_at
-      ? `\n\nNote: Email to Client was already sent, so S09 will mark itself done again the next time the board is opened.` : '';
-    if (!window.confirm(`Delete ${code(stepNo)}${later.length ? ` and also ${later.join(', ')}` : ''}? This can't be undone.\n\n${code(stepNo)} becomes the current step again. Only the step records are removed — the sample's own details (lot, tracking, POD…) stay.${s09Note}`)) return;
-    setBusy(true);
-    try {
-      const { data: deleted, error } = await supabase.from('sampling_steps').delete().eq('sample_id', s.id).gte('step_no', stepNo).select('*');
-      if (error) throw error;
-      if (!deleted?.length) { await changedElsewhere(); return; }
-      const removed = [...deleted].sort((a: any, b: any) => a.step_no - b.step_no).map((r: any) => code(r.step_no));
-      logActivity({ module: 'sampling_steps', recordId: s.id, action: 'delete', before: { rows: deleted },
-        recordLabel: `${sampleNoLabel(s)} · Deleted steps: ${removed.join(', ')}` });
-      await reloadSteps();
-      setNotice({ kind: 'ok', text: `Deleted ${removed.join(', ')}. ${code(stepNo)} is the current step again.` });
-    } catch (err: any) {
-      setNotice({ kind: 'err', text: `Could not delete: ${err?.message || 'check your connection'}` });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   /**
    * S03: each product's Lot no + COA → sample_products.lot_no / coa_url /
    * coa_file_name, the same columns, storage bucket and file path
@@ -759,6 +729,21 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
   });
   const shown = stepFilter === 'all' ? pillCards : pillCards.filter(c => c.card.column === stepFilter);
   const open = (c: typeof cards[number]) => setOpenId(c.sample.id);
+  // Row Delete (mis@ / shishir@) — the List's own Delete of the WHOLE sample
+  // (same confirm box); its sampling_steps rows go with it (ON DELETE CASCADE).
+  const showRowDelete = canDelete && !!onDeleteSample;
+  const rowDelete = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (!onDeleteSample || busy) return;
+    if (await onDeleteSample(id)) { if (openId === id) setOpenId(null); await reloadSteps(); }
+  };
+  const rowDeleteBtn = (id: string, extra = '') => (
+    <button type="button" onClick={e => rowDelete(e, id)} onKeyDown={e => e.stopPropagation()} disabled={busy}
+      title="Delete this sample (same as the List's Delete)"
+      className={`text-[11px] font-semibold text-red-500 hover:text-red-700 hover:bg-red-50 border border-red-200 rounded-[4px] px-2 py-[2px] transition-colors disabled:opacity-50 ${extra}`}>
+      Delete
+    </button>
+  );
   // The drawer stays open even if a filter hides its sample.
   const opened = openId ? cards.find(c => c.sample.id === openId) : undefined;
 
@@ -830,8 +815,9 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
         ) : shown.length === 0 ? (
           <div className="bg-white border border-g200 rounded-[6px] text-center text-[13px] text-g400 py-10 px-4">No samples here.</div>
         ) : shown.map(c => (
-          <button key={c.sample.id} type="button" onClick={() => open(c)}
-            className="w-full text-left bg-white border border-g200 rounded-[6px] p-3 flex flex-col gap-2 active:bg-g100">
+          <div key={c.sample.id} role="button" tabIndex={0} onClick={() => open(c)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(c); } }}
+            className="w-full text-left bg-white border border-g200 rounded-[6px] p-3 flex flex-col gap-2 active:bg-g100 cursor-pointer">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-mono text-[13px] font-bold text-red-mrt">{sampleNoOf(c.sample)}</div>
@@ -849,7 +835,8 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
               <Dots card={c.card} size={8} />
             </div>
             {c.card.onHold && <div><HoldBadge reason={c.card.current?.record?.holdReason} /></div>}
-          </button>
+            {showRowDelete && <div className="flex justify-end">{rowDeleteBtn(c.sample.id, 'h-9 px-3 text-[13px]')}</div>}
+          </div>
         ))}
       </div>
 
@@ -875,7 +862,10 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
               </div>
               <StepCell card={c.card} />
               <Dots card={c.card} />
-              <div><DelayCell card={c.card} /></div>
+              <div className="flex items-center justify-center gap-2">
+                <DelayCell card={c.card} />
+                {showRowDelete && rowDeleteBtn(c.sample.id)}
+              </div>
             </div>
           ))}
         </div>
@@ -906,10 +896,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
           onHold={(stepNo, reason) => holdStep(opened.sample, stepNo, reason)}
           onResume={stepNo => resumeStep(opened.sample, stepNo)}
           onUndoHold={stepNo => undoHold(opened.sample, stepNo)}
-          onEditStep={(stepNo, ed) => editStep(opened.sample, stepNo, ed)}
-          canDeleteSteps={canDeleteSamplingSteps(userEmail)}
-          onDeleteStep={stepNo => deleteSteps(opened.sample, stepNo)}
-          onEdit={() => navigate(`/sampling/new?id=${encodeURIComponent(opened.sample.id)}&from=board`)}
+          onEditStep={(stepNo, ed) => editStep(opened.sample, stepNo, ed)}          onEdit={() => navigate(`/sampling/new?id=${encodeURIComponent(opened.sample.id)}&from=board`)}
           canDelete={canDelete && !!onDeleteSample}
           onDelete={async () => { if (onDeleteSample && await onDeleteSample(opened.sample.id)) setOpenId(null); }}
           onSaveLotCoa={edits => saveLotCoa(opened.sample, edits)}

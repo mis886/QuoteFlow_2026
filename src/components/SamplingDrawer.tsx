@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Loader2, Pencil, Trash2, Undo2, X } from 'lucide-react';
+import { Check, Loader2, Pencil, Undo2, X } from 'lucide-react';
 import { fmtIST, doerLabel, localDateStr } from '../lib/utils';
 import { OptionSearch } from './OptionSearch';
 import { Button } from './ui';
@@ -99,7 +99,7 @@ function Info({ label, children, wide }: { label: string; children: React.ReactN
 }
 
 export function SamplingDrawer({ sample, card, customers, roster, userEmail, busy, onClose, onMark, onMarkS09Manual, onUndo, onSaveLotCoa, onSaveTracking,
-  onSavePI, onMakePI, onEmailPI, onSaveDispatch, onSavePod, onSaveFeedback, onHold, onResume, onUndoHold, onEdit, canDelete, onDelete, onEditStep, canDeleteSteps, onDeleteStep }: {
+  onSavePI, onMakePI, onEmailPI, onSaveDispatch, onSavePod, onSaveFeedback, onHold, onResume, onUndoHold, onEdit, canDelete, onDelete, onEditStep }: {
   sample: BoardSample;
   card: SamplingCard;
   customers: Customer[];
@@ -124,9 +124,6 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   onDelete: () => Promise<void>;
   /** ✏ Edit step — returns '' when saved, else the error to show. */
   onEditStep: (stepNo: number, ed: StepEdit) => Promise<string>;
-  /** 🗑 Delete step (and every later step) — mis@ / shishir@ only. */
-  canDeleteSteps: boolean;
-  onDeleteStep: (stepNo: number) => Promise<void>;
   onSaveLotCoa: (edits: LotCoaEdit[]) => Promise<void>;
   onSaveTracking: (tracking: string, courier: string) => Promise<boolean>;
   onSavePI: (ed: PiEdit) => Promise<boolean>;
@@ -282,12 +279,6 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
               <button type="button" disabled={busy || !!marking} onClick={() => (editNo === def.no ? setEditNo(null) : openEdit(r))}
                 title={`Edit ${def.code}`} aria-label={`Edit ${def.code}`}
                 className={`${iconBtn} ${editNo === def.no ? 'bg-g100 text-blk' : ''}`}><Pencil size={12} /></button>
-            )}
-            {/* 🗑 Delete step (and all later steps) — mis@ / shishir@ only. */}
-            {hasRow && canDeleteSteps && (
-              <button type="button" disabled={busy || !!marking} onClick={() => onDeleteStep(def.no)}
-                title={`Delete ${def.code} and every step after it`} aria-label={`Delete ${def.code}`}
-                className={`${iconBtn} hover:text-red-600 hover:border-red-300`}><Trash2 size={12} /></button>
             )}
           </div>
         </div>

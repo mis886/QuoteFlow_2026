@@ -167,12 +167,10 @@ export const mapSamplingStepFromDB = (r: any): SamplingStepRecord => ({
 // 00:00:00 and lateness from before the hold is dropped.
 export const HOLD_STATUS = 'On hold';
 
-// ── ✏ Edit step / 🗑 Delete step (2026-12-11) ─────────────────────────────
-// Edit: on a done or on-hold step, by the step's own logins (+ mis@/shishir@
-// — canClickSamplingStep). Delete: mis@ / shishir@ only; removes the step
-// AND every later step (sampling_steps rows only), so order + times stay right.
-export const canDeleteSamplingSteps = (email: string | null | undefined) =>
-  SAMPLING_ALL_STEPS_EMAILS.includes((email ?? '').trim().toLowerCase());
+// ── ✏ Edit step (2026-12-11) ──────────────────────────────────────────────
+// On a done or on-hold step, by the step's own logins (+ mis@/shishir@ —
+// canClickSamplingStep). (The per-step Delete was removed 2026-12-11: only
+// the whole sample can be deleted, by mis@ / shishir@.)
 
 /**
  * Allowed range for a done step's new Actual: not before the previous step's
