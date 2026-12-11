@@ -16,13 +16,16 @@
 // No hold, no skip, no cancel, no office hours.
 
 // ── Which samples are on the board ────────────────────────────────────────
-// LIVE (user decision 2026-12-11, same approach as Dispatch: List and Board
-// side by side). The board shows EVERY customer's samples created on or after
-// BOARD_START_DATE (Indian time) — whether made from the Board's slim form or
-// the List's full form. Older samples never show and never get step rows.
+// LIVE (user decisions 2026-12-11, List and Board side by side). The board
+// shows ONLY samples created from the Board's "+ New Sample" (slim form,
+// ?mode=fms → samples.created_from_board = true, set once on insert) AND
+// created on or after BOARD_START_DATE (Indian time). Samples from the List's
+// full form (false) and older samples never show and never get step rows.
+// The List keeps showing every sample.
 export const BOARD_START_DATE = '2026-12-11T00:00:00+05:30';
 
-export function isSampleOnBoard(s: { created_at?: string | null }): boolean {
+export function isSampleOnBoard(s: { created_at?: string | null; created_from_board?: boolean | null }): boolean {
+  if (s.created_from_board !== true) return false;
   if (!s.created_at) return false;
   const t = ms(s.created_at);
   return !Number.isNaN(t) && t >= ms(BOARD_START_DATE);

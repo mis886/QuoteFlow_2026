@@ -420,6 +420,9 @@ export function SamplingNew() {
         feedback_received: false,
         created_by:        user?.email ?? null,
         created_at:        new Date().toISOString(),
+        // Only the Board's "+ New Sample" (slim form, ?mode=fms) puts a sample
+        // on the Board. Set here, on insert only — Edit never writes it.
+        created_from_board: slim,
       };
       ({ error } = await supabase.from('samples').insert(newRow));
     }

@@ -20,8 +20,9 @@ import { SampleEmailModal } from './SampleEmailModal';
 // Sampling FMS board (?view=board) — same look as the Dispatch Board's List:
 // step tiles S01–S11 + Done (click to filter, click again to clear) and one
 // row per sample; a row click opens SamplingDrawer. Only samples
-// isSampleOnBoard() allows are shown AND can be written (created on or after
-// BOARD_START_DATE). All rules live in samplingFlow.ts.
+// isSampleOnBoard() allows are shown AND can be written (created from the
+// Board's "+ New Sample" AND on or after BOARD_START_DATE). All rules live in
+// samplingFlow.ts.
 
 /** The fields of a samples row the board needs (Sampling.tsx loads them with select('*')). */
 export interface BoardSample {
@@ -38,6 +39,7 @@ export interface BoardSample {
   quantity: number;
   unit: string;
   created_at?: string | null;
+  created_from_board?: boolean | null;   // true = made from the Board's "+ New Sample" (isSampleOnBoard)
   // Phase 6 step inputs — the same samples columns the sample form saves.
   cost?: number | null;               // S06 Sample Cost
   pi_date?: string | null;            // S06
