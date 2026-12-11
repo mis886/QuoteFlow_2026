@@ -9,7 +9,7 @@ import {
   SamplingCard, SamplingStepRow, SAMPLING_DONE, S01_STATUS_OPTIONS,
   canClickSamplingStep, fmtDelay, lastDoneStep, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
   S09_STEP, S09_MANUAL_LABEL, canMarkS09Manually, isS09Auto, s09EmailState,
-  SAMPLING_SENT_BY_OPTIONS, stepRequirementMissing, STATUS_YES,
+  SAMPLING_SENT_BY_OPTIONS, STATUS_YES,
 } from '../lib/samplingFlow';
 import type { BoardSample } from './SamplingBoard';
 
@@ -154,8 +154,22 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
     if (markLock.current || busy) return;
     markLock.current = true;
     setMarking(status);
-    try { await onMark(stepNo, status); }
+    try { if (await saveBoxFirst(stepNo)) await onMark(stepNo, status); }
     finally { markLock.current = false; setMarking(''); }
+  };
+  // S07 / S08 one click: ✓ Yes / Resume (Yes) first saves what is typed in the
+  // step's box (Dispatch Date + Sent By / Courier + Tracking ID) when it
+  // differs from the saved values, then marks the step. False = save failed.
+  const saveBoxFirst = async (stepNo: number): Promise<boolean> => {
+    if (stepNo === 7 && dispatchChanged) return onSaveDispatch(dispatch);
+    if (stepNo === 8 && trackingChanged) return onSaveTracking(tracking, courier);
+    return true;
+  };
+  /** What blocks ✓ Yes on S07 / S08 — only an EMPTY box (typed, not yet saved is fine). */
+  const boxMissing = (stepNo: number): string => {
+    if (stepNo === 7 && !dispatch.sentDate) return 'Enter a Dispatch Date first.';
+    if (stepNo === 8 && !tracking.trim()) return 'Enter a Tracking ID first.';
+    return '';
   };
   // The same lock for ✗ No (save hold) / Resume (Yes) / Undo hold.
   const runLocked = async (key: string, fn: () => Promise<unknown>) => {
@@ -259,7 +273,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
     const lockedS01 = def.no === 1 && S01_STATUS_OPTIONS.length === 0;
     const delay = r.delayMs === undefined ? '' : fmtDelay(r.delayMs);
     // S07 / S08: the saved Dispatch Date / Tracking ID must exist before "Yes".
-    const missing = isCur ? stepRequirementMissing(def.no, sample) : '';
+    const missing = isCur ? boxMissing(def.no) : '';
     // A saved row behind the step: done, or the open hold.
     const hasRow = !!r.record && (r.state === 'done' || !!r.onHold);
     return (
@@ -396,7 +410,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
               // On hold: Resume (Yes) = step done and move on; Undo hold = back to normal.
               <div className="flex items-center gap-2 flex-wrap max-md:flex-col max-md:items-stretch" title={allowed ? (missing || undefined) : `Only ${samplingStepLoginsText(def.no)} can mark ${def.code}`}>
                 <button type="button" disabled={!allowed || busy || !!marking || !!missing}
-                  onClick={() => runLocked('resume', () => onResume(def.no))} className={btnDark}>
+                  onClick={() => runLocked('resume', async () => { if (await saveBoxFirst(def.no)) await onResume(def.no); })} className={btnDark}>
                   {marking === 'resume' ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : '▶ Resume (Yes)'}
                 </button>
                 <button type="button" disabled={!allowed || busy || !!marking}
