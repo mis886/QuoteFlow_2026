@@ -11,6 +11,7 @@ import {
   S09_STEP, S09_MANUAL_LABEL, canMarkS09Manually, isS09Auto, s09EmailState,
   SAMPLING_SENT_BY_OPTIONS, STATUS_YES,
 } from '../lib/samplingFlow';
+import { rateIsLineAmount, sampleLineAmount } from '../lib/samplePI';
 import type { BoardSample } from './SamplingBoard';
 
 // Right-side drawer of the Sampling FMS board (same look as DispatchDrawer):
@@ -241,12 +242,18 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   const [rates, setRates] = useState<string[]>(() => products.map(p => rateText(p.rate)));
   const [pi, setPi] = useState(savedPi);
   useEffect(() => { setPi(savedPi); }, [savedPiKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const piChanged = JSON.stringify(pi) !== savedPiKey || products.some((p, i) => (rates[i] ?? '').trim() !== rateText(p.rate));
-  const piSubtotal = products.reduce((s, p, i) => s + p.qty * (parseFloat(rates[i] ?? '') || 0), 0);
+  // Board samples: the typed rate IS the line amount (never × quantity) and
+  // Sample Cost = the sum of the rates, automatic + read-only (samplePI.ts).
+  const rateIsAmount = rateIsLineAmount(sample);
+  const lineAmt = (p: DrawerProduct, i: number) => sampleLineAmount(p.qty, parseFloat(rates[i] ?? '') || 0, rateIsAmount);
+  const piSubtotal = Math.round(products.reduce((s, p, i) => s + lineAmt(p, i), 0) * 100) / 100;
+  const autoCost = rateIsAmount ? String(piSubtotal) : null;   // what Sample Cost must be
+  const piChanged = JSON.stringify(pi) !== savedPiKey || products.some((p, i) => (rates[i] ?? '').trim() !== rateText(p.rate))
+    || (autoCost !== null && (Number(sample.cost) || 0) !== piSubtotal);
   const piGstPct = pi.gstRate.trim() === '' ? 18 : (parseFloat(pi.gstRate) || 0);
   const piGst = piSubtotal * piGstPct / 100;
   const hasRate = products.some((p, i) => (parseFloat(rates[i] ?? '') || 0) > 0);
-  const piEdit = (): PiEdit => ({ rates: products.map((p, i) => ({ product: p, rate: rates[i] ?? '' })), ...pi });
+  const piEdit = (): PiEdit => ({ rates: products.map((p, i) => ({ product: p, rate: rates[i] ?? '' })), ...pi, ...(autoCost !== null ? { cost: autoCost } : {}) });
   // PDF / DOCX / Email PI use the SAVED values: save the inputs first when changed.
   const savePiFirst = async () => (piChanged ? onSavePI(piEdit()) : true);
 
@@ -531,14 +538,17 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
               <div key={p.id || i} className="grid grid-cols-[1fr_130px_110px] gap-2 items-center max-md:grid-cols-[1fr_1fr]">
                 <div className="text-[11.5px] min-w-0 max-md:col-span-2"><span className="font-semibold text-blk">{p.name || '—'}</span>
                   <span className="text-g500"> · {p.qty} {p.unit}</span></div>
-                <input type="number" min="0" step="any" value={rates[i] ?? ''} placeholder="Rate ₹ / unit"
+                <input type="number" min="0" step="any" value={rates[i] ?? ''} placeholder={rateIsAmount ? 'Rate ₹ (line total)' : 'Rate ₹ / unit'}
+                  title={rateIsAmount ? 'Final amount for this line — not multiplied by the quantity' : undefined}
                   onChange={e => setRates(r => r.map((v, k) => k === i ? e.target.value : v))} className={inputCls} />
-                <div className="text-right font-mono text-[11.5px] text-g700">₹ {fmtINR(p.qty * (parseFloat(rates[i] ?? '') || 0))}</div>
+                <div className="text-right font-mono text-[11.5px] text-g700">₹ {fmtINR(lineAmt(p, i))}</div>
               </div>
             ))}
             <div className="grid grid-cols-3 gap-2 max-md:grid-cols-2">
-              <label className="block"><div className={lbl}>Sample Cost ₹</div>
-                <input type="number" min="0" step="any" value={pi.cost} placeholder="0" onChange={e => setPi(v => ({ ...v, cost: e.target.value }))} className={inputCls} /></label>
+              <label className="block"><div className={lbl}>Sample Cost ₹{autoCost !== null ? ' (auto)' : ''}</div>
+                {autoCost !== null
+                  ? <input type="number" value={autoCost} readOnly tabIndex={-1} title="Sum of the rates (automatic)" className={`${inputCls} bg-g50 text-g700 cursor-default`} />
+                  : <input type="number" min="0" step="any" value={pi.cost} placeholder="0" onChange={e => setPi(v => ({ ...v, cost: e.target.value }))} className={inputCls} />}</label>
               <label className="block"><div className={lbl}>PI Date</div>
                 <input type="date" value={pi.piDate} onChange={e => setPi(v => ({ ...v, piDate: e.target.value }))} className={inputCls} /></label>
               <label className="block"><div className={lbl}>Validity</div>

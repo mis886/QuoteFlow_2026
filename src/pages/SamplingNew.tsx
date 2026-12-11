@@ -13,7 +13,7 @@ import { useProductCatalog } from '../hooks/useProductCatalog';
 import { SampleEmailModal, type SampleEmailCoa } from '../components/SampleEmailModal';
 import { OptionSearch } from '../components/OptionSearch';
 import { logActivity } from '../lib/activityLog';
-import { runSamplePI, buildSamplePIData } from '../lib/samplePI';
+import { runSamplePI, buildSamplePIData, rateIsLineAmount, sampleLineAmount } from '../lib/samplePI';
 import { SLIM_FORM_MODE, BOARD_VIEW_PATH, followupDueFor, isSampleOnBoard, sampleStepRows, mapSamplingStepFromDB } from '../lib/samplingFlow';
 
 // Form → Preview, same flow and stepper as the Order form (NewOrder.tsx).
@@ -39,7 +39,9 @@ function gstTypeForCustomer(c: Customer | null | undefined): GstType {
   return state.toLowerCase().replace(/[^a-z]/g, '') === 'maharashtra' ? 'CGST_SGST' : 'IGST';
 }
 const fmtINR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const lineAmount = (p: { quantity: string; rate: string }) => (parseFloat(p.quantity) || 0) * (parseFloat(p.rate) || 0);
+// Board samples (created_from_board): the rate IS the line amount; others: qty × rate (samplePI.ts).
+const lineAmount = (p: { quantity: string; rate: string }, rateIsAmount: boolean) =>
+  sampleLineAmount(parseFloat(p.quantity) || 0, parseFloat(p.rate) || 0, rateIsAmount);
 
 const SENT_BY_OPTIONS = ['Nimisha Pawar', 'Ruby B'];
 
@@ -254,8 +256,12 @@ export function SamplingNew() {
     setGstType(gstTypeForCustomer(c));
   }, [editId, data.customers]);
 
-  // Live PI summary from every product's qty × rate.
-  const piSubtotal = products.reduce((s, p) => s + lineAmount(p), 0);
+  // Board sample opened in Edit (created_from_board): rate = line amount and
+  // Sample Cost = sum of the rates (automatic, read-only). Everything else
+  // (List samples, new samples): qty × rate and a typed Sample Cost, as before.
+  const rateIsAmount = !!editId && rateIsLineAmount(originalRow);
+  // Live PI summary from every product's line amount.
+  const piSubtotal = Math.round(products.reduce((s, p) => s + lineAmount(p, rateIsAmount), 0) * 100) / 100;
   const piGst      = piSubtotal * ((parseFloat(gstRate) || 0) / 100);
   const piTotal    = piSubtotal + piGst;
 
@@ -373,7 +379,7 @@ export function SamplingNew() {
       courier_details: courier.trim() || null,
       tracking_number: trackingNumber.trim() || null,
       pod_file:        podUrl,
-      cost:            parseFloat(cost) || 0,
+      cost:            rateIsAmount ? piSubtotal : (parseFloat(cost) || 0),
       sent_by:         sentBy.trim() || null,
       notes:           notes.trim() || null,
       pi_date:         piDate || null,
@@ -570,6 +576,7 @@ export function SamplingNew() {
       pi_validity: piValidity.trim() || '3 DAYS',
       gst_type: gstType,
       gst_rate: gstRate.trim() === '' ? 18 : (parseFloat(gstRate) || 0),
+      created_from_board: rateIsAmount,
     },
     products.map(p => ({
       product_name: p.name.trim() || null,
@@ -710,9 +717,14 @@ export function SamplingNew() {
                   </div>
                 </div>
                 <div>
-                  <label className={labelCls}>Sample Cost ₹</label>
-                  <input type="number" value={cost} onChange={e => setCost(e.target.value)}
-                    placeholder="0" min="0" step="any" className={inputCls} />
+                  <label className={labelCls}>Sample Cost ₹{rateIsAmount ? ' (auto — sum of rates)' : ''}</label>
+                  {rateIsAmount ? (
+                    <input type="number" value={String(piSubtotal)} readOnly tabIndex={-1} title="Sum of the rates (automatic)"
+                      className={`${inputCls} bg-g50 text-g700 cursor-default`} />
+                  ) : (
+                    <input type="number" value={cost} onChange={e => setCost(e.target.value)}
+                      placeholder="0" min="0" step="any" className={inputCls} />
+                  )}
                 </div>
                 <div>
                   <label className={labelCls}>Tracking Number</label>
@@ -915,7 +927,7 @@ export function SamplingNew() {
 
                     {!slim && (parseFloat(prod.rate) || 0) > 0 && (
                       <div className="mt-[10px] text-[11px] text-g600 max-md:text-[12.5px]">
-                        Amount: <span className="font-mono font-semibold text-blk">₹ {fmtINR(lineAmount(prod))}</span>
+                        Amount: <span className="font-mono font-semibold text-blk">₹ {fmtINR(lineAmount(prod, rateIsAmount))}</span>
                       </div>
                     )}
                   </div>

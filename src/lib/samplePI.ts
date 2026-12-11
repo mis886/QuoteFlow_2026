@@ -56,7 +56,17 @@ export interface SamplePISample {
   pi_validity?: string | null;
   gst_type?: string | null;
   gst_rate?: number | null;
+  created_from_board?: boolean | null;   // Board samples: rate = line amount (see sampleLineAmount)
 }
+
+// ── Line amount (user decision 2026-12-11, option A "Board only") ─────────────
+// Samples created from the Sampling Board (created_from_board = true): the rate
+// typed IS the line's final amount — never × the sample quantity (500 KG,
+// 100 ML…). Sample Cost = the sum of the rates (automatic). All other samples
+// (List's full form): Amount = quantity × rate, exactly as before.
+export const rateIsLineAmount = (s: { created_from_board?: boolean | null } | null | undefined) => s?.created_from_board === true;
+export const sampleLineAmount = (qty: number, rate: number, rateIsAmount: boolean) => (rateIsAmount ? rate : qty * rate);
+
 /** A saved PI No. in the old internal-id style ("SAMP-1733212345678-PI"). */
 function isOldStylePINo(piNo: string): boolean {
   return /^SAMP-.*-PI$/i.test(piNo);
@@ -190,16 +200,19 @@ export function buildSamplePIData(
 ): SamplePIData {
   const customerName = (customer?.name || sample.cust || '').trim();
   const { lines, phone } = customerBlock(customer, customerName);
+  const rateIsAmount = rateIsLineAmount(sample);
 
   const rows: SamplePIRow[] = products
     .filter(p => num(p.rate) > 0)
     .map(p => {
       const qty = num(p.quantity), rate = num(p.rate), unit = (p.unit || '').trim();
-      const amount = round2(qty * rate);
+      const amount = round2(sampleLineAmount(qty, rate, rateIsAmount));
       return {
         noOfPkg: (p.no_of_pkg || 'ONE').trim(),
         description: (p.product_name || '').trim(),
-        qty, unit, rate, per: unit, amount,
+        // Board samples: the rate is for the whole line, so "PER" is left
+        // empty (a unit there would read as "400 per KG").
+        qty, unit, rate, per: rateIsAmount ? '' : unit, amount,
         qtyText: `${fmt2(qty)}${unit ? ' ' + unit : ''}`,
         rateText: fmt2(rate),
         amountText: fmt2(amount),
