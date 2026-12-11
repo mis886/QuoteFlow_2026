@@ -14,7 +14,7 @@ import { SampleEmailModal, type SampleEmailCoa } from '../components/SampleEmail
 import { OptionSearch } from '../components/OptionSearch';
 import { logActivity } from '../lib/activityLog';
 import { runSamplePI, buildSamplePIData } from '../lib/samplePI';
-import { isSlimNewSampleForm, followupDueFor } from '../lib/samplingFlow';
+import { isSlimNewSampleForm, followupDueFor, isSampleOnBoard, sampleStepRows, mapSamplingStepFromDB } from '../lib/samplingFlow';
 
 // Form → Preview, same flow and stepper as the Order form (NewOrder.tsx).
 const STEPS = ['Form', 'Preview'];
@@ -162,11 +162,17 @@ export function SamplingNew() {
   useEffect(() => {
     if (!editId) return;
     (async () => {
-      const [{ data: row }, { data: productRows }] = await Promise.all([
+      const [{ data: row }, { data: productRows }, { data: stepRows }] = await Promise.all([
         supabase.from('samples').select('*').eq('id', editId).maybeSingle(),
         supabase.from('sample_products').select('*').eq('sample_id', editId).order('sort_order'),
+        supabase.from('sampling_steps').select('*').eq('sample_id', editId),
       ]);
       if (!row) return;
+      // A board sample whose S07 (Send Sample) is not done yet keeps its saved
+      // (empty) Dispatch Date — no "today" fill, so Edit cannot satisfy S07's
+      // Dispatch Date check by accident. Every other sample: as before.
+      const s07Pending = isSampleOnBoard(row)
+        && sampleStepRows(row.created_at, (stepRows ?? []).map(mapSamplingStepFromDB), Date.now())[6]?.state !== 'done';
       setOriginalRow(row);
       setOriginalProductRows(productRows ?? []);
       setSampleNo(row.sample_no ?? '');
@@ -176,7 +182,7 @@ export function SamplingNew() {
       setLinkedRef(row.quote_ref ?? row.enq_ref ?? '');
       setSentBy(row.sent_by ?? '');
       setNotes(row.notes ?? '');
-      setSentDate(row.sent_date ?? today);
+      setSentDate(row.sent_date ?? (s07Pending ? '' : today));
       setFollowupDue(row.followup_due ?? addDaysToDate(today, 3));
       setCourier(row.courier_details ?? '');
       setTrackingNumber(row.tracking_number ?? '');
