@@ -379,20 +379,22 @@ export function Sampling() {
   const [searchParams, setSearchParams] = useSearchParams();
   const view: 'list' | 'board' = searchParams.get('view') === 'board' ? 'board' : 'list';
   // Board header stat boxes — the numbers come from SamplingBoard (pill + search applied).
-  const [boardCounts, setBoardCounts] = useState<SamplingHeaderCounts>({ inProgress: 0, delayed: 0, done: 0, emailSent: 0 });
+  const [boardCounts, setBoardCounts] = useState<SamplingHeaderCounts>({ inProgress: 0, delayed: 0, onHold: 0, done: 0, emailSent: 0 });
   const setView = (v: 'list' | 'board') => {
     const next = new URLSearchParams(searchParams);
     if (v === 'board') next.set('view', 'board'); else next.delete('view');
     setSearchParams(next, { replace: true });
   };
 
-  const handleDelete = async (id: string) => {
+  // Also used by the Board drawer's Delete (returns true once deleted).
+  const handleDelete = async (id: string): Promise<boolean> => {
     const before = samples.find(s => s.id === id);
-    if (!confirm(`Delete sample ${before ? sampleNo(before) : id}? This cannot be undone.`)) return;
+    if (!confirm(`Delete sample ${before ? sampleNo(before) : id}? This cannot be undone.`)) return false;
     const { error } = await supabase.from('samples').delete().eq('id', id);
-    if (error) { alert(`Could not delete: ${error.message}`); return; }
+    if (error) { alert(`Could not delete: ${error.message}`); return false; }
     setSamples(prev => prev.filter(s => s.id !== id));
     logActivity({ module: 'samples', recordId: id, recordLabel: before?.cust || id, action: 'delete', before });
+    return true;
   };
 
   const fetchSamples = async () => {
@@ -520,6 +522,7 @@ export function Sampling() {
                 {([
                   ['In progress', boardCounts.inProgress, 'bg-white text-blk'],
                   ['Delayed', boardCounts.delayed, 'bg-[#FFEBEE] text-[#9A0000]'],
+                  ['On hold', boardCounts.onHold, 'bg-white text-blk'],
                   ['Done', boardCounts.done, 'bg-white text-blk'],
                   ['Email sent', boardCounts.emailSent, 'bg-[#E8F5E9] text-[#0B5C2A]'],
                 ] as const).map(([label, count, cls]) => (
@@ -552,7 +555,8 @@ export function Sampling() {
         </div>
       </div>
 
-      {view === 'board' ? <SamplingBoard samples={samples} loading={loading} onSamplesChanged={fetchSamples} onHeaderCounts={setBoardCounts} /> : <>
+      {view === 'board' ? <SamplingBoard samples={samples} loading={loading} onSamplesChanged={fetchSamples} onHeaderCounts={setBoardCounts}
+        canDelete={canDelete} onDeleteSample={handleDelete} /> : <>
       {/* Stat cards */}
       {/* Phones: the five stat cards are one sideways-scrolling row. */}
       <div className="px-6 pt-4 grid grid-cols-5 gap-3 max-md:flex max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[&>*]:w-[150px] max-md:[&>*]:shrink-0 max-md:[&>*]:p-3">

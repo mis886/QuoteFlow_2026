@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { supabase, uploadPublicFile } from '../lib/supabase';
 import { fetchAllRows } from '../lib/fetchAll';
 import { fmtIST, doerLabel, normalizeSearchText } from '../lib/utils';
@@ -10,7 +11,7 @@ import {
   buildSamplingCard, canClickSamplingStep, fmtDelay, isSampleOnBoard, lastDoneStep, mapSamplingStepFromDB,
   markableStep, sampleStepRows, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
   S09_STEP, S09_AUTO_DONE_BY, STATUS_YES, canMarkS09Manually, isS09Auto, s09EmailState,
-  followupDueFor, stepRequirementMissing,
+  followupDueFor, stepRequirementMissing, HOLD_STATUS,
 } from '../lib/samplingFlow';
 import { runSamplePI } from '../lib/samplePI';
 import { SamplingDrawer, LotCoaEdit, PiEdit, DispatchEdit, FeedbackEdit, drawerProducts } from './SamplingDrawer';
@@ -62,9 +63,10 @@ export interface BoardSample {
 const sampleNoOf = (s: BoardSample) => s.sample_no?.trim() || s.id;
 
 // Pills (same look as the Dispatch Board's pills).
-export type SamplingPill = 'all' | 'free' | 'paid' | 'delayed' | 'feedback' | 'done';
+export type SamplingPill = 'all' | 'hold' | 'free' | 'paid' | 'delayed' | 'feedback' | 'done';
 const SAMPLING_PILLS: { key: SamplingPill; label: string }[] = [
   { key: 'all', label: 'All' },
+  { key: 'hold', label: 'On hold' },           // current step put on hold ("✗ No")
   { key: 'free', label: 'Free Sample' },       // S01 status
   { key: 'paid', label: 'Paid Sample' },       // S01 status
   { key: 'delayed', label: 'Delayed' },        // current step is late
@@ -75,7 +77,7 @@ const SAMPLING_PILLS: { key: SamplingPill; label: string }[] = [
 const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
 
 /** Header stat boxes — the Sampling page shows them top right while the Board is open. */
-export interface SamplingHeaderCounts { inProgress: number; delayed: number; done: number; emailSent: number }
+export interface SamplingHeaderCounts { inProgress: number; delayed: number; onHold: number; done: number; emailSent: number }
 
 /** "Pine Oil 85 × 1 L", one per product (legacy single-product row as fallback). */
 function productLines(s: BoardSample): string[] {
@@ -87,20 +89,22 @@ function productLines(s: BoardSample): string[] {
 
 const fmtStamp = (iso?: string | null) => iso ? fmtIST(new Date(iso), 'dd MMM yyyy, hh:mm a') : '—';
 
-const DOT_CLS: Record<SamplingStepState | 'late', string> = {
+type DotKind = SamplingStepState | 'late' | 'hold';
+const DOT_CLS: Record<DotKind, string> = {
   done: 'bg-[#107E3E]',
   current: 'bg-[#2563EB] ring-[3px] ring-[#2563EB]/30',
   late: 'bg-[#BB0000] ring-[3px] ring-[#BB0000]/30',
+  hold: 'bg-[#E9730C] ring-[3px] ring-[#E9730C]/30',   // same orange as the Dispatch Board
   upcoming: 'bg-g300',
 };
-const DOT_WORD: Record<SamplingStepState | 'late', string> = { done: 'Done', current: 'Now', late: 'Now · late', upcoming: 'Waiting' };
-const dotKind = (state: SamplingStepState, late: boolean): SamplingStepState | 'late' => state === 'current' && late ? 'late' : state;
+const DOT_WORD: Record<DotKind, string> = { done: 'Done', current: 'Now', late: 'Now · late', hold: 'On hold', upcoming: 'Waiting' };
+const dotKind = (r: SamplingStepRow): DotKind => r.onHold ? 'hold' : r.state === 'current' && r.late ? 'late' : r.state;
 
 function Dots({ card, size = 9 }: { card: SamplingCard; size?: number }) {
   return (
     <div className="flex items-center justify-center gap-[2px]">
       {card.rows.map(r => {
-        const k = dotKind(r.state, r.late);
+        const k = dotKind(r);
         return <span key={r.def.no} title={`${r.def.code} · ${r.def.what} · ${DOT_WORD[k]}`}
           style={{ width: size, height: size }} className={`rounded-full shrink-0 box-border ${DOT_CLS[k]}`} />;
       })}
@@ -111,9 +115,22 @@ function Dots({ card, size = 9 }: { card: SamplingCard; size?: number }) {
 /** Time Delay of the current step (Now − Planned), red when late; Done → green "Done". */
 function DelayCell({ card }: { card: SamplingCard }) {
   if (card.column === SAMPLING_DONE) return <span className="text-[11.5px] font-semibold text-[#0B5C2A]">Done</span>;
+  // On hold: no running delay (as Dispatch).
+  if (card.onHold) return <span className="text-[11.5px] font-semibold text-[#B45309]">On hold</span>;
   const d = card.current?.delayMs;
   if (d === undefined) return <span className="text-g400 text-[11px]">—</span>;
   return <span className={`font-mono text-[12px] ${card.late ? 'text-[#9A0000] font-bold' : 'text-g700'}`}>{fmtDelay(d)}</span>;
+}
+
+/** Orange "On hold" badge (reason on hover). */
+function HoldBadge({ reason }: { reason?: string }) {
+  return (
+    <span title={reason ? `On hold — ${reason}` : 'On hold'}
+      className="inline-flex items-center gap-1 rounded-[3px] bg-[#FFF3E0] text-[#B45309] border border-[#E9730C]/40 px-1.5 py-[1px] text-[10.5px] font-semibold max-w-full">
+      <span className="w-[6px] h-[6px] rounded-full bg-[#E9730C] shrink-0" />
+      <span className="truncate">On hold{reason ? ` · ${reason}` : ''}</span>
+    </span>
+  );
 }
 
 function StepCell({ card }: { card: SamplingCard }) {
@@ -122,6 +139,7 @@ function StepCell({ card }: { card: SamplingCard }) {
     <div className="flex flex-col items-center gap-[2px] min-w-0">
       <span className="font-mono text-[9.5px] font-bold tracking-[1px] text-g500">{samplingColumnLabel(card.column)}</span>
       <span className="text-[13px] text-blk truncate max-w-full" title={title}>{title}</span>
+      {card.onHold && <HoldBadge reason={card.current?.record?.holdReason} />}
     </div>
   );
 }
@@ -130,14 +148,18 @@ function StepCell({ card }: { card: SamplingCard }) {
 const GRID = 'grid grid-cols-[minmax(120px,120fr)_minmax(150px,150fr)_minmax(280px,280fr)_minmax(190px,190fr)_minmax(150px,150fr)_minmax(110px,110fr)] gap-x-1 px-3 text-center';
 const GRID_MIN_W = 'min-w-[1040px]';
 
-export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCounts }: {
+export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCounts, canDelete = false, onDeleteSample }: {
   samples: BoardSample[];
   loading: boolean;
   /** Reload the samples after the drawer saved Lot no / COA / Tracking ID. */
   onSamplesChanged?: () => Promise<void> | void;
-  /** The header stat boxes' numbers (In progress / Delayed / Done / Email sent). */
+  /** The header stat boxes' numbers (In progress / On hold / Delayed / Done / Email sent). */
   onHeaderCounts?: (c: SamplingHeaderCounts) => void;
+  /** Drawer header Delete — the List's own Delete (confirm box included); true once deleted. */
+  canDelete?: boolean;
+  onDeleteSample?: (id: string) => Promise<boolean>;
 }) {
+  const navigate = useNavigate();
   const [pill, setPill] = useState<SamplingPill>('all');
   const [search, setSearch] = useState('');
   const { user, data, activeDoer } = useAppStore() as any;
@@ -203,7 +225,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
     setBusy(true);
     try {
       const cur = markableStep(await freshRows(s));
-      if (!cur || cur.def.no !== stepNo) { await changedElsewhere(); return; }
+      if (!cur || cur.def.no !== stepNo || cur.onHold) { await changedElsewhere(); return; }
       // S07 needs a saved Dispatch Date, S08 a saved Tracking ID — checked on the saved row.
       if (stepNo === 7 || stepNo === 8) {
         const { data: fresh, error: fErr } = await supabase.from('samples').select('sent_date, tracking_number').eq('id', s.id).maybeSingle();
@@ -243,17 +265,133 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
     const rowsNow = sampleStepRows(s.created_at, records.filter(r => r.sampleId === s.id && r.stepNo !== S09_STEP), Date.now());
     const s09Again = row.def.no === S09_STEP && s09EmailState(rowsNow, s.email_sent_at).kind === 'due';
     const warn = s09Again ? `\n\nNote: Email to Client was sent after S08, so S09 will mark itself done again the next time the board is opened. To redo S09, undo S08 as well.` : '';
-    if (!window.confirm(`Undo ${row.def.code} ${row.def.what}?\n\nStatus "${row.status}"${when ? `, done ${when}` : ''}${by} will be removed.${warn}`)) return;
+    // A step that was put on hold and then resumed goes back ON HOLD (like
+    // Dispatch's undo of a Resume) — the hold reason is kept.
+    const backToHold = !!row.record.holdAt;
+    const what = backToHold
+      ? `Status "${row.status}"${when ? `, done ${when}` : ''}${by} will be removed and ${row.def.code} goes back On hold (reason: ${row.record.holdReason || '—'}).`
+      : `Status "${row.status}"${when ? `, done ${when}` : ''}${by} will be removed.`;
+    if (!window.confirm(`Undo ${row.def.code} ${row.def.what}?\n\n${what}${warn}`)) return;
     setBusy(true);
     try {
-      const last = lastDoneStep(await freshRows(s));
-      if (!last?.record || last.record.id !== row.record.id) { await changedElsewhere(); return; }
-      const { data: deleted, error } = await supabase.from('sampling_steps').delete().eq('id', last.record.id).select('id');
+      const fresh = await freshRows(s);
+      const last = lastDoneStep(fresh);
+      // Never undo the step before one that is on hold — undo the hold first.
+      if (!last?.record || last.record.id !== row.record.id || markableStep(fresh)?.onHold) { await changedElsewhere(); return; }
+      if (backToHold) {
+        const { data: updated, error } = await supabase.from('sampling_steps')
+          .update({ status: HOLD_STATUS, done_at: null, done_by: null, resumed_at: null })
+          .eq('id', last.record.id).not('done_at', 'is', null).select('*');
+        if (error) throw error;
+        if (!updated?.length) { await changedElsewhere(); return; }
+        logActivity({ module: 'sampling_steps', recordId: s.id, action: 'update', before: { ...last.record }, after: updated[0],
+          recordLabel: `${sampleNoLabel(s)} · ${row.def.code} ${row.def.what} · Undone — back On hold (reason: ${row.record.holdReason || '—'})` });
+      } else {
+        const { data: deleted, error } = await supabase.from('sampling_steps').delete().eq('id', last.record.id).select('id');
+        if (error) throw error;
+        if (!deleted?.length) { await changedElsewhere(); return; }
+        logActivity({ module: 'sampling_steps', recordId: s.id, recordLabel: `${sampleNoLabel(s)} · ${row.def.code} ${row.def.what} · Undone`, action: 'delete', before: { ...last.record } });
+      }
+      await reloadSteps();
+      setNotice({ kind: 'ok', text: backToHold ? `${row.def.code} undone — back On hold.` : `${row.def.code} undone.` });
+    } catch (err: any) {
+      setNotice({ kind: 'err', text: `Could not undo: ${err?.message || 'check your connection'}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ── On hold (copy of Dispatch) ──────────────────────────────────────────
+  // "✗ No" → the CURRENT step's row is saved as status "On hold" with no
+  // Actual + reason / who / when. "Resume (Yes)" → the same row becomes "Yes"
+  // with Actual = now (resumed_at = now; the hold fields stay). "Undo hold"
+  // → the row is deleted, the step is back to normal. Same logins as the step.
+  const holdGuard = (s: BoardSample, stepNo: number) => {
+    if (!isSampleOnBoard(s)) { setNotice({ kind: 'err', text: 'This sample is not on the board.' }); return false; }
+    if (stepNo === S09_STEP || stepNo === 1) { setNotice({ kind: 'err', text: 'This step has no On hold.' }); return false; }
+    if (!canClickSamplingStep(userEmail, stepNo)) { setNotice({ kind: 'err', text: `Only ${samplingStepLoginsText(stepNo)} can mark this step.` }); return false; }
+    return true;
+  };
+
+  const holdStep = async (s: BoardSample, stepNo: number, reason: string) => {
+    const why = reason.trim();
+    if (busy || !holdGuard(s, stepNo)) return false;
+    if (!why) { setNotice({ kind: 'err', text: 'Write a short reason for the hold.' }); return false; }
+    setBusy(true);
+    try {
+      const cur = markableStep(await freshRows(s));
+      if (!cur || cur.def.no !== stepNo || cur.onHold) { await changedElsewhere(); return false; }
+      const at = new Date().toISOString();
+      const row = {
+        sample_id: s.id, step_no: stepNo, status: HOLD_STATUS,
+        planned_at: cur.plannedAt ?? null, done_at: null, done_by: null,
+        hold_reason: why, hold_by: userEmail || null, hold_at: at,
+      };
+      const { data: inserted, error } = await supabase.from('sampling_steps').insert(row).select('*');
+      if (error?.code === '23505') { await changedElsewhere(); return false; }
+      if (error) throw error;
+      const def = samplingStepDef(stepNo);
+      logActivity({ module: 'sampling_steps', recordId: s.id, action: 'insert', after: inserted?.[0] ?? row,
+        recordLabel: `${sampleNoLabel(s)} · ${def.code} ${def.what} · On hold — ${why}` });
+      await reloadSteps();
+      setNotice({ kind: 'ok', text: `${def.code} put on hold.` });
+      return true;
+    } catch (err: any) {
+      setNotice({ kind: 'err', text: `Could not save: ${err?.message || 'check your connection'}` });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resumeStep = async (s: BoardSample, stepNo: number) => {
+    if (busy || !holdGuard(s, stepNo)) return;
+    setBusy(true);
+    try {
+      const cur = markableStep(await freshRows(s));
+      const rec = cur?.record;
+      if (!cur || cur.def.no !== stepNo || !cur.onHold || !rec) { await changedElsewhere(); return; }
+      // S07 / S08 still need their saved Dispatch Date / Tracking ID.
+      if (stepNo === 7 || stepNo === 8) {
+        const { data: fresh, error: fErr } = await supabase.from('samples').select('sent_date, tracking_number').eq('id', s.id).maybeSingle();
+        if (fErr) throw fErr;
+        const missing = stepRequirementMissing(stepNo, fresh || {});
+        if (missing) { setNotice({ kind: 'err', text: missing }); await onSamplesChanged?.(); return; }
+      }
+      const at = new Date().toISOString();
+      const { data: updated, error } = await supabase.from('sampling_steps')
+        .update({ status: STATUS_YES, done_at: at, done_by: userEmail || null, resumed_at: at })
+        .eq('id', rec.id).is('done_at', null).select('*');
+      if (error) throw error;
+      if (!updated?.length) { await changedElsewhere(); return; }
+      const def = samplingStepDef(stepNo);
+      logActivity({ module: 'sampling_steps', recordId: s.id, action: 'update', before: { ...rec }, after: updated[0],
+        recordLabel: `${sampleNoLabel(s)} · ${def.code} ${def.what} · Resumed (Yes) — hold reason: ${rec.holdReason || '—'}` });
+      await reloadSteps();
+      setNotice({ kind: 'ok', text: `${def.code} resumed and done.` });
+    } catch (err: any) {
+      setNotice({ kind: 'err', text: `Could not save: ${err?.message || 'check your connection'}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const undoHold = async (s: BoardSample, stepNo: number) => {
+    if (busy || !holdGuard(s, stepNo)) return;
+    const def = samplingStepDef(stepNo);
+    if (!window.confirm(`Undo the hold on ${def.code} ${def.what}?\n\nThe hold is removed and ${def.code} is back to normal (not done).`)) return;
+    setBusy(true);
+    try {
+      const cur = markableStep(await freshRows(s));
+      const rec = cur?.record;
+      if (!cur || cur.def.no !== stepNo || !cur.onHold || !rec) { await changedElsewhere(); return; }
+      const { data: deleted, error } = await supabase.from('sampling_steps').delete().eq('id', rec.id).is('done_at', null).select('id');
       if (error) throw error;
       if (!deleted?.length) { await changedElsewhere(); return; }
-      logActivity({ module: 'sampling_steps', recordId: s.id, recordLabel: `${sampleNoLabel(s)} · ${row.def.code} ${row.def.what} · Undone`, action: 'delete', before: { ...last.record } });
+      logActivity({ module: 'sampling_steps', recordId: s.id, action: 'delete', before: { ...rec },
+        recordLabel: `${sampleNoLabel(s)} · ${def.code} ${def.what} · Hold undone (reason was: ${rec.holdReason || '—'})` });
       await reloadSteps();
-      setNotice({ kind: 'ok', text: `${row.def.code} undone.` });
+      setNotice({ kind: 'ok', text: `Hold on ${def.code} undone.` });
     } catch (err: any) {
       setNotice({ kind: 'err', text: `Could not undo: ${err?.message || 'check your connection'}` });
     } finally {
@@ -486,6 +624,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
   const s01Status = (c: BoardCardRow) => (c.card.rows[0]?.state === 'done' ? c.card.rows[0].status || '' : '');
   const PILL_TEST: Record<SamplingPill, (c: BoardCardRow) => boolean> = {
     all: () => true,
+    hold: c => c.card.onHold,
     free: c => s01Status(c) === 'Free Sample',
     paid: c => s01Status(c) === 'Paid Sample',
     delayed: c => c.card.late,
@@ -505,6 +644,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
   const headerCounts: SamplingHeaderCounts = {
     inProgress: pillCards.filter(c => c.card.column !== SAMPLING_DONE).length,
     delayed: pillCards.filter(c => c.card.late).length,
+    onHold: pillCards.filter(c => c.card.onHold).length,
     done: pillCards.filter(c => c.card.column === SAMPLING_DONE).length,
     emailSent: pillCards.filter(c => !!c.sample.email_sent_at).length,
   };
@@ -551,6 +691,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
       <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap max-md:ml-0 max-md:flex-wrap max-md:text-[12px] max-md:gap-y-1">
         <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#107E3E]" />On time</span>
         <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#BB0000]" />Delayed</span>
+        <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#E9730C]" />On hold</span>
       </div>
     </div>
 
@@ -612,6 +753,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
                 {c.card.column === SAMPLING_DONE ? 'All steps done' : samplingStepDef(c.card.column).what}</div>
               <Dots card={c.card} size={8} />
             </div>
+            {c.card.onHold && <div><HoldBadge reason={c.card.current?.record?.holdReason} /></div>}
           </button>
         ))}
       </div>
@@ -647,7 +789,7 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
       {/* Dot legend */}
       <div className="flex flex-wrap items-center gap-4 text-[11px] text-g600 shrink-0 max-md:text-[12px] max-md:gap-x-3">
         <span className="font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase text-g500">Progress dots</span>
-        {(['done', 'current', 'late', 'upcoming'] as const).map(k => (
+        {(['done', 'current', 'late', 'hold', 'upcoming'] as const).map(k => (
           <span key={k} className="inline-flex items-center gap-1.5"><span className={`w-[9px] h-[9px] rounded-full box-border ${DOT_CLS[k]}`} />{DOT_WORD[k]}</span>
         ))}
         <span className="ml-auto text-g500">{shown.length} shown · click a row for its steps</span>
@@ -666,6 +808,12 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
           onMark={(stepNo, status) => markStep(opened.sample, stepNo, status)}
           onMarkS09Manual={() => markStep(opened.sample, S09_STEP, STATUS_YES, true)}
           onUndo={row => undoStep(opened.sample, row)}
+          onHold={(stepNo, reason) => holdStep(opened.sample, stepNo, reason)}
+          onResume={stepNo => resumeStep(opened.sample, stepNo)}
+          onUndoHold={stepNo => undoHold(opened.sample, stepNo)}
+          onEdit={() => navigate(`/sampling/new?id=${encodeURIComponent(opened.sample.id)}&from=board`)}
+          canDelete={canDelete && !!onDeleteSample}
+          onDelete={async () => { if (onDeleteSample && await onDeleteSample(opened.sample.id)) setOpenId(null); }}
           onSaveLotCoa={edits => saveLotCoa(opened.sample, edits)}
           onSaveTracking={(tracking, courier) => saveTracking(opened.sample, tracking, courier)}
           onSavePI={ed => savePI(opened.sample, ed)}

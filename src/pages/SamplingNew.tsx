@@ -157,7 +157,8 @@ export function SamplingNew() {
   // The List's "+ Log New Sample" and every Edit keep the full form, for
   // every customer. The slim form returns to the Board.
   const slim = !editId && searchParams.get('mode') === SLIM_FORM_MODE;
-  const backPath = slim ? BOARD_VIEW_PATH : '/sampling';
+  // The Board drawer's Edit opens ?id=…&from=board → back to the Board.
+  const backPath = slim || searchParams.get('from') === 'board' ? BOARD_VIEW_PATH : '/sampling';
 
   // Load existing record (samples row + sample_products rows) in edit mode
   useEffect(() => {

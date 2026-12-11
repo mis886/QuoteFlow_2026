@@ -137,6 +137,13 @@ export interface SamplingStepRecord {
   doneAt?: string;
   doneBy?: string;
   createdAt?: string;
+  // On hold (2026-12-11, copy of Dispatch): "✗ No" saves the step's row with
+  // status HOLD_STATUS and no done_at. Resume (Yes) turns the same row into
+  // "Yes" + done_at and sets resumedAt; the hold fields stay on the row.
+  holdReason?: string;
+  holdBy?: string;
+  holdAt?: string;
+  resumedAt?: string;
 }
 export const mapSamplingStepFromDB = (r: any): SamplingStepRecord => ({
   id: r.id,
@@ -147,7 +154,19 @@ export const mapSamplingStepFromDB = (r: any): SamplingStepRecord => ({
   doneAt: r.done_at ?? undefined,
   doneBy: r.done_by ?? undefined,
   createdAt: r.created_at ?? undefined,
+  holdReason: r.hold_reason ?? undefined,
+  holdBy: r.hold_by ?? undefined,
+  holdAt: r.hold_at ?? undefined,
+  resumedAt: r.resumed_at ?? undefined,
 });
+
+// ── On hold (copy of Dispatch) ────────────────────────────────────────────
+// Time Delay, exactly like Dispatch: while on hold the step shows "On hold"
+// (not late, not in Delayed). After Resume, the step's Planned restarts from
+// the Resume time (+ its time limit) — so a "Resume (Yes)" step shows
+// 00:00:00 and lateness from before the hold is dropped.
+export const HOLD_STATUS = 'On hold';
+export const isHoldRecord = (r: SamplingStepRecord | undefined) => !!r && r.status === HOLD_STATUS && !r.doneAt;
 
 // Timestamps arrive as "2026-09-26 05:27:07+00" or "…Z" — always compare as real times.
 function ms(iso: string | undefined | null): number {
@@ -175,6 +194,7 @@ export interface SamplingStepRow {
   delayMs?: number;     // ≥ 0; undefined when Planned is empty
   late: boolean;        // red
   record?: SamplingStepRecord;
+  onHold?: boolean;     // current step put on hold ("✗ No")
 }
 
 /**
@@ -189,8 +209,10 @@ export function sampleStepRows(createdAt: string | undefined | null, records: Sa
   let reachedCurrent = false;
   for (const def of SAMPLING_STEPS) {
     const rec = reachedCurrent ? undefined : records.find(r => r.stepNo === def.no);
-    const plannedAt = !reachedCurrent && prevActual && !Number.isNaN(ms(prevActual))
-      ? new Date(ms(prevActual) + def.limitMs).toISOString()
+    // Like Dispatch: after a Resume, the step's Planned counts from the Resume time.
+    const base = rec?.resumedAt && prevActual && ms(rec.resumedAt) > ms(prevActual) ? rec.resumedAt : prevActual;
+    const plannedAt = !reachedCurrent && base && !Number.isNaN(ms(base))
+      ? new Date(ms(base) + def.limitMs).toISOString()
       : undefined;
     if (rec && rec.doneAt) {
       const delayMs = plannedAt ? Math.max(0, ms(rec.doneAt) - ms(plannedAt)) : undefined;
@@ -200,6 +222,11 @@ export function sampleStepRows(createdAt: string | undefined | null, records: Sa
     }
     if (!reachedCurrent) {
       reachedCurrent = true;
+      if (isHoldRecord(rec)) {
+        // On hold: no running delay, never late (Dispatch shows "On hold").
+        rows.push({ def, state: 'current', plannedAt, status: rec!.status, late: false, record: rec, onHold: true });
+        continue;
+      }
       const delayMs = plannedAt ? Math.max(0, now - ms(plannedAt)) : undefined;
       rows.push({ def, state: 'current', plannedAt, delayMs, late: (delayMs ?? 0) > 0 });
       continue;
@@ -261,6 +288,7 @@ export interface SamplingCard {
   rows: SamplingStepRow[];
   current?: SamplingStepRow;   // undefined when Done
   late: boolean;               // the current step is past its Planned time
+  onHold: boolean;             // the current step is on hold (never late)
 }
 
 export function buildSamplingCard(
@@ -270,5 +298,5 @@ export function buildSamplingCard(
 ): SamplingCard {
   const rows = sampleStepRows(sample.created_at, records.filter(r => r.sampleId === sample.id), now);
   const current = markableStep(rows);
-  return { sampleId: sample.id, column: sampleColumn(rows), rows, current, late: !!current?.late };
+  return { sampleId: sample.id, column: sampleColumn(rows), rows, current, late: !!current?.late, onHold: !!current?.onHold };
 }

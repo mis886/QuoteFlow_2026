@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { Check, Loader2, Undo2, X } from 'lucide-react';
 import { fmtIST, doerLabel, localDateStr } from '../lib/utils';
 import { OptionSearch } from './OptionSearch';
+import { Button } from './ui';
 import type { Customer, TeamMember } from '../lib/types';
 import {
   SamplingCard, SamplingStepRow, SAMPLING_DONE, S01_STATUS_OPTIONS,
   canClickSamplingStep, fmtDelay, lastDoneStep, samplingColumnLabel, samplingStepDef, samplingStepLoginsText, statusOptionsFor,
   S09_STEP, S09_MANUAL_LABEL, canMarkS09Manually, isS09Auto, s09EmailState,
-  SAMPLING_SENT_BY_OPTIONS, stepRequirementMissing,
+  SAMPLING_SENT_BY_OPTIONS, stepRequirementMissing, STATUS_YES,
 } from '../lib/samplingFlow';
 import type { BoardSample } from './SamplingBoard';
 
@@ -30,6 +31,7 @@ const fmtWhen = (iso?: string | null) => {
 const lbl = 'font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-0.5 max-md:text-[10.5px]';
 const inputCls = 'w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] p-[5px_8px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 disabled:text-g500 max-md:text-[16px] max-md:min-h-[44px]';
 const btnDark = 'text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-blk text-white hover:bg-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[11px] max-md:text-[13.5px]';
+const btnLight = 'text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-white text-blk border border-g300 hover:bg-g100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[11px] max-md:text-[13.5px]';
 
 /** One product line of a sample, as the drawer shows / edits it. */
 export interface DrawerProduct { id?: string; name: string; qty: number; unit: string; lotNo: string; coaUrl: string; coaFileName: string; sortOrder: number; rate: number | null }
@@ -85,7 +87,7 @@ function Info({ label, children, wide }: { label: string; children: React.ReactN
 }
 
 export function SamplingDrawer({ sample, card, customers, roster, userEmail, busy, onClose, onMark, onMarkS09Manual, onUndo, onSaveLotCoa, onSaveTracking,
-  onSavePI, onMakePI, onEmailPI, onSaveDispatch, onSavePod, onSaveFeedback }: {
+  onSavePI, onMakePI, onEmailPI, onSaveDispatch, onSavePod, onSaveFeedback, onHold, onResume, onUndoHold, onEdit, canDelete, onDelete }: {
   sample: BoardSample;
   card: SamplingCard;
   customers: Customer[];
@@ -97,6 +99,17 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   /** "Mark S09 done (informed another way)" — mis@ / shishir@ only. */
   onMarkS09Manual: () => Promise<void>;
   onUndo: (row: SamplingStepRow) => Promise<void>;
+  /** "✗ No" → On hold with a reason (true once saved). */
+  onHold: (stepNo: number, reason: string) => Promise<boolean>;
+  /** "Resume (Yes)" → the held step is done. */
+  onResume: (stepNo: number) => Promise<void>;
+  /** "Undo hold" → the hold is removed, the step is back to normal. */
+  onUndoHold: (stepNo: number) => Promise<void>;
+  /** Header Edit → the full Edit form, back to the Board. */
+  onEdit: () => void;
+  /** Header Delete — the List's Delete; mis@ / shishir@ only (as Dispatch). */
+  canDelete: boolean;
+  onDelete: () => Promise<void>;
   onSaveLotCoa: (edits: LotCoaEdit[]) => Promise<void>;
   onSaveTracking: (tracking: string, courier: string) => Promise<boolean>;
   onSavePI: (ed: PiEdit) => Promise<boolean>;
@@ -130,6 +143,21 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
     try { await onMark(stepNo, status); }
     finally { markLock.current = false; setMarking(''); }
   };
+  // The same lock for ✗ No (save hold) / Resume (Yes) / Undo hold.
+  const runLocked = async (key: string, fn: () => Promise<unknown>) => {
+    if (markLock.current || busy) return;
+    markLock.current = true;
+    setMarking(key);
+    try { await fn(); }
+    finally { markLock.current = false; setMarking(''); }
+  };
+  // "✗ No" opens a small reason box (required) before the hold is saved.
+  const [holdAsk, setHoldAsk] = useState(false);
+  const [holdReason, setHoldReason] = useState('');
+  useEffect(() => { setHoldAsk(false); setHoldReason(''); }, [card.column, card.onHold, sample.id]);
+  const saveHold = (stepNo: number) => runLocked('hold', async () => {
+    if (await onHold(stepNo, holdReason)) { setHoldAsk(false); setHoldReason(''); }
+  });
 
   // S03: Lot no + COA per product. S08: Tracking ID.
   const [lots, setLots] = useState<string[]>(() => products.map(p => p.lotNo));
@@ -203,11 +231,16 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
             : <span className={`w-[18px] h-[18px] rounded-full inline-block shrink-0 ${isCur ? 'border-[2.5px] border-red-mrt bg-white' : 'border-2 border-g300 bg-white'}`} />}
           <span className="font-mono text-[10px] font-bold tracking-[1px] text-red-mrt shrink-0 max-md:text-[11px]">{def.code}</span>
           <span className={`text-[12.5px] font-semibold max-md:text-[13.5px] ${r.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{def.what}</span>
-          {isCur && <span className="ml-auto text-[10px] font-semibold text-red-mrt shrink-0 max-md:text-[12px]">Current</span>}
-          {last && last.def.no === def.no && canClickSamplingStep(userEmail, def.no) && (
-            <button type="button" disabled={busy} onClick={() => onUndo(r)} title={`Undo ${def.code}: delete its Status and Actual`}
-              className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[2px] hover:bg-red-lt disabled:opacity-50 disabled:cursor-wait max-md:h-10 max-md:px-3 max-md:text-[13px]">
-              <Undo2 size={11} /> Undo
+          {isCur && (r.onHold
+            ? <span className="ml-auto text-[10px] font-semibold text-[#B45309] shrink-0 max-md:text-[12px]">On hold</span>
+            : <span className="ml-auto text-[10px] font-semibold text-red-mrt shrink-0 max-md:text-[12px]">Current</span>)}
+          {/* ↶ Undo step — the last done step only; not while the next step is
+              on hold (undo the hold first, as Dispatch's last-click undo). */}
+          {last && last.def.no === def.no && !card.onHold && canClickSamplingStep(userEmail, def.no) && (
+            <button type="button" disabled={busy || !!marking} onClick={() => onUndo(r)}
+              title={r.record?.holdAt ? `Undo ${def.code}: remove its "Yes" — it goes back On hold` : `Undo ${def.code}: delete its Status and Actual`}
+              className="ml-auto inline-flex items-center gap-1 text-[12px] font-bold text-white bg-red-mrt border border-red-mrt rounded-[4px] px-2.5 py-[3px] hover:bg-red-h disabled:opacity-50 disabled:cursor-wait shrink-0 max-md:h-10 max-md:px-3 max-md:text-[13px]">
+              <Undo2 size={12} /> Undo step
             </button>
           )}
         </div>
@@ -219,8 +252,23 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
           <div><div className={lbl}>Actual</div><div className="text-g700">{fmtWhen(r.doneAt) || <span className="text-g300">—</span>}</div></div>
           <div><div className={lbl}>Status</div><div className="text-g700 font-semibold">{r.status || <span className="text-g300 font-normal">—</span>}</div></div>
           <div><div className={lbl}>Time Delay</div>
-            <div className={`font-mono ${r.late ? 'text-[#9A0000] font-bold' : 'text-g700'}`}>{delay || <span className="text-g300">—</span>}</div></div>
+            {r.onHold
+              ? <div className="font-semibold text-[#B45309]">On hold</div>
+              : <div className={`font-mono ${r.late ? 'text-[#9A0000] font-bold' : 'text-g700'}`}>{delay || <span className="text-g300">—</span>}</div>}</div>
         </div>
+        {/* Hold details: while on hold, and kept on the step after Resume. */}
+        {r.record?.holdAt && (
+          <div className={`ml-[26px] mt-1.5 rounded-[4px] border px-2.5 py-1.5 text-[11.5px] max-md:text-[12.5px] ${r.onHold ? 'bg-[#FFF3E0] border-[#E9730C]/40 text-[#7A3E00]' : 'bg-g50 border-g200 text-g600'}`}>
+            <span className={`inline-flex items-center gap-1 font-semibold ${r.onHold ? 'text-[#B45309]' : 'text-g700'}`}>
+              <span className="w-[7px] h-[7px] rounded-full bg-[#E9730C]" />{r.onHold ? 'On hold' : 'Was on hold'}
+            </span>
+            {' · '}<span className="break-words">{r.record.holdReason || '—'}</span>
+            <div className="text-[10.5px] mt-0.5 opacity-90 max-md:text-[12px]">
+              by {r.record.holdBy ? doerLabel(r.record.holdBy, roster) : '—'} · {fmtWhen(r.record.holdAt)}
+              {r.record.resumedAt && <> · resumed {fmtWhen(r.record.resumedAt)}</>}
+            </div>
+          </div>
+        )}
         {r.state === 'done' && r.doneBy && (
           <div className="ml-[26px] text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">
             {def.no === S09_STEP && isS09Auto(r) ? 'Automatic — Email to Client sent'
@@ -264,17 +312,55 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
           <div className="ml-[26px] mt-2 flex flex-col gap-1">
             {lockedS01 ? (
               <div className="text-[11.5px] font-semibold text-amber-700">S01 is locked — its Status list has not been set yet.</div>
-            ) : (
+            ) : r.onHold ? (
+              // On hold: Resume (Yes) = step done and move on; Undo hold = back to normal.
               <div className="flex items-center gap-2 flex-wrap max-md:flex-col max-md:items-stretch" title={allowed ? (missing || undefined) : `Only ${samplingStepLoginsText(def.no)} can mark ${def.code}`}>
+                <button type="button" disabled={!allowed || busy || !!marking || !!missing}
+                  onClick={() => runLocked('resume', () => onResume(def.no))} className={btnDark}>
+                  {marking === 'resume' ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : '▶ Resume (Yes)'}
+                </button>
+                <button type="button" disabled={!allowed || busy || !!marking}
+                  onClick={() => runLocked('unhold', () => onUndoHold(def.no))} className={btnLight}>
+                  {marking === 'unhold' ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : 'Undo hold'}
+                </button>
+              </div>
+            ) : def.no === 1 ? (
+              <div className="flex items-center gap-2 flex-wrap max-md:flex-col max-md:items-stretch" title={allowed ? undefined : `Only ${samplingStepLoginsText(def.no)} can mark ${def.code}`}>
                 {options.map(o => (
-                  <button key={o} type="button" disabled={!allowed || busy || !!marking || !!missing}
+                  <button key={o} type="button" disabled={!allowed || busy || !!marking}
                     onClick={() => clickMark(def.no, o)} className={btnDark}>
-                    {marking === o
-                      ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</>
-                      : def.no === 1 ? o : `✓ Mark ${def.code} done`}
+                    {marking === o ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : o}
                   </button>
                 ))}
               </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 flex-wrap max-md:flex-col max-md:items-stretch" title={allowed ? (missing || undefined) : `Only ${samplingStepLoginsText(def.no)} can mark ${def.code}`}>
+                  <button type="button" disabled={!allowed || busy || !!marking || !!missing}
+                    onClick={() => clickMark(def.no, STATUS_YES)} className={btnDark}>
+                    {marking === STATUS_YES ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : '✓ Yes'}
+                  </button>
+                  <button type="button" disabled={!allowed || busy || !!marking || holdAsk}
+                    onClick={() => setHoldAsk(true)} className={btnLight}>
+                    ✗ No
+                  </button>
+                </div>
+                {holdAsk && allowed && (
+                  <div className="mt-1 border border-[#E9730C]/40 bg-[#FFF3E0] rounded-[4px] p-2 flex flex-col gap-1.5">
+                    <div className="text-[11px] font-semibold text-[#7A3E00] max-md:text-[12.5px]">Put {def.code} on hold — reason (required)</div>
+                    <input autoFocus value={holdReason} onChange={e => setHoldReason(e.target.value)} maxLength={200}
+                      onKeyDown={e => { if (e.key === 'Enter' && holdReason.trim()) saveHold(def.no); if (e.key === 'Escape') { e.stopPropagation(); setHoldAsk(false); } }}
+                      disabled={busy || !!marking} placeholder="e.g. waiting for client's address" className={inputCls} />
+                    <div className="flex items-center gap-2 max-md:flex-col max-md:items-stretch">
+                      <button type="button" disabled={!holdReason.trim() || busy || !!marking} onClick={() => saveHold(def.no)}
+                        className="text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-[#E9730C] text-white hover:bg-[#C75F08] transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[11px] max-md:text-[13.5px]">
+                        {marking === 'hold' ? <><Loader2 size={12} className="animate-spin inline" /> Saving…</> : 'Save — On hold'}
+                      </button>
+                      <button type="button" disabled={busy || !!marking} onClick={() => { setHoldAsk(false); setHoldReason(''); }} className={btnLight}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
             {missing && <div className="text-[11px] font-semibold text-amber-700 max-md:text-[12px]">{missing} (below)</div>}
             {!allowed && !lockedS01 && <div className="text-[11px] text-g500">Only {samplingStepLoginsText(def.no)} can mark {def.code}.</div>}
@@ -457,7 +543,16 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
               </div>
               <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 truncate max-md:whitespace-normal">{sample.cust}</div>
             </div>
-            <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center"><X size={18} /></button>
+            {/* Edit (full Edit form, back to the Board) + Delete (mis@ / shishir@, as Dispatch) */}
+            <div className="flex items-center gap-1.5 shrink-0 max-md:[&>button]:h-10 max-md:[&>button]:px-3 max-md:[&>button]:text-[13px]">
+              <Button size="sm" variant="secondary" className="h-[24px]" onClick={onEdit} disabled={busy}
+                title="Open the full Edit form (same as the List's Edit)">Edit</Button>
+              {canDelete && (
+                <Button size="sm" variant="ghost" className="h-[24px] text-red-500 hover:text-red-700 hover:bg-red-50" onClick={onDelete} disabled={busy}
+                  title="Delete this sample (same as the List's Delete)">Delete</Button>
+              )}
+              <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center"><X size={18} /></button>
+            </div>
           </div>
         </div>
 
