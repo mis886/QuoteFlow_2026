@@ -134,11 +134,13 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   onSavePod: (file: File) => Promise<boolean>;
   onSaveFeedback: (ed: FeedbackEdit) => Promise<boolean>;
 }) {
+  // Esc / backdrop / ✕ all go through requestClose (unsaved-changes warning).
+  const closeRef = useRef<() => void>(onClose);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   const navigate = useNavigate();
   const products = drawerProducts(sample);
@@ -158,10 +160,12 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
     try { if (await saveBoxFirst(stepNo)) await onMark(stepNo, status); }
     finally { markLock.current = false; setMarking(''); }
   };
-  // S07 / S08 one click: ✓ Yes / Resume (Yes) first saves what is typed in the
-  // step's box (Dispatch Date + Sent By / Courier + Tracking ID) when it
-  // differs from the saved values, then marks the step. False = save failed.
+  // S06 / S07 / S08 one click: ✓ Yes / Resume (Yes) first saves what is typed
+  // in the step's box (Rate / Sample Cost / PI fields, Dispatch Date + Sent By,
+  // Courier + Tracking ID) when it differs from the saved values, then marks
+  // the step. False = save failed (the step is not marked).
   const saveBoxFirst = async (stepNo: number): Promise<boolean> => {
+    if (stepNo === 6 && piChanged && !noProductRows) return onSavePI(piEdit());
     if (stepNo === 7 && dispatchChanged) return onSaveDispatch(dispatch);
     if (stepNo === 8 && trackingChanged) return onSaveTracking(tracking, courier);
     return true;
@@ -271,6 +275,18 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   useEffect(() => { setOutcome((sample.outcome as FeedbackOutcome) || null); }, [sample.outcome]);
   useEffect(() => { setFbNotes(sample.notes || ''); }, [sample.notes]);
   const podName = (sample.pod_file || '').split(/[?#]/)[0].split('/').pop() || 'POD';
+
+  // Closing with a box typed into but not saved → small warning first.
+  // Only what the user TYPED counts (not e.g. an unsaved default Dispatch Date
+  // or an auto Sample Cost that differs from the stored one).
+  const piTyped = JSON.stringify(pi) !== savedPiKey || products.some((p, i) => (rates[i] ?? '').trim() !== rateText(p.rate));
+  const feedbackTyped = outcome !== ((sample.outcome as FeedbackOutcome) || null) || fbNotes.trim() !== (sample.notes || '').trim();
+  const unsaved = lotsChanged || piTyped || JSON.stringify(dispatch) !== savedDispatchKey || trackingChanged
+    || !!podFile || feedbackTyped || (holdAsk && !!holdReason.trim());
+  const [closeWarn, setCloseWarn] = useState(false);
+  useEffect(() => { if (!unsaved) setCloseWarn(false); }, [unsaved]);
+  const requestClose = () => { if (unsaved) setCloseWarn(true); else onClose(); };
+  closeRef.current = requestClose;
 
   // ↶ Undo last step — on the CURRENT step's button line (right side), or on
   // the S11 row once the sample is Done. Takes back the LAST done step (same
@@ -661,7 +677,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/20" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/20" onClick={requestClose} />
       <div className="relative w-full max-w-[460px] lg:max-w-[680px] h-full bg-white border-l border-g200 shadow-[-8px_0_24px_rgba(0,0,0,0.08)] flex flex-col animate-in slide-in-from-right duration-200 max-md:max-w-none max-md:border-l-0">
         {/* Header */}
         <div className="px-4 pt-4 pb-3 border-b border-g200">
@@ -681,9 +697,19 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
                 <Button size="sm" variant="ghost" className="h-[24px] text-red-500 hover:text-red-700 hover:bg-red-50" onClick={onDelete} disabled={busy}
                   title="Delete this sample (same as the List's Delete)">Delete</Button>
               )}
-              <button type="button" onClick={onClose} aria-label="Close" className="p-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center"><X size={18} /></button>
+              <button type="button" onClick={requestClose} aria-label="Close" className="p-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center"><X size={18} /></button>
             </div>
           </div>
+          {closeWarn && (
+            <div role="alert" className="mt-2 flex items-center gap-2 flex-wrap rounded-[4px] border border-[#E9730C]/40 bg-[#FFF3E0] px-2.5 py-1.5 text-[11.5px] text-[#7A3E00] max-md:text-[12.5px]">
+              <span className="font-semibold">You have unsaved changes</span>
+              <div className="ml-auto flex items-center gap-1.5">
+                <button type="button" onClick={() => setCloseWarn(false)} className={btnLight}>Keep editing</button>
+                <button type="button" onClick={onClose}
+                  className="text-[11.5px] font-semibold rounded-[4px] px-3 py-[5px] bg-[#E9730C] text-white hover:bg-[#C75F08] transition-colors max-md:py-[11px] max-md:text-[13.5px]">Close anyway</button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="thick-scroll flex-1 overflow-y-auto">
