@@ -346,11 +346,13 @@ export function DispatchDrawer({
             <Field label="Schedule Date">{fmtDate(order.scheduleDate)}</Field>
             <Field label="Order Value"><span className="font-mono font-bold">{formatINR(Math.round(grandTotal))}</span></Field>
             <Field label="Payment terms">{order.pay || '—'}</Field>
+            <Field label="Incoterms">{order.inco || '—'}</Field>
             <Field label="Fulfillment"><TypeDot type={fulfillment} /></Field>
             <Field label="Punched At">
               {punched ? <span className={punched.text} title={punched.title}>{fmtDate(order.created_at)}</span> : <span className="text-g600">--</span>}
             </Field>
             <Field label="Sent to dispatch">{fmtWhen(order.sentToDispatchAt)}</Field>
+            <Field label="Shipping Address" wide>{order.shipToAddress?.trim() || '—'}</Field>
             {/* Full row below Sent to dispatch, so the grid isn't squashed. */}
             <Field label="Notes from Management" wide>
               <textarea value={notes} rows={3}
