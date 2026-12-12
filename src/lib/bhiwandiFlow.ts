@@ -15,6 +15,22 @@ import { logActivity } from './activityLog';
 // ── Settings ────────────────────────────────────────────────────────────────
 /** Only DOs emailed on/after this go into the module (start fresh, no import). */
 export const BHIWANDI_GO_LIVE = '2026-12-01T00:00:00+05:30';
+/**
+ * 2026-12-12 (user: "clear the board to train the user and start fresh"):
+ * the board SHOWS only DOs emailed on/after BHIWANDI_START_DATE, plus every
+ * "ZZ TEST CUSTOMER" DO (training, any date). Older DOs are only HIDDEN —
+ * their stock_movements and godown_steps rows are never changed or deleted,
+ * and hidden DOs are never started (no new Step 1 rows).
+ */
+export const BHIWANDI_START_DATE = '2026-12-12T00:00:00+05:30';
+export const BHIWANDI_TEST_PARTY = 'ZZ TEST CUSTOMER';
+const isTestParty = (party?: string | null) => (party || '').trim().toUpperCase() === BHIWANDI_TEST_PARTY;
+/** Shown on the board: the test party, or emailed on/after BHIWANDI_START_DATE. */
+function isBhiwandiVisible(party: string | null | undefined, emailSentAt: string | null | undefined): boolean {
+  if (isTestParty(party)) return true;
+  const t = emailSentAt ? new Date(emailSentAt).getTime() : NaN;
+  return !Number.isNaN(t) && t >= new Date(BHIWANDI_START_DATE).getTime();
+}
 /** While Bhiwandi is being built only BHIWANDI_VIEW_EMAILS see it; set to true when ready and EVERY logged-in user sees it. */
 export const BHIWANDI_OPEN_TO_ALL = false;
 /** Who sees the Bhiwandi item in the sidebar and can open /bhiwandi (while BHIWANDI_OPEN_TO_ALL is false). */
@@ -239,13 +255,22 @@ async function loadRows(): Promise<GodownStepRow[]> {
  * so two people loading at once never make duplicates.
  */
 export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownStepRow[] }> {
-  const [mv, firstRows] = await Promise.all([
+  const [mv, testMv, firstRows] = await Promise.all([
     fetchAllRows(() => supabase.from('stock_movements').select(SM_COLS)
       .eq('type', 'outward').not('email_sent_at', 'is', null).gte('email_sent_at', BHIWANDI_GO_LIVE).order('id')),
+    // Training DOs ("ZZ TEST CUSTOMER") show at any date.
+    fetchAllRows(() => supabase.from('stock_movements').select(SM_COLS)
+      .eq('type', 'outward').not('email_sent_at', 'is', null)
+      .or(`party_name.ilike.${BHIWANDI_TEST_PARTY},other_party.ilike.${BHIWANDI_TEST_PARTY}`).order('id')),
     loadRows(),
   ]);
   if (mv.error) throw new Error(`stock_movements: ${mv.error.message}`);
-  const dos = groupDOs(mv.data.filter(r => !isWada(r.warehouse)));
+  if (testMv.error) throw new Error(`stock_movements: ${testMv.error.message}`);
+  const seen = new Set<string>();
+  const allMv = [...mv.data, ...testMv.data].filter(r => (seen.has(String(r.id)) ? false : (seen.add(String(r.id)), true)));
+  const dos = groupDOs(allMv.filter(r => !isWada(r.warehouse)));
+  // Hide DOs before the start date (BHIWANDI_START_DATE) — also never start them.
+  for (const [k, d] of dos) if (!isBhiwandiVisible(d.party, d.emailSentAt)) dos.delete(k);
 
   let rows = firstRows;
   // Every DO that already has rows — including removed ones — is never started again.
@@ -262,6 +287,21 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
   const removed = new Set(rows.filter(r => r.removed_at).map(r => r.movement_key));
   rows = rows.filter(r => !removed.has(r.movement_key));
   for (const k of removed) dos.delete(k);
+
+  // Rows of DOs that are hidden (before BHIWANDI_START_DATE): left out. A DO
+  // with rows but no stock_movements match uses its Step 1 time (planned − 1h
+  // = when it was emailed) to decide; only those on/after the start date stay.
+  const step1Email = (k: string) => {
+    const r1 = rows.find(r => r.movement_key === k && r.step_no === 1 && r.planned_at);
+    return r1?.planned_at ? addMin(r1.planned_at, -stepDef(1).tatMin) : undefined;
+  };
+  const allMvByKey = groupDOs(allMv);
+  rows = rows.filter(r => {
+    if (dos.has(r.movement_key)) return true;
+    const known = allMvByKey.get(r.movement_key);
+    if (known) return false;                       // a known, hidden (old) DO
+    return isBhiwandiVisible(null, step1Email(r.movement_key));
+  });
 
   // DOs with steps that are not in the list above (e.g. email cleared later):
   // look them up by number; still missing → "DO deleted".
@@ -288,16 +328,19 @@ export async function countLateSteps(): Promise<number> {
   const keys = [...new Set(data.map(r => r.movement_key as string))];
   const doNos = keys.filter(k => !k.startsWith('id:'));
   const ids = keys.filter(k => k.startsWith('id:')).map(k => k.slice(3));
+  // Only DOs the board shows (BHIWANDI_START_DATE / test party) count.
   const alive = new Set<string>();
+  const cols = 'id, do_number, party_name, other_party, email_sent_at';
+  const shown = (r: any) => isBhiwandiVisible(r.other_party || r.party_name, r.email_sent_at);
   if (doNos.length) {
-    const res = await supabase.from('stock_movements').select('do_number').eq('type', 'outward').in('do_number', doNos);
+    const res = await supabase.from('stock_movements').select(cols).eq('type', 'outward').in('do_number', doNos);
     if (res.error) return 0;
-    for (const r of res.data || []) alive.add(String(r.do_number));
+    for (const r of res.data || []) if (shown(r)) alive.add(String(r.do_number));
   }
   if (ids.length) {
-    const res = await supabase.from('stock_movements').select('id').in('id', ids);
+    const res = await supabase.from('stock_movements').select(cols).in('id', ids);
     if (res.error) return 0;
-    for (const r of res.data || []) alive.add(`id:${r.id}`);
+    for (const r of res.data || []) if (shown(r)) alive.add(`id:${r.id}`);
   }
   return keys.filter(k => alive.has(k)).length;
 }
