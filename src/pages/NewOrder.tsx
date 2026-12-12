@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAppStore, manualDeliveredLogNote } from '../store';
+import { useAppStore, manualDeliveredLogNote, SALES_EMAIL } from '../store';
 import { showDeliveredOption, canPickDelivered, confirmManualDelivered, canMarkDeliveredManually } from '../lib/manualDelivered';
-import { dispatchedByLine, generateId, customerOfDoc, findCustomerByName, mainOffice, MAIN_OFFICE_ID, leadForUnknownCompany, LEAD_SOURCES_AUTO, formatINR, parseQuoteTerms, localDateStr, resolveAdjustments, maxItemGstRate, PAY_OPTIONS, normalizePayTerms, getCurrentQuoteItems, isOrderStatusLocked, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, customerIdForSave, sameCompanyName, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel } from '../lib/utils';
+import { dispatchedByLine, generateId, customerOfDoc, findCustomerByName, mainOffice, MAIN_OFFICE_ID, leadForUnknownCompany, LEAD_SOURCES_AUTO, formatINR, parseQuoteTerms, localDateStr, resolveAdjustments, maxItemGstRate, PAY_OPTIONS, normalizePayTerms, getCurrentQuoteItems, isOrderStatusLocked, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, customerIdForSave, sameCompanyName, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, dispatchOrderView, DISPATCH_FORM_FIELDS, DispatchFormDetails, fmtIST, canActOnDispatchBoard } from '../lib/utils';
 import { normalizeIndianPhone } from '../lib/phone';
 import { OrderItem, Order, OrderStatus, OrderAdjustment, OrderAdjustmentKind, CustomerTier, DispatchFulfillmentType } from '../lib/types';
 import { Button } from '../components/ui';
@@ -59,12 +59,22 @@ export function NewOrder() {
   const editOrderId = searchParams.get('orderId');
   // Opened from the Dispatch Board drawer's Edit (&from=board) → Save / Back
   // return to the board instead of the Orders list.
-  const ordersHome = searchParams.get('from') === 'board' ? '/dispatch' : '/orders';
+  // 2026-12-12: the Dispatch drawer's VIEW opens &copy=dispatch → the form shows
+  // DISPATCH'S copy of the order (dispatch_snapshot via dispatchOrderView), not
+  // the live order. Only DISPATCH_FORM_FIELDS can change, saved with
+  // saveDispatchFormDetails (dispatch_snapshot + one History Log row) — never
+  // updateOrder. Back returns to /dispatch with this order's drawer open.
+  const dispatchCopyMode = !!editOrderId && searchParams.get('copy') === 'dispatch';
+  const ordersHome = dispatchCopyMode ? `/dispatch?drawer=${encodeURIComponent(editOrderId!)}`
+    : searchParams.get('from') === 'board' ? '/dispatch' : '/orders';
   const custParam = searchParams.get('cust');
   const navigate = useNavigate();
-  const { data, user, addOrder, updateOrder, updateQuote, addCustomer, closeFollowUp, stampName, resolvedSignatory, canSeeEnqQuote } = useAppStore();
+  const { data, user, addOrder, updateOrder, updateQuote, addCustomer, closeFollowUp, stampName, resolvedSignatory, canSeeEnqQuote, saveDispatchFormDetails, isBhiwandiOnly } = useAppStore();
   // In Dispatch (sent, or has a dispatch entry) — only for the info banner now.
   const editingOrder = editOrderId ? data.orders.find(o => o.id === editOrderId) : undefined;
+  // Dispatch copy: saved snapshot (same test as dispatchOrderView). Without one
+  // the live order is shown, fully read-only.
+  const hasDispatchCopy = !!editingOrder?.dispatchSnapshot && Array.isArray(editingOrder.dispatchSnapshot.items);
   const statusLocked = !!editingOrder && isOrderStatusLocked(editingOrder, data.dispatchEntries);
   // 2026-11-19 (user rule): every order opens in normal edit mode, Save works,
   // whatever its status and even in Dispatch — for every login except the
@@ -75,7 +85,17 @@ export function NewOrder() {
   // takes the order out of Dispatch asks first (persistOrder).
   // (2026-11-17 → 11-18: an order in Dispatch was read-only except for mis@.)
   const viewOnly = isOrderViewOnly(user?.email);
-  const orderLocked = viewOnly;
+  // Dispatch copy: the 9 DISPATCH_FORM_FIELDS are editable (everything else is
+  // read-only) for the Dispatch Board logins (canActOnDispatchBoard — mum@,
+  // accounts@, mis@, shishir@, anil@) plus sales@. Everyone else, bhiwandi@,
+  // and an order with no saved copy: the whole form read-only, no Save.
+  const loginEmail = (user?.email ?? '').trim().toLowerCase();
+  const canEditDispatchCopy = canActOnDispatchBoard(loginEmail) || loginEmail === SALES_EMAIL;
+  const dispatchEdit = dispatchCopyMode && hasDispatchCopy && canEditDispatchCopy && !isBhiwandiOnly;
+  // In Dispatch copy mode only the check above decides (mum@ / accounts@ are
+  // view-only in Orders but may correct Dispatch's copy); elsewhere unchanged.
+  const orderLocked = dispatchCopyMode ? !dispatchEdit : viewOnly;
+  const lockRest = dispatchEdit;   // inner fieldsets: every non-Dispatch field read-only
   const blockNewOrder = viewOnly && !editOrderId;
   // 2026-11-18: the order's status as saved (not the form's pick) — decides
   // whether "Delivered" shows in the dropdown and if a pick is a manual mark.
@@ -221,14 +241,27 @@ export function NewOrder() {
   // data.orders' reference) would re-run this effect and silently overwrite the
   // user's unsaved edits — exactly the "switch tab → rates revert" bug.
   const hydratedKey = useRef<string | null>(null);
+  const dispatchBaseline = useRef<Record<string, string>>({});
   useEffect(() => {
-    const key = editOrderId ? `edit:${editOrderId}` : quoteRef ? `quote:${quoteRef}` : 'new';
+    const key = editOrderId ? `edit:${editOrderId}${dispatchCopyMode ? ':dispatch' : ''}` : quoteRef ? `quote:${quoteRef}` : 'new';
     if (hydratedKey.current === key) return;   // already initialised this target
 
     if (editOrderId) {
-      const o = data.orders.find(ord => ord.id === editOrderId);
+      const live = data.orders.find(ord => ord.id === editOrderId);
+      // Dispatch copy: every field from the snapshot (live order if none).
+      const o = live && dispatchCopyMode ? dispatchOrderView(live) : live;
       if (o) {
         hydratedKey.current = key;             // mark hydrated only once data is present
+        if (dispatchCopyMode) {
+          // The 9 fields exactly as the form will show them — Save sends only
+          // the ones that differ from this.
+          const tier = o.customerTier || (o.cust ? customerOfDoc(o, data.customers)?.tier : '') || '';
+          dispatchBaseline.current = {
+            contact: o.contact || '', phone: o.phone || '', email: o.email || '', customerTier: tier,
+            inco: o.inco ? (normalizeInco(o.inco) || o.inco) : 'EXW', curr: o.curr || 'INR', pay: o.pay || '',
+            shipToAddress: o.shipToAddress || '', custEnquiryDocNo: o.custEnquiryDocNo || '',
+          };
+        }
         if (o.quoteRef) setLinkedQuoteRef(o.quoteRef);
         if (o.enqRef) setLinkedEnqRef(o.enqRef);
         else if (o.quoteRef) { const q = data.quotes.find(x => x.id === o.quoteRef); if (q?.enqRef) setLinkedEnqRef(q.enqRef); }
@@ -316,7 +349,7 @@ export function NewOrder() {
       setOrderId(generateId('ORD', data.orders.map(o => o.id)));
       setItems([{ seq: 1, desc: '', productDetail: '', mat: '', qty: 1, uom: 'pcs', agreedRate: 0, gst: 18, total: 0, remarks: '' }]);
     }
-  }, [quoteRef, editOrderId, data.orders, data.quotes]);
+  }, [quoteRef, editOrderId, dispatchCopyMode, data.orders, data.quotes]);
 
   // Cascading customer → site → contact auto-fill
   useEffect(() => {
@@ -562,6 +595,8 @@ export function NewOrder() {
   const persistOrder = async (): Promise<Order | null> => {
     // View-only logins: never write — PDF / DOCX get the order exactly as saved.
     if (orderLocked) return editingOrder ?? null;
+    // Dispatch copy: NEVER writes the live order (handleSaveDispatchCopy saves).
+    if (dispatchCopyMode) return null;
     if (!validateStep1()) { setStep(1); return null; }
     // 2026-11-19: a status change that takes the order out of Dispatch (sent to
     // Dispatch, no dispatch entry yet, status really changes to something other
@@ -627,7 +662,7 @@ export function NewOrder() {
 
   // Run contact sync after save — silently for cases 1/2, brief toast for case 3.
   const doContactSync = async (): Promise<boolean> => {
-    if (orderLocked) return false;
+    if (orderLocked || dispatchCopyMode) return false;
     try {
       const fullMsg = await contactSync.run(custName, contact, phone, email, `Order ${editOrderId || orderId}`, { customerId: pickedCustomer?.id });
       if (fullMsg) { setContactSyncMsg(fullMsg); return true; }
@@ -650,6 +685,31 @@ export function NewOrder() {
       setErrors({ global: isDupOrder
         ? 'This quote was just converted to an order by someone else. Please refresh the page and edit the existing order instead.'
         : `Failed to save: ${err?.message || 'Check connection'}` });
+    } finally { setIsSaving(false); }
+  };
+
+  // Dispatch copy Save: only the DISPATCH_FORM_FIELDS that changed, through
+  // saveDispatchFormDetails (dispatch_snapshot + one History Log row). The
+  // live order in Orders is never written. Nothing changed → just go back.
+  const handleSaveDispatchCopy = async () => {
+    if (!dispatchEdit || !editOrderId || isSaving) return;
+    const current: Record<string, string> = {
+      contact, phone, email, customerTier, inco: inco === 'OVERRIDE' ? customInco : inco, curr, pay,
+      shipToAddress: shipAddr, custEnquiryDocNo,
+    };
+    const changes: Record<string, string> = {};
+    for (const f of DISPATCH_FORM_FIELDS) {
+      const now = (current[f] ?? '').trim();
+      if (now !== (dispatchBaseline.current[f] ?? '').trim()) changes[f] = now;
+    }
+    if (!Object.keys(changes).length) { setDirty(false); navigate(ordersHome); return; }
+    setIsSaving(true);
+    try {
+      await saveDispatchFormDetails(editOrderId, changes as DispatchFormDetails);
+      setDirty(false);
+      navigate(ordersHome);
+    } catch (err: any) {
+      setErrors({ global: `Failed to save: ${err?.message || 'Check connection'}` });
     } finally { setIsSaving(false); }
   };
 
@@ -758,12 +818,12 @@ export function NewOrder() {
           <div className="shrink-0">
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-0.5">Module 03</div>
             <h1 className="font-serif text-[22px] text-blk tracking-tight leading-tight">
-              {editOrderId ? 'Edit' : 'Create'} <em className="italic text-red-mrt">Order</em>
+              {dispatchCopyMode ? 'Dispatch Copy ·' : editOrderId ? 'Edit' : 'Create'} <em className="italic text-red-mrt">Order</em>
             </h1>
           </div>
-          <Stepper />
+          {dispatchCopyMode ? <div className="flex-1" /> : <Stepper />}
           <div className="flex items-center gap-3 shrink-0">
-            {editOrderId && (
+            {editOrderId && !dispatchCopyMode && (
               <div className="flex items-center gap-2">
                 <label className="text-[10px] font-bold text-g500 uppercase tracking-wide">Status</label>
                 {/* 2026-11-19 (user rule): changeable by every login except the
@@ -813,7 +873,17 @@ export function NewOrder() {
           // date, file upload and button inside it.
           <fieldset disabled={orderLocked} className="flex flex-col gap-[12px] min-w-0 border-0 p-0 m-0">
 
-            {viewOnly ? (
+            {dispatchCopyMode ? (
+              <div className="bg-amber-50 border border-amber-200 rounded-[3px] p-[9px_14px] text-[12px] font-semibold text-amber-700">
+                {hasDispatchCopy
+                  ? <>Dispatch copy of {editOrderId}{editingOrder?.soNumber ? ` / ${editingOrder.soNumber}` : ''}, saved when sent to Dispatch
+                      {editingOrder?.sentToDispatchAt ? ` on ${fmtIST(new Date(editingOrder.sentToDispatchAt), 'dd-MMM-yyyy hh:mm a')} IST` : ''}. Changes here do not change the order in Orders.
+                      {dispatchEdit
+                        ? <span className="block font-normal mt-0.5">Only Contact, Phone, Email, Customer Tier, Incoterms, Currency, Payment Terms, Shipping Address and Cust. Enquiry Doc No. can be changed here.</span>
+                        : <span className="block font-normal mt-0.5">This form is read-only.</span>}</>
+                  : <>No Dispatch copy saved for this order — showing the order. This form is read-only.</>}
+              </div>
+            ) : viewOnly ? (
               <div className="bg-amber-50 border border-amber-200 rounded-[3px] p-[9px_14px] text-[12px] font-semibold text-amber-700">
                 {blockNewOrder ? "View only — you can't create orders." : `${ORDER_VIEW_ONLY_MSG}. This form is read-only.`}
               </div>
@@ -830,7 +900,8 @@ export function NewOrder() {
               </div>
             )}
 
-            {/* Order ID + PO dates row */}
+            {/* Order ID + PO dates row (Dispatch copy: read-only) */}
+            <fieldset disabled={lockRest} className="min-w-0 border-0 p-0 m-0">
             <div className="flex items-center gap-4 flex-wrap">
               <div className="bg-blk p-[9px_16px] rounded-[3px] shrink-0">
                 <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-white/40 mb-0.5">Order No.</div>
@@ -923,6 +994,7 @@ export function NewOrder() {
                 </div>
               </div>
             </div>
+            </fieldset>
 
             {/* Customer & Contact + Delivery Terms */}
             <div className="grid grid-cols-12 gap-[12px]">
@@ -931,6 +1003,7 @@ export function NewOrder() {
                 <div className="p-[12px_16px] grid grid-cols-3 gap-[10px]">
                   <div>
                     <label className="block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]">Customer <span className="text-red-mrt">*</span></label>
+                    <fieldset disabled={lockRest} className="min-w-0 border-0 p-0 m-0">
                     <CustomerSearch
                       customers={data.customers}
                       value={custName}
@@ -954,6 +1027,7 @@ export function NewOrder() {
                       }}
                       error={!!errors.custName}
                     />
+                    </fieldset>
                     {errors.custName && <p className="text-red-mrt text-[10px] mt-1">{errors.custName}</p>}
                   </div>
                   {/* No Unit picker — every order uses the customer's Main Office. */}
@@ -1032,6 +1106,8 @@ export function NewOrder() {
                       className="w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] p-[8px_10px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
                   </div>
                 </div>
+                {/* Notes + dispatch details (Dispatch copy: read-only) */}
+                <fieldset disabled={lockRest} className="min-w-0 border-0 p-0 m-0">
                 <div className="p-[0_16px_12px]">
                   <label className="block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]">Notes from Management</label>
                   <textarea
@@ -1074,6 +1150,7 @@ export function NewOrder() {
                     </div>
                   </div>
                 </div>
+                </fieldset>
               </div>
 
               <div className="col-span-4 bg-white border border-g200">
@@ -1117,6 +1194,8 @@ export function NewOrder() {
               </div>
             </div>
 
+            {/* Line items → signatory (Dispatch copy: read-only) */}
+            <fieldset disabled={lockRest} className="flex flex-col gap-[12px] min-w-0 border-0 p-0 m-0">
             {/* Line Items */}
             <div className="bg-white border border-g200">
               <div className="p-[11px_16px] border-b border-g200 flex items-center justify-between">
@@ -1548,6 +1627,7 @@ export function NewOrder() {
                 </div>
               </div>
             </div>
+            </fieldset>
           </fieldset>
         )}
 
@@ -1663,7 +1743,21 @@ export function NewOrder() {
           )}
         </div>
         <div className="flex items-center gap-[10px]">
-          {step === 1 ? (blockNewOrder ? null :
+          {dispatchCopyMode ? (
+            // Dispatch copy: Save (the 9 fields → dispatch_snapshot) + Back only —
+            // no Preview / PI / email / status change here.
+            <>
+              {dispatchEdit && (
+                <button type="button" onClick={handleSaveDispatchCopy} disabled={isSaving}
+                  className="bg-red-mrt text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-red-h disabled:opacity-50 flex items-center gap-2">
+                  {isSaving ? 'Saving...' : 'Save Dispatch Copy'}
+                </button>
+              )}
+              <button type="button" onClick={() => { if (confirmLeave()) navigate(ordersHome); }} disabled={isSaving} className="bg-white border border-g300 text-g600 font-mono text-[10px] font-bold tracking-widest uppercase px-[16px] py-[9px] rounded-[3px] hover:bg-g50 disabled:opacity-50">
+                Back
+              </button>
+            </>
+          ) : step === 1 ? (blockNewOrder ? null :
             <button type="button" onClick={goPreview} className="bg-red-mrt text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-red-h hover:-translate-y-0.5 active:translate-y-0 flex items-center gap-2">
               Preview →
             </button>

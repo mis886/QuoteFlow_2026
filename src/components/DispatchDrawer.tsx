@@ -253,7 +253,9 @@ export function DispatchDrawer({
   // entry card opens that dispatch entry — both come back to the board afterwards.
   const openEdit = () => {
     if (openedFrom.kind === 'entry') navigate(`/dispatch/new?entryId=${encodeURIComponent(openedFrom.entry.id)}`);
-    else navigate(`/orders/new?orderId=${encodeURIComponent(order.id)}&from=board`);
+    // 2026-12-12: the order form shows DISPATCH'S copy of the order
+    // (dispatch_snapshot, &copy=dispatch) — never the live order from Orders.
+    else navigate(`/orders/new?orderId=${encodeURIComponent(order.id)}&from=board&copy=dispatch`);
   };
 
   useEffect(() => {
@@ -395,7 +397,7 @@ export function DispatchDrawer({
                   </button>
                 )}
                 <Button size="sm" variant="secondary" className="h-[24px]" onClick={openEdit}
-                  title={openedFrom.kind === 'entry' ? 'Edit this dispatch entry' : 'Open this order — edits there never change Dispatch\'s copy'}>
+                  title={openedFrom.kind === 'entry' ? 'Edit this dispatch entry' : 'Open Dispatch\'s copy of this order (saved when it was sent to Dispatch)'}>
                   {openedFrom.kind === 'entry' ? 'Edit' : 'View'}
                 </Button>
                 {canDelete && (

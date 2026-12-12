@@ -755,6 +755,17 @@ export function Dispatch() {
     () => buildBoard(dispatchOrders, data.dispatchEntries, stepRecords, orderFulfillment, now, linkedDOs),
     [dispatchOrders, data.dispatchEntries, data.customers, stepRecords, now, linkedDOs],
   );
+  // Back from the drawer's VIEW (Dispatch copy of the order, NewOrder
+  // ?copy=dispatch) comes to /dispatch?drawer=<orderId>: open that order's
+  // drawer again once its card is on the board, then drop the param.
+  const reopenDrawerId = searchParams.get('drawer');
+  useEffect(() => {
+    if (!reopenDrawerId) return;
+    const card = boardCards.find((c): c is BoardOrderCard => c.kind === 'order' && c.order.id === reopenDrawerId);
+    if (!card && !data.orders.length) return;   // data still loading — try again
+    if (card) openDrawer(card);
+    setSearchParams(prev => { const p = new URLSearchParams(prev); p.delete('drawer'); return p; }, { replace: true });
+  }, [reopenDrawerId, boardCards]); // eslint-disable-line react-hooks/exhaustive-deps
   // List search: every invoice number (dispatch_entries.invoice_number, filled
   // at Step 08) per order id, so an order row is found by an earlier invoice.
   const boardInvoices = useMemo(() => {
