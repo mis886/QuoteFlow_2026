@@ -267,12 +267,12 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
     const rowsNow = sampleStepRows(s.created_at, records.filter(r => r.sampleId === s.id && r.stepNo !== S09_STEP), Date.now());
     const s09Again = row.def.no === S09_STEP && s09EmailState(rowsNow, s.email_sent_at).kind === 'due';
     const warn = s09Again ? `\n\nNote: Email to Client was sent after S08, so S09 will mark itself done again the next time the board is opened. To redo S09, undo S08 as well.` : '';
-    // A step that was put on hold and then resumed goes back ON HOLD (like
-    // Dispatch's undo of a Resume) — the hold reason is kept.
-    const backToHold = !!row.record.holdAt;
-    const what = backToHold
-      ? `Status "${row.status}"${when ? `, done ${when}` : ''}${by} will be removed and ${row.def.code} goes back On hold (reason: ${row.record.holdReason || '—'}).`
-      : `Status "${row.status}"${when ? `, done ${when}` : ''}${by} will be removed.`;
+    // 2026-12-12 (user rule): a step that was put on hold and then resumed goes
+    // straight back to a CLEAN current step (✓ Yes / ✗ No) — its row is
+    // removed like any other undo, so the hold reason / by / at and resumed_at
+    // go with it. The History Log keeps On hold → Resumed → Undone.
+    const wasHeld = !!row.record.holdAt;
+    const what = `Status "${row.status}"${when ? `, done ${when}` : ''}${by} will be removed${wasHeld ? ` (it was On hold — ${row.record.holdReason || '—'} — then resumed; the hold is cleared too)` : ''}.`;
     if (!window.confirm(`Undo ${row.def.code} ${row.def.what}?\n\n${what}${warn}`)) return;
     setBusy(true);
     try {
@@ -280,22 +280,13 @@ export function SamplingBoard({ samples, loading, onSamplesChanged, onHeaderCoun
       const last = lastDoneStep(fresh);
       // Never undo the step before one that is on hold — undo the hold first.
       if (!last?.record || last.record.id !== row.record.id || markableStep(fresh)?.onHold) { await changedElsewhere(); return; }
-      if (backToHold) {
-        const { data: updated, error } = await supabase.from('sampling_steps')
-          .update({ status: HOLD_STATUS, done_at: null, done_by: null, resumed_at: null })
-          .eq('id', last.record.id).not('done_at', 'is', null).select('*');
-        if (error) throw error;
-        if (!updated?.length) { await changedElsewhere(); return; }
-        logActivity({ module: 'sampling_steps', recordId: s.id, action: 'update', before: { ...last.record }, after: updated[0],
-          recordLabel: `${sampleNoLabel(s)} · ${row.def.code} ${row.def.what} · Undone — back On hold (reason: ${row.record.holdReason || '—'})` });
-      } else {
-        const { data: deleted, error } = await supabase.from('sampling_steps').delete().eq('id', last.record.id).select('id');
-        if (error) throw error;
-        if (!deleted?.length) { await changedElsewhere(); return; }
-        logActivity({ module: 'sampling_steps', recordId: s.id, recordLabel: `${sampleNoLabel(s)} · ${row.def.code} ${row.def.what} · Undone`, action: 'delete', before: { ...last.record } });
-      }
+      const { data: deleted, error } = await supabase.from('sampling_steps').delete().eq('id', last.record.id).select('id');
+      if (error) throw error;
+      if (!deleted?.length) { await changedElsewhere(); return; }
+      logActivity({ module: 'sampling_steps', recordId: s.id, action: 'delete', before: { ...last.record },
+        recordLabel: `${sampleNoLabel(s)} · ${row.def.code} ${row.def.what} · Undone${wasHeld ? ` (was On hold — ${row.record.holdReason || '—'} — then Resumed; hold cleared)` : ''}` });
       await reloadSteps();
-      setNotice({ kind: 'ok', text: backToHold ? `${row.def.code} undone — back On hold.` : `${row.def.code} undone.` });
+      setNotice({ kind: 'ok', text: `${row.def.code} undone.` });
     } catch (err: any) {
       setNotice({ kind: 'err', text: `Could not undo: ${err?.message || 'check your connection'}` });
     } finally {

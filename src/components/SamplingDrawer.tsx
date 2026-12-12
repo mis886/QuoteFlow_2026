@@ -299,7 +299,7 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
     return (
       <button type="button" onClick={() => onUndo(last)} disabled={held || busy || !!marking}
         title={held ? `Undo the hold first — then you can take back ${last.def.code}`
-          : last.record?.holdAt ? `Takes back: ${last.def.code} ${last.def.what} — it goes back On hold` : `Takes back: ${last.def.code} ${last.def.what}`}
+          : `Takes back: ${last.def.code} ${last.def.what}`}
         className="ml-auto inline-flex items-center justify-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] bg-white hover:bg-red-lt transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0 max-md:ml-0 max-md:h-10 max-md:px-3 max-md:text-[13px]">
         <Undo2 size={11} /> Undo last step
       </button>
