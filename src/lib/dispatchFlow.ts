@@ -450,6 +450,36 @@ export const STEP9_MANUAL_ACTION: StepAction = {
 };
 
 /**
+ * 2026-12-15: Step 9 asks "Send invoice to Bhiwandi for this dispatch?" first.
+ *   ✓ Yes → dispatch_entries.bhiwandi_invoice_yes_at / _by; Step 9 then works
+ *           exactly as before (Bhiwandi email / "Mark Step 9 done"). "↶ Change
+ *           answer" clears it while Step 9 is still open.
+ *   ✗ No  → a reason (required), saved as Step 9 'skipped' with the remark
+ *           "Not needed – <reason>" (+ done_at / done_by). Like the Wada skip:
+ *           8 → 10 (Self Pickup 8 → 11), the next step's TAT from Step 8, a
+ *           dashed dot, and needsBhiwandiEmail false (client email). "Undo last
+ *           step" deletes the row → the question is asked again.
+ * Never asked for a Wada DO round (opts.skipStep9) or imported entries, nor
+ * once the Bhiwandi email was sent.
+ */
+export const STEP9_NOT_NEEDED_PREFIX = 'Not needed – ';
+export const STEP9_NOT_NEEDED_ACTION: StepAction = {
+  label: 'Not needed', primary: false, writes: [{ stepNo: 9, status: 'skipped' }],
+};
+export const step9NotNeededRemark = (reason: string) => `${STEP9_NOT_NEEDED_PREFIX}${reason.trim()}`;
+export const isStep9NotNeeded = (r?: Pick<DispatchStepRecord, 'stepNo' | 'status' | 'remark'>) =>
+  !!r && r.stepNo === 9 && r.status === 'skipped' && (r.remark || '').startsWith(STEP9_NOT_NEEDED_PREFIX);
+/** Is this entry at Step 9 and still open for the Yes / No question (answered or not)? */
+const atOpenStep9 = (e: DispatchEntry, records: DispatchStepRecord[], opts?: EntryFlowOpts) =>
+  !isImportedEntry(e) && !opts?.skipStep9 && !e.bhiwandiEmailSentAt && entryPosition(e, records, opts).column === 9;
+/** Show the "Send invoice to Bhiwandi?" ✓ Yes / ✗ No question. */
+export const step9AskBhiwandi = (e: DispatchEntry, records: DispatchStepRecord[], opts?: EntryFlowOpts) =>
+  atOpenStep9(e, records, opts) && !e.bhiwandiInvoiceYesAt;
+/** Answered Yes and Step 9 still open → "↶ Change answer". */
+export const step9CanChangeAnswer = (e: DispatchEntry, records: DispatchStepRecord[], opts?: EntryFlowOpts) =>
+  atOpenStep9(e, records, opts) && !!e.bhiwandiInvoiceYesAt;
+
+/**
  * What a step click may still write, given the rows saved right now. The click
  * came from an out-of-date screen if its own step (the action's first write)
  * is already finished, so nothing is written — not even "No overdue ✓"'s
@@ -753,7 +783,8 @@ export function entryStepPlanned(e: DispatchEntry, stepNo: 8 | 9 | 10 | 11, reco
   const legacy = isBeforeGoLive(e.created_at);
   const rows = entryStepRows(e, records);
   const { s8, s10 } = rows;
-  const s9 = opts?.skipStep9 ? undefined : rows.s9;
+  // 2026-12-15: a "Not needed" Step 9 skip counts like the Wada skip — 10 / 11 from Step 8.
+  const s9 = opts?.skipStep9 || isStep9NotNeeded(rows.s9) ? undefined : rows.s9;
   const start = stepNo === 8 ? e.created_at
     : stepNo === 9 ? (s8?.doneAt || e.created_at)
     : stepNo === 10 ? (s9?.doneAt || s8?.doneAt || e.created_at)
@@ -911,6 +942,7 @@ export interface BoardEntryCard {
   state: TimeState;
   directDelivery?: boolean;   // its round's Step 6 was issued as Direct Delivery
   wadaDo?: boolean;           // its round's DO(s) all from Wada → Step 9 skipped
+  step9NotNeeded?: boolean;   // 2026-12-15: Step 9 answered ✗ No ("Not needed – …" skip)
 }
 export type BoardCard = BoardOrderCard | BoardEntryCard;
 
@@ -1004,6 +1036,7 @@ export function buildBoard(
       state: position.column === DONE_COLUMN ? 'done' : timeState(position.plannedAt, now, false),
       directDelivery: roundIsDirectDelivery(recordsByOrder.get(e.orderId) || [], e.orderId, round),
       wadaDo,
+      step9NotNeeded: (recordsByOrder.get(e.orderId) || []).some(r => r.entryId === e.id && isStep9NotNeeded(r)),
     });
   }
   return cards;

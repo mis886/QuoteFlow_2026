@@ -63,7 +63,7 @@ export async function orderDeliveredButPendingInDb(orderId: string): Promise<boo
 /** The entry as saved in the database right now — the fields the Step 8–11 rules read. */
 async function freshEntry(entry: DispatchEntry): Promise<DispatchEntry> {
   const { data: fresh, error } = await supabase.from('dispatch_entries')
-    .select('invoice_number, invoice_eway_bill_files, invoice_eway_bill_url, bhiwandi_email_sent_at, lr_files, lr_url, email_sent_at, fulfillment_type, created_at').eq('id', entry.id).single();
+    .select('invoice_number, invoice_eway_bill_files, invoice_eway_bill_url, bhiwandi_email_sent_at, bhiwandi_invoice_yes_at, lr_files, lr_url, email_sent_at, fulfillment_type, created_at').eq('id', entry.id).single();
   if (error) throw error;
   return {
     ...entry,
@@ -71,6 +71,7 @@ async function freshEntry(entry: DispatchEntry): Promise<DispatchEntry> {
     invoiceEwayBillFiles: Array.isArray(fresh.invoice_eway_bill_files) ? fresh.invoice_eway_bill_files : undefined,
     invoiceEwayBillUrl: fresh.invoice_eway_bill_url || undefined,
     bhiwandiEmailSentAt: fresh.bhiwandi_email_sent_at || undefined,
+    bhiwandiInvoiceYesAt: fresh.bhiwandi_invoice_yes_at || undefined,
     lrFiles: Array.isArray(fresh.lr_files) ? fresh.lr_files : undefined,
     lrUrl: fresh.lr_url || undefined,
     emailSentAt: fresh.email_sent_at || undefined,
@@ -153,12 +154,22 @@ export async function saveEntryStepRows({ entry, entries, action, remark, doneBy
   // 2026-11-13: a Direct Delivery round — Step 10 may be saved without an LR.
   const noLrStep10 = open.some(w => w.stepNo === 10) && !entryHasLr(e)
     && await roundIsDirectDeliveryInDb(e.orderId, round);
-  const blocked = open.map(w => manualStep9 && w.stepNo === 9 ? undefined : entryStepBlock(e, w.stepNo, { lrOptional: noLrStep10 })).find(Boolean);
+  // 2026-12-15: a 'skipped' write (Step 9 ✗ No — "Not needed") needs no proof.
+  const blocked = open.map(w => (manualStep9 && w.stepNo === 9) || w.status === 'skipped' ? undefined : entryStepBlock(e, w.stepNo, { lrOptional: noLrStep10 })).find(Boolean);
   if (blocked) throw new Error(blocked);
+  // Step 9 ✗ No: refused if, in the database right now, the Bhiwandi email was
+  // already sent or the question was answered Yes on another screen.
+  if (open.some(w => w.stepNo === 9 && w.status === 'skipped')) {
+    if (e.bhiwandiEmailSentAt) throw new Error('The Bhiwandi email was already sent for this entry — Step 9 can\'t be skipped. Refresh the page to see it.');
+    if (e.bhiwandiInvoiceYesAt) throw new Error('Someone already answered Yes for this entry. Refresh the page to see it.');
+  }
   if (manualStep9) remark = STEP9_MANUAL_REMARK;
   if (noLrStep10 && !remark?.trim() && open[0]?.stepNo === 10) remark = DIRECT_DELIVERY_NO_LR_REMARK;
   // 2026-11-17: a Wada DO round skips Step 9 — planned_at of 10 / 11 from Step 8.
   const pos = entryPosition(e, records, { skipStep9: await roundIsWadaInDb(e.orderId, round) });
+  if (open.some(w => w.stepNo === 9 && w.status === 'skipped') && pos.column !== 9) {
+    throw new Error('This entry is not at Step 9 any more. Refresh the page to see it.');
+  }
   const nowIso = new Date().toISOString();
   const rows = open.map((w, i) => ({
     order_id: e.orderId,
@@ -181,7 +192,7 @@ export async function saveEntryStepRows({ entry, entries, action, remark, doneBy
   for (const row of inserted || []) {
     logActivity({
       module: 'dispatch_steps', recordId: e.orderId,
-      recordLabel: `${orderLabel} · ${e.invoiceNumber ? `INV ${e.invoiceNumber} · ` : ''}Step ${row.step_no} ${stepDef(row.step_no as StepNo).title} · Done (${logNote || action.label})`,
+      recordLabel: `${orderLabel} · ${e.invoiceNumber ? `INV ${e.invoiceNumber} · ` : ''}Step ${row.step_no} ${stepDef(row.step_no as StepNo).title} · ${row.status === 'skipped' ? 'Skipped' : 'Done'} (${logNote || action.label})`,
       action: 'insert', after: row,
     });
   }

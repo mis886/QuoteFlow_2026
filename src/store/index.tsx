@@ -184,6 +184,7 @@ interface AppContextType {
   markDispatchDocsSentWhatsApp: (id: string, at?: string) => Promise<string | null>;
   clearDispatchDocsSentWhatsApp: (id: string) => Promise<boolean>;
   markDispatchBhiwandiEmailSent: (id: string) => Promise<void>;
+  setDispatchBhiwandiInvoiceYes: (id: string, yes: boolean, by: string | null) => Promise<boolean>;
   addCustomer: (customer: Customer) => Promise<Customer>;
   updateCustomer: (id: string, updates: Partial<Customer>) => Promise<void>;
   deleteCustomer: (id: string) => Promise<void>;
@@ -795,6 +796,8 @@ const mapEnquiryToDB = (e: any) => {
     emailSentAt: d.email_sent_at || undefined,
     docsSentVia: d.docs_sent_via === 'email' || d.docs_sent_via === 'whatsapp' ? d.docs_sent_via : undefined,
     bhiwandiEmailSentAt: d.bhiwandi_email_sent_at || undefined,
+    bhiwandiInvoiceYesAt: d.bhiwandi_invoice_yes_at || undefined,
+    bhiwandiInvoiceYesBy: d.bhiwandi_invoice_yes_by || undefined,
     formFilledBy: d.form_filled_by || undefined,
     createdBy: d.created_by || undefined,
     updatedBy: d.updated_by || undefined,
@@ -1484,6 +1487,38 @@ const mapEnquiryToDB = (e: any) => {
       recordLabel: `${order?.soNumber || before?.orderId || id} · ${before?.invoiceNumber ? `INV ${before.invoiceNumber} · ` : ''}Email sent to Bhiwandi`,
       action: 'update', before: { bhiwandi_email_sent_at: before?.bhiwandiEmailSentAt ?? null }, after: { bhiwandi_email_sent_at: bhiwandiEmailSentAt },
     });
+  };
+
+  // 2026-12-15: Dispatch Step 9 "Send invoice to Bhiwandi for this dispatch?"
+  // yes = ✓ Yes (stamps bhiwandi_invoice_yes_at / _by, only if not answered
+  // yet); !yes = "↶ Change answer" (clears both, only while no Bhiwandi email
+  // was sent). Writes only those two columns. Returns false when the database
+  // row no longer matched (answered / emailed elsewhere) — nothing changed.
+  const setDispatchBhiwandiInvoiceYes = async (id: string, yes: boolean, by: string | null) => {
+    const before = data.dispatchEntries.find(d => d.id === id);
+    const patch = yes
+      ? { bhiwandi_invoice_yes_at: new Date().toISOString(), bhiwandi_invoice_yes_by: by }
+      : { bhiwandi_invoice_yes_at: null, bhiwandi_invoice_yes_by: null };
+    let q = supabase.from('dispatch_entries').update(patch).eq('id', id);
+    q = yes ? q.is('bhiwandi_invoice_yes_at', null) : q.is('bhiwandi_email_sent_at', null);
+    const { data: rows, error } = await q.select('id');
+    if (error) throw error;
+    if (!rows?.length) return false;
+    setData(prev => ({
+      ...prev,
+      dispatchEntries: prev.dispatchEntries.map(d => d.id === id
+        ? { ...d, bhiwandiInvoiceYesAt: patch.bhiwandi_invoice_yes_at || undefined, bhiwandiInvoiceYesBy: patch.bhiwandi_invoice_yes_by || undefined }
+        : d)
+    }));
+    const order = data.orders.find(o => o.id === before?.orderId);
+    logActivity({
+      module: 'dispatch_entries', recordId: id,
+      recordLabel: `${order?.soNumber || before?.orderId || id} · ${before?.invoiceNumber ? `INV ${before.invoiceNumber} · ` : ''}Step 9 Send invoice to Bhiwandi? · ${yes ? 'Yes' : 'Answer changed (question asked again)'}`,
+      action: 'update',
+      before: { bhiwandi_invoice_yes_at: before?.bhiwandiInvoiceYesAt ?? null, bhiwandi_invoice_yes_by: before?.bhiwandiInvoiceYesBy ?? null },
+      after: patch,
+    });
+    return true;
   };
 
   // 2026-10-26: deleting a dispatch entry RESETS its round on the Dispatch
@@ -2599,6 +2634,7 @@ const mapEnquiryToDB = (e: any) => {
         markDispatchDocsSentWhatsApp,
         clearDispatchDocsSentWhatsApp,
         markDispatchBhiwandiEmailSent,
+        setDispatchBhiwandiInvoiceYes,
         addCustomer,
         updateCustomer,
         deleteCustomer,

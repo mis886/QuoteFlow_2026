@@ -608,7 +608,8 @@ export function SendEmailModal(props: Props) {
             <Mail size={15} className="text-red-mrt" />
             <div>
               <h2 className="font-serif text-[16px] text-blk tracking-tight leading-tight">
-                Email <em className="italic text-red-mrt">{isQuote ? 'Quotation' : isOutward ? 'Delivery Order' : bhiwandi ? 'Invoice to Bhiwandi' : isDispatch ? 'Dispatch Documents' : 'Proforma Invoice'}</em>
+                {/* 2026-12-15: Dispatch Step 9 → "Email to Bhiwandi Warehouse" (matches the entry page button). */}
+                Email <em className="italic text-red-mrt">{isQuote ? 'Quotation' : isOutward ? 'Delivery Order' : bhiwandi ? 'to Bhiwandi Warehouse' : isDispatch ? 'Dispatch Documents' : 'Proforma Invoice'}</em>
               </h2>
               <p className="text-[10.5px] text-g400 mt-[1px]">
                 {isDispatch ? 'Attaches uploaded documents · Sends via Gmail'
@@ -909,7 +910,7 @@ export function SendEmailModal(props: Props) {
                 ) : (
                   <div className="bg-amber-50 border border-amber-200 rounded-[3px] p-[9px_13px] text-[11.5px] text-amber-800 font-medium">
                     {bhiwandi
-                      ? 'No Invoice / Eway Bill file is saved on this entry yet. Upload and Save it above, then reopen Email to Client.'
+                      ? 'No Invoice / Eway Bill file is saved on this entry yet. Upload and Save it above, then reopen Email to Bhiwandi Warehouse.'
                       : 'No documents are attached to this entry yet. Upload and Save the Documents Attachment fields above, then reopen Email to Client.'}
                   </div>
                 )}

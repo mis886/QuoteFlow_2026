@@ -391,6 +391,9 @@ export function NewDispatchEntry() {
   // 2026-11-17: this entry's round has only Wada DO(s) → Step 9 skipped
   // (roundIsWadaInDb). Loaded with the entry; false until known.
   const [entryWada, setEntryWada] = useState(false);
+  // 2026-12-15: the entry id the Wada check above last finished for — the
+  // "Email to Bhiwandi Warehouse" label waits for it (never shown on a Wada round).
+  const [entryWadaFor, setEntryWadaFor] = useState<string | null>(null);
 
   // Email to Client needs a saved entry — its attachments come from saved
   // documents, and onSent stamps email_sent_at on that entry's id.
@@ -676,7 +679,7 @@ export function NewDispatchEntry() {
     let live = true;
     const round = entryRoundOf(currentEntry, data.dispatchEntries.filter(x => x.orderId === currentEntry.orderId)) || 1;
     roundIsWadaInDb(currentEntry.orderId, round).then(
-      wada => { if (live) setEntryWada(wada); },
+      wada => { if (live) { setEntryWada(wada); setEntryWadaFor(currentEntry.id); } },
       () => { if (live) setEntryWada(false); },
     );
     return () => { live = false; };
@@ -1772,7 +1775,12 @@ export function NewDispatchEntry() {
               onClick={openEmailModal}
             >
               <Mail size={12} />
-              Email to Client
+              {/* 2026-12-15: in Bhiwandi mode (Step 9 still needs the Bhiwandi
+                  email — the same rule openEmailModal uses) the button says what
+                  it sends; otherwise (Step 11) it stays "Email to Client". */}
+              {currentEntry && entrySteps && entryWadaFor === currentEntry.id
+                && needsBhiwandiEmail(currentEntry, entrySteps, { skipStep9: entryWada })
+                ? 'Email to Bhiwandi Warehouse' : 'Email to Client'}
             </Button>
             <div className="h-5 w-px bg-g200 mx-1" />
             <Button variant="secondary" onClick={() => navigate(backHome)}>Cancel</Button>

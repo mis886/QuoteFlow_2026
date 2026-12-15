@@ -4,7 +4,7 @@ import { Search, CheckCircle2 } from 'lucide-react';
 import { useAppStore, AUTO_DELIVERED_SAFETY_LOG_NOTE } from '../store';
 import { customerOfDoc, dispatchOrderView, canDeleteRecords, isOrderViewOnly, fmtIST, doerLabel, siteLabel, normalizeSearchText, totalRemaining, canActOnDispatchBoard } from '../lib/utils';
 import { Order, DispatchEntry, DispatchFulfillmentType } from '../lib/types';
-import { buildBoard, mapStepFromDB, groupLinkedDOs, linkedDoSummary, LinkedDO, step6AlreadyEmailed, stepDef, lastOpenRoundClick, describeStepClick, openStepWrites, BoardCard, BoardOrderCard, BoardEntryCard, DispatchStepRecord, LastStepClick, StepAction, StepNo, DONE_COLUMN, STEP9_MANUAL_ACTION, entryPosition, entryIsWadaDispatch, isImportedEntry, orderFulfillmentFor, unionBoardRows, orderDispatchComplete, orderDeliveredButPending, orderBelongsInDispatch } from '../lib/dispatchFlow';
+import { buildBoard, mapStepFromDB, groupLinkedDOs, linkedDoSummary, LinkedDO, step6AlreadyEmailed, stepDef, lastOpenRoundClick, describeStepClick, openStepWrites, BoardCard, BoardOrderCard, BoardEntryCard, DispatchStepRecord, LastStepClick, StepAction, StepNo, DONE_COLUMN, STEP9_MANUAL_ACTION, STEP9_NOT_NEEDED_ACTION, step9NotNeededRemark, entryPosition, entryIsWadaDispatch, isImportedEntry, orderFulfillmentFor, unionBoardRows, orderDispatchComplete, orderDeliveredButPending, orderBelongsInDispatch } from '../lib/dispatchFlow';
 import { saveEntryStepRows } from '../lib/dispatchEntrySteps';
 import { DispatchBoard, DeliveredOrderRow, StepActionButtons, UndoLink } from '../components/DispatchBoard';
 import { DispatchLineItemsPanel } from '../components/DispatchLineItemsPanel';
@@ -29,7 +29,7 @@ type BoardPill = typeof BOARD_PILLS[number];
 
 export function Dispatch() {
   const navigate = useNavigate();
-  const { data, user, activeDoer, updateOrder, deleteDispatchEntry, ensureSoNumbers, isReadOnlyUser, removeOrderFromDispatch, openDetailPanel, markDispatchDocsSentWhatsApp, clearDispatchDocsSentWhatsApp, autoMarkOrderDeliveredFromDispatch, revertOrderDeliveredAfterStep11Undo, revertOrderDeliveredIfPendingAgain } = useAppStore();
+  const { data, user, activeDoer, updateOrder, deleteDispatchEntry, ensureSoNumbers, isReadOnlyUser, removeOrderFromDispatch, openDetailPanel, markDispatchDocsSentWhatsApp, clearDispatchDocsSentWhatsApp, autoMarkOrderDeliveredFromDispatch, revertOrderDeliveredAfterStep11Undo, revertOrderDeliveredIfPendingAgain, setDispatchBhiwandiInvoiceYes } = useAppStore();
   // Dispatch never reads the live order: see dispatchOrderView.
   const dispatchOrders = useMemo(() => data.orders.map(dispatchOrderView), [data.orders]);
   const canDelete = canDeleteRecords(user?.email);
@@ -254,6 +254,57 @@ export function Dispatch() {
     }
   };
   const markEntryStep9Manually = (card: BoardEntryCard) => runEntryStepAction(card, STEP9_MANUAL_ACTION, undefined, true);
+
+  // 2026-12-15: Step 9 "Send invoice to Bhiwandi for this dispatch?" (drawer).
+  // ✓ Yes → stamped on the entry; Step 9 then works as before.
+  // ✗ No  → Step 9 saved as 'skipped' with "Not needed – <reason>" (same
+  //         saveEntryStepRows as the step buttons; it re-checks the database).
+  // ↶ Change answer → clears the Yes while Step 9 is still open (no Step 9 row).
+  // Same logins as the step buttons; each one is in the History Log.
+  const answerStep9 = async (card: BoardEntryCard, answer: 'yes' | 'no', reason?: string): Promise<boolean> => {
+    if (!canActOnBoard || busyCardKey) return false;
+    const e = card.entry;
+    const orderLabel = card.order ? (card.order.soNumber || card.order.id) : e.orderId;
+    if (answer === 'no' && !reason?.trim()) { showToast('err', 'Write a short reason first.'); return false; }
+    setBusyCardKey(card.key);
+    try {
+      if (answer === 'yes') {
+        const ok = await setDispatchBhiwandiInvoiceYes(e.id, true, user?.email ?? null);
+        if (!ok) showToast('ok', 'This question was already answered on another screen. Refresh the page to see it.');
+        return ok;
+      }
+      const remarkText = step9NotNeededRemark(reason!);
+      const { inserted, alreadyDone } = await saveEntryStepRows({
+        entry: e, entries: data.dispatchEntries, action: STEP9_NOT_NEEDED_ACTION, remark: remarkText,
+        doneBy: user?.email ?? null, orderLabel, logNote: remarkText,
+      });
+      if (!inserted.length) { await stepAlreadyDone(alreadyDone); return false; }
+      setStepRecords(prev => [...prev, ...inserted.map(mapStepFromDB)]);
+      return true;
+    } catch (err: any) {
+      showToast('err', err?.message || `Could not save: ${JSON.stringify(err)}`);
+      return false;
+    } finally {
+      setBusyCardKey(null);
+    }
+  };
+  const changeStep9Answer = async (card: BoardEntryCard) => {
+    if (!canActOnBoard || busyCardKey) return;
+    setBusyCardKey(card.key);
+    try {
+      // Step 9 must still be open in the database: no Step 9 row saved meanwhile.
+      const { data: s9, error } = await supabase.from('dispatch_steps').select('id')
+        .eq('entry_id', card.entry.id).eq('step_no', 9).limit(1);
+      if (error) throw error;
+      if (s9?.length) { await reloadSteps(); showToast('ok', 'Step 9 was already completed on another screen — the answer can\'t be changed now.'); return; }
+      const ok = await setDispatchBhiwandiInvoiceYes(card.entry.id, false, user?.email ?? null);
+      if (!ok) showToast('ok', 'The Bhiwandi email was already sent — the answer can\'t be changed now. Refresh the page to see it.');
+    } catch (err: any) {
+      showToast('err', `Could not change the answer: ${err?.message || 'check your connection'}`);
+    } finally {
+      setBusyCardKey(null);
+    }
+  };
 
   // 2026-11-04: Step 11 "Send through WhatsApp" moved to the entry page
   // (NewDispatchEntry.tsx, markEntryDocsSentWhatsApp) — the drawer only
@@ -968,6 +1019,8 @@ export function Dispatch() {
             onNewDo={openNewDoForRest}
             onEntryAction={runEntryStepAction}
             onEntryManualStep9={markEntryStep9Manually}
+            onStep9Answer={answerStep9}
+            onStep9ChangeAnswer={changeStep9Answer}
             onResume={resumeHold}
             canUndo={canUndoOnBoard}
             undoBusy={undoBusy}

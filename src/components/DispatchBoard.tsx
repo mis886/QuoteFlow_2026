@@ -222,7 +222,7 @@ function progressDots(card: BoardCard): DotState[] {
       // Entry cards: steps 1–7 are already behind them.
       const col = card.column;
       if (n <= 7) out.push(n === 1 && card.order && !needsPaymentCheck(card.order.pay) ? 'skipped' : 'done');
-      else if ((n === 10 && selfPickup) || (n === 9 && card.wadaDo)) out.push('skipped');
+      else if ((n === 10 && selfPickup) || (n === 9 && (card.wadaDo || card.step9NotNeeded))) out.push('skipped');
       else if (col === DONE_COLUMN || n < col) out.push('done');
       else if (n === col) out.push('current');
       else out.push('upcoming');

@@ -591,6 +591,11 @@ export interface DispatchEntry {
   // email (Step 9 mode of Email to Client) succeeds — the proof for Dispatch
   // Step 9. Never cleared by a form Save.
   bhiwandiEmailSentAt?: string;
+  // 2026-12-15: Step 9 "Send invoice to Bhiwandi for this dispatch?" answered
+  // ✓ Yes (when / which login). Cleared by "↶ Change answer". A No is not
+  // stored here — it is the Step 9 'skipped' row ("Not needed – <reason>").
+  bhiwandiInvoiceYesAt?: string;
+  bhiwandiInvoiceYesBy?: string;
   formFilledBy?: string;
   createdBy?: string;
   // 2026-09-19: who last edited this entry, at the user's request — stamped

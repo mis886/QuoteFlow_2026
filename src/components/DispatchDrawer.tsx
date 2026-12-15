@@ -7,6 +7,7 @@ import {
   BoardCard, BoardEntryCard, BoardOrderCard, DispatchStepRecord, EntryColumn, LastStepClick, LinkedDO, OrderStepHistory, StepAction, StepRecordStatus,
   drawerSteps, entryPosition, fmtDuration, isImportedEntry, stepDef, lastOpenRoundClick, lastEntryStepClick, describeStepClick, allowedStepStatuses,
   step6AlreadyEmailed, orderLinesWithoutDo, STEP_ACTIONS, STEP9_MANUAL_ACTION, DONE_COLUMN,
+  step9AskBhiwandi, step9CanChangeAnswer,
 } from '../lib/dispatchFlow';
 import { SentViaTag } from './DispatchEntryCells';
 import { EntryStepButtons, StepActionButtons, STEP_BUTTONS_LOCKED_TIP, TimeBar, TypeDot, step6Label } from './DispatchBoard';
@@ -146,7 +147,7 @@ const entryActionLabel = (col: EntryColumn) =>
 const entryPagePath = (entryId: string) => `/dispatch/new?entryId=${entryId}`;
 
 export function DispatchDrawer({
-  order, site, entries, records, linkedDOs = [], fulfillment, orderCard, now, roster, canAct, busy, onAction, onNewDo, onEntryAction, onEntryManualStep9, onResume,
+  order, site, entries, records, linkedDOs = [], fulfillment, orderCard, now, roster, canAct, busy, onAction, onNewDo, onEntryAction, onEntryManualStep9, onStep9Answer, onStep9ChangeAnswer, onResume,
   canUndo, undoBusy, onUndo, openedFrom, canDelete, onSaveStep, onDelete, onClose, canEditNotes, onSaveNotes,
 }: {
   order: Order;
@@ -169,6 +170,10 @@ export function DispatchDrawer({
   onEntryAction: (card: BoardEntryCard, action: StepAction, remark?: string) => Promise<void> | void;
   // "Mark Step 9 done (Bhiwandi already informed)" — Step 9 without the email.
   onEntryManualStep9: (card: BoardEntryCard) => Promise<void> | void;
+  // 2026-12-15: Step 9 "Send invoice to Bhiwandi for this dispatch?" ✓ Yes /
+  // ✗ No (+ reason). Resolves true when saved.
+  onStep9Answer: (card: BoardEntryCard, answer: 'yes' | 'no', reason?: string) => Promise<boolean>;
+  onStep9ChangeAnswer: (card: BoardEntryCard) => Promise<void> | void;
   onResume: (card: BoardOrderCard, remark?: string) => Promise<void> | void;
   canUndo: boolean;                    // same logins as the step buttons
   undoBusy: boolean;
@@ -314,6 +319,26 @@ export function DispatchDrawer({
   const actEntry = async (card: BoardEntryCard, action: StepAction) => { if (!canAct) return; await onEntryAction(card, action, remark); setRemark(''); };
   const resume = async (card: BoardOrderCard) => { if (!canAct) return; await onResume(card, remark); setRemark(''); };
 
+  // 2026-12-15: Step 9 question — shown instead of Step 9's buttons until
+  // answered (never for a Wada DO round or once the Bhiwandi email was sent).
+  const entryFlow = { skipStep9: openedFrom.kind === 'entry' && !!openedFrom.wadaDo };
+  const askStep9 = openedFrom.kind === 'entry' && step9AskBhiwandi(openedFrom.entry, records, entryFlow);
+  const changeStep9 = openedFrom.kind === 'entry' && step9CanChangeAnswer(openedFrom.entry, records, entryFlow);
+  const [noOpen, setNoOpen] = useState(false);
+  const [noReason, setNoReason] = useState('');
+  useEffect(() => { setNoOpen(false); setNoReason(''); }, [openedEntryId, askStep9]);
+  const answerStep9 = async (answer: 'yes' | 'no') => {
+    if (!canAct || openedFrom.kind !== 'entry') return;
+    if (answer === 'no' && !noReason.trim()) return;
+    const entryId = openedFrom.entry.id;
+    if (await onStep9Answer(openedFrom, answer, answer === 'no' ? noReason : undefined)) {
+      setNoOpen(false); setNoReason('');
+      // ✓ Yes → straight to the entry page (same page as "Open Entry →"); the
+      // user clicks "Email to Bhiwandi Warehouse" there — no popup opens by itself.
+      if (answer === 'yes') navigate(`/dispatch/new?entryId=${encodeURIComponent(entryId)}&from=board`);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/20" onClick={onClose} />
@@ -457,7 +482,43 @@ export function DispatchDrawer({
           <div className="border-t border-g200 px-4 py-3 flex flex-col gap-2 bg-cream max-md:[&_textarea]:text-[16px] max-md:[&>button]:py-[13px] max-md:[&>button]:text-[14px]">
             {/* Entry waiting on Step 8–11: remark + the step's button,
                 with the entry-page link next to it. */}
-            {entryWaiting && openedFrom.kind === 'entry' && (
+            {entryWaiting && openedFrom.kind === 'entry' && askStep9 && (
+              <div className="bg-white border border-g300 rounded-[4px] p-3 flex flex-col gap-2" title={canAct ? undefined : STEP_BUTTONS_LOCKED_TIP}>
+                <div className="text-[12.5px] font-semibold text-blk max-md:text-[14px]">Send invoice to Bhiwandi for this dispatch?</div>
+                {!noOpen ? (
+                  <div className="flex gap-2 max-md:flex-col">
+                    <button type="button" disabled={busy || !canAct} onClick={() => answerStep9('yes')}
+                      className="flex-1 text-[12px] font-semibold rounded-[4px] px-3 py-[7px] bg-[#107E3E] hover:bg-[#0B5C2A] text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[13px] max-md:text-[14px]">
+                      ✓ Yes
+                    </button>
+                    <button type="button" disabled={busy || !canAct} onClick={() => setNoOpen(true)}
+                      className="flex-1 text-[12px] font-semibold rounded-[4px] px-3 py-[7px] bg-white text-red-mrt border border-red-mrt/50 hover:bg-red-lt transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[13px] max-md:text-[14px]">
+                      ✗ No
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <textarea value={noReason} onChange={ev => setNoReason(ev.target.value)} rows={2} autoFocus
+                      placeholder="Why is the invoice not needed at Bhiwandi? (required)"
+                      className="w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[4px] p-[7px_9px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt resize-none" />
+                    <div className="flex gap-2 max-md:flex-col">
+                      <button type="button" disabled={busy || !canAct || !noReason.trim()} onClick={() => answerStep9('no')}
+                        title={noReason.trim() ? undefined : 'Write a short reason first'}
+                        className="flex-1 text-[12px] font-semibold rounded-[4px] px-3 py-[7px] bg-red-mrt hover:bg-red-h text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[13px] max-md:text-[14px]">
+                        Save — Step 9 not needed
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => { setNoOpen(false); setNoReason(''); }}
+                        className="text-[12px] font-semibold rounded-[4px] px-3 py-[7px] bg-white text-g700 border border-g300 hover:bg-g100 transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px]">
+                        Cancel
+                      </button>
+                    </div>
+                    <div className="text-[10.5px] text-g500 max-md:text-[12px]">Step 9 is saved as Skipped and the entry moves to the next step. Email to Client then sends the normal client email.</div>
+                  </>
+                )}
+                {!canAct && <div className="text-[10.5px] text-g500">{STEP_BUTTONS_LOCKED_TIP}.</div>}
+              </div>
+            )}
+            {entryWaiting && openedFrom.kind === 'entry' && !askStep9 && (
               <>
                 <textarea value={remark} onChange={e => setRemark(e.target.value)} rows={2}
                   disabled={!canAct} title={canAct ? undefined : STEP_BUTTONS_LOCKED_TIP}
@@ -478,6 +539,18 @@ export function DispatchDrawer({
                     className="w-full text-[11.5px] font-semibold rounded-[4px] px-2.5 py-[6px] bg-white text-blk border border-g300 hover:bg-g100 transition-colors disabled:opacity-50 disabled:cursor-wait">
                     {STEP9_MANUAL_ACTION.label}
                   </button>
+                )}
+                {/* 2026-12-15: answered Yes, Step 9 still open → ask again. */}
+                {changeStep9 && (
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] text-g500 max-md:text-[12px] max-md:flex-wrap">
+                    <span>Send invoice to Bhiwandi: <b className="text-[#0B5C2A]">Yes</b>{openedFrom.entry.bhiwandiInvoiceYesAt ? ` · ${doerLabel(openedFrom.entry.bhiwandiInvoiceYesBy, roster)} · ${fmtWhen(openedFrom.entry.bhiwandiInvoiceYesAt)}` : ''}</span>
+                    {canAct && (
+                      <button type="button" disabled={busy} onClick={() => onStep9ChangeAnswer(openedFrom)}
+                        className="text-[11px] font-semibold text-red-mrt hover:underline disabled:opacity-50 disabled:cursor-wait max-md:h-10">
+                        ↶ Change answer
+                      </button>
+                    )}
+                  </div>
                 )}
               </>
             )}
