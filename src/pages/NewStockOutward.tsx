@@ -743,14 +743,18 @@ const productCodeFor = (name: string): string => {
 export function wadaPrefillRows<L extends {
   orderLineSeq: number | null; productName: string; productCode: string; billingName: string;
   numArticles: string; packing: string; packagingType: string; weightType: string;
-}>(lines: L[], items: OrderItem[], remaining: Map<number, number>): L[] {
+}>(lines: L[], items: OrderItem[], remaining: Map<number, number>, onlyIndex?: number): L[] {
   const left = new Map(remaining);
   // Barrels the user already typed on a row count against its line first.
   for (const l of lines) {
     const n = Number(l.numArticles);
     if (l.orderLineSeq != null && l.numArticles.trim() && Number.isFinite(n)) left.set(l.orderLineSeq, Math.max(0, (left.get(l.orderLineSeq) ?? 0) - n));
   }
-  return lines.map(l => {
+  // 2026-12-15 (later): onlyIndex = fill just that row (a row added with
+  // "+ Add product" / "+ Lot" while Wada is selected); its barrels = what the
+  // line needs after every other row's barrels. The other rows stay as they are.
+  return lines.map((l, idx) => {
+    if (onlyIndex != null && idx !== onlyIndex) return l;
     const item = l.orderLineSeq == null ? undefined : items.find(i => i.seq === l.orderLineSeq);
     if (!item) return l;
     const fill = (cur: string, v: string) => (cur.trim() ? cur : v);
@@ -1482,12 +1486,17 @@ function OutwardForm() {
   // a chosen order line — also one already on the DO (one product filled from
   // 2+ lots). '' = no choice: the row's lot (Wada: Billing Name) picks the line.
   const [addForSeq, setAddForSeq] = useState('');
+  // 2026-12-15 (later, user rule): a row added while Wada is selected is
+  // pre-filled from its order line like the rest (wadaPrefillRows, that row only).
+  const withWadaFill = (ls: Line[], idx: number): Line[] =>
+    isNoStockWarehouse(headerRef.current.warehouse) && rowsOrder && ls[idx]?.orderLineSeq != null
+      ? wadaPrefillRows(ls, rowsOrder.items as OrderItem[], orderRemaining, idx) : ls;
   const addLine = () => {
     const item = rowsOrder && addForSeq ? rowsOrder.items.find(i => String(i.seq) === addForSeq) : undefined;
     const billingName = item ? orderLineBillingName(item) : '';
-    setLines(ls => [...ls, item
+    setLines(ls => withWadaFill([...ls, item
       ? seededLine({ billingName, productSeed: item.desc ?? '', orderLineSeq: item.seq, pin: { seq: item.seq, billingName } })
-      : newLine()]);
+      : newLine()], ls.length));
   };
   // 2026-11-21: "+ Lot" on a row linked to an order line — a new row right
   // under it for the SAME line (pinned to it), Product Name = the line's name,
@@ -1497,7 +1506,7 @@ function OutwardForm() {
     if (!item) return;
     const billingName = orderLineBillingName(item);
     const row = seededLine({ billingName, productSeed: item.desc ?? '', orderLineSeq: item.seq, pin: { seq: item.seq, billingName } });
-    setLines(ls => { const i = ls.findIndex(x => x.key === l.key); return [...ls.slice(0, i + 1), row, ...ls.slice(i + 1)]; });
+    setLines(ls => { const i = ls.findIndex(x => x.key === l.key); return withWadaFill([...ls.slice(0, i + 1), row, ...ls.slice(i + 1)], i + 1); });
   };
   const removeLine = (key: string) => setLines(ls => ls.length > 1 ? ls.filter(l => l.key !== key) : ls);
 
