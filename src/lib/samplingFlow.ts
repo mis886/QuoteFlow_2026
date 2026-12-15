@@ -113,13 +113,11 @@ export const statusOptionsFor = (stepNo: number): string[] =>
 const DOMAIN = '@himalayaterpene.com';
 export const SAMPLING_ALL_STEPS_EMAILS = [`mis${DOMAIN}`, `shishir${DOMAIN}`];
 // 2026-12-15 (user): accounts@ and mum@ get the same steps as sales@ (S01–S04,
-// S06, S10, S11). S07 / S08 stay mum@ only; S05 / S09 unchanged.
+// S06, S10, S11). Later the same day (user): S05, S07 and S08 too — so every
+// step except S09 is sales@ / accounts@ / mum@ (+ mis@ / shishir@).
 const CRM = [`sales${DOMAIN}`, `accounts${DOMAIN}`, `mum${DOMAIN}`];
-// TODO(user): the Senior QC login for S05. While empty, only mis@ / shishir@.
-const QC: string[] = [];
-const MUM = [`mum${DOMAIN}`];
 export const SAMPLING_STEP_EMAILS: Record<SamplingStepNo, string[]> = {
-  1: CRM, 2: CRM, 3: CRM, 4: CRM, 5: QC, 6: CRM, 7: MUM, 8: MUM, 9: [], 10: CRM, 11: CRM,
+  1: CRM, 2: CRM, 3: CRM, 4: CRM, 5: CRM, 6: CRM, 7: CRM, 8: CRM, 9: [], 10: CRM, 11: CRM,
 };
 /** "sales@, mis@, shishir@" — the logins that may mark (and undo) this step. */
 export function samplingStepLoginsText(stepNo: number): string {
