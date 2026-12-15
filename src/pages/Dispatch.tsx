@@ -257,7 +257,8 @@ export function Dispatch() {
 
   // 2026-12-15: Step 9 "Send invoice to Bhiwandi for this dispatch?" (drawer).
   // ✓ Yes → stamped on the entry; Step 9 then works as before.
-  // ✗ No  → Step 9 saved as 'skipped' with "Not needed – <reason>" (same
+  // ✗ No  → one click: Step 9 saved as 'skipped' with "Not needed" (or
+  //         "Not needed – <Remark box>") (same
   //         saveEntryStepRows as the step buttons; it re-checks the database).
   // ↶ Change answer → clears the Yes while Step 9 is still open (no Step 9 row).
   // Same logins as the step buttons; each one is in the History Log.
@@ -265,7 +266,6 @@ export function Dispatch() {
     if (!canActOnBoard || busyCardKey) return false;
     const e = card.entry;
     const orderLabel = card.order ? (card.order.soNumber || card.order.id) : e.orderId;
-    if (answer === 'no' && !reason?.trim()) { showToast('err', 'Write a short reason first.'); return false; }
     setBusyCardKey(card.key);
     try {
       if (answer === 'yes') {
@@ -273,7 +273,8 @@ export function Dispatch() {
         if (!ok) showToast('ok', 'This question was already answered on another screen. Refresh the page to see it.');
         return ok;
       }
-      const remarkText = step9NotNeededRemark(reason!);
+      // One click (2026-12-15 later): "Not needed", or "Not needed – <Remark box>".
+      const remarkText = step9NotNeededRemark(reason);
       const { inserted, alreadyDone } = await saveEntryStepRows({
         entry: e, entries: data.dispatchEntries, action: STEP9_NOT_NEEDED_ACTION, remark: remarkText,
         doneBy: user?.email ?? null, orderLabel, logNote: remarkText,

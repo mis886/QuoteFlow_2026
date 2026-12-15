@@ -324,18 +324,26 @@ export function DispatchDrawer({
   const entryFlow = { skipStep9: openedFrom.kind === 'entry' && !!openedFrom.wadaDo };
   const askStep9 = openedFrom.kind === 'entry' && step9AskBhiwandi(openedFrom.entry, records, entryFlow);
   const changeStep9 = openedFrom.kind === 'entry' && step9CanChangeAnswer(openedFrom.entry, records, entryFlow);
-  const [noOpen, setNoOpen] = useState(false);
-  const [noReason, setNoReason] = useState('');
-  useEffect(() => { setNoOpen(false); setNoReason(''); }, [openedEntryId, askStep9]);
+  // ✗ No is one click (no reason box): the Remark box's text, if any, goes
+  // with it ("Not needed – <remark>"). A lock + `answering` keep both buttons
+  // disabled from the first click until the save finishes (no double save).
+  const answerLock = useRef(false);
+  const [answering, setAnswering] = useState(false);
   const answerStep9 = async (answer: 'yes' | 'no') => {
-    if (!canAct || openedFrom.kind !== 'entry') return;
-    if (answer === 'no' && !noReason.trim()) return;
+    if (!canAct || openedFrom.kind !== 'entry' || answerLock.current || busy) return;
+    answerLock.current = true;
+    setAnswering(true);
     const entryId = openedFrom.entry.id;
-    if (await onStep9Answer(openedFrom, answer, answer === 'no' ? noReason : undefined)) {
-      setNoOpen(false); setNoReason('');
-      // ✓ Yes → straight to the entry page (same page as "Open Entry →"); the
-      // user clicks "Email to Bhiwandi Warehouse" there — no popup opens by itself.
-      if (answer === 'yes') navigate(`/dispatch/new?entryId=${encodeURIComponent(entryId)}&from=board`);
+    try {
+      if (await onStep9Answer(openedFrom, answer, answer === 'no' ? remark : undefined)) {
+        if (answer === 'no') setRemark('');
+        // ✓ Yes → straight to the entry page (same page as "Open Entry →"); the
+        // user clicks "Email to Bhiwandi Warehouse" there — no popup opens by itself.
+        if (answer === 'yes') navigate(`/dispatch/new?entryId=${encodeURIComponent(entryId)}&from=board`);
+      }
+    } finally {
+      answerLock.current = false;
+      setAnswering(false);
     }
   };
 
@@ -483,40 +491,29 @@ export function DispatchDrawer({
             {/* Entry waiting on Step 8–11: remark + the step's button,
                 with the entry-page link next to it. */}
             {entryWaiting && openedFrom.kind === 'entry' && askStep9 && (
-              <div className="bg-white border border-g300 rounded-[4px] p-3 flex flex-col gap-2" title={canAct ? undefined : STEP_BUTTONS_LOCKED_TIP}>
-                <div className="text-[12.5px] font-semibold text-blk max-md:text-[14px]">Send invoice to Bhiwandi for this dispatch?</div>
-                {!noOpen ? (
+              <>
+                {/* The normal Remark box — its text goes with ✗ No ("Not needed – <remark>"). */}
+                <textarea value={remark} onChange={e => setRemark(e.target.value)} rows={2}
+                  disabled={!canAct || answering} title={canAct ? undefined : STEP_BUTTONS_LOCKED_TIP}
+                  placeholder="Remark (saved with ✗ No)"
+                  className="w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[4px] p-[7px_9px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt resize-none disabled:opacity-50 disabled:cursor-not-allowed" />
+                <div className="bg-white border border-g300 rounded-[4px] p-3 flex flex-col gap-2" title={canAct ? undefined : STEP_BUTTONS_LOCKED_TIP}>
+                  <div className="text-[12.5px] font-semibold text-blk max-md:text-[14px]">Send invoice to Bhiwandi for this dispatch?</div>
                   <div className="flex gap-2 max-md:flex-col">
-                    <button type="button" disabled={busy || !canAct} onClick={() => answerStep9('yes')}
+                    <button type="button" disabled={busy || answering || !canAct} onClick={() => answerStep9('yes')}
                       className="flex-1 text-[12px] font-semibold rounded-[4px] px-3 py-[7px] bg-[#107E3E] hover:bg-[#0B5C2A] text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[13px] max-md:text-[14px]">
                       ✓ Yes
                     </button>
-                    <button type="button" disabled={busy || !canAct} onClick={() => setNoOpen(true)}
+                    <button type="button" disabled={busy || answering || !canAct} onClick={() => answerStep9('no')}
+                      title="Step 9 is saved as Skipped (Not needed) and the entry moves to the next step"
                       className="flex-1 text-[12px] font-semibold rounded-[4px] px-3 py-[7px] bg-white text-red-mrt border border-red-mrt/50 hover:bg-red-lt transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[13px] max-md:text-[14px]">
-                      ✗ No
+                      {answering ? 'Saving…' : '✗ No'}
                     </button>
                   </div>
-                ) : (
-                  <>
-                    <textarea value={noReason} onChange={ev => setNoReason(ev.target.value)} rows={2} autoFocus
-                      placeholder="Why is the invoice not needed at Bhiwandi? (required)"
-                      className="w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[4px] p-[7px_9px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt resize-none" />
-                    <div className="flex gap-2 max-md:flex-col">
-                      <button type="button" disabled={busy || !canAct || !noReason.trim()} onClick={() => answerStep9('no')}
-                        title={noReason.trim() ? undefined : 'Write a short reason first'}
-                        className="flex-1 text-[12px] font-semibold rounded-[4px] px-3 py-[7px] bg-red-mrt hover:bg-red-h text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-md:py-[13px] max-md:text-[14px]">
-                        Save — Step 9 not needed
-                      </button>
-                      <button type="button" disabled={busy} onClick={() => { setNoOpen(false); setNoReason(''); }}
-                        className="text-[12px] font-semibold rounded-[4px] px-3 py-[7px] bg-white text-g700 border border-g300 hover:bg-g100 transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px]">
-                        Cancel
-                      </button>
-                    </div>
-                    <div className="text-[10.5px] text-g500 max-md:text-[12px]">Step 9 is saved as Skipped and the entry moves to the next step. Email to Client then sends the normal client email.</div>
-                  </>
-                )}
-                {!canAct && <div className="text-[10.5px] text-g500">{STEP_BUTTONS_LOCKED_TIP}.</div>}
-              </div>
+                  <div className="text-[10.5px] text-g500 max-md:text-[12px]">✓ Yes opens the entry to email Bhiwandi. ✗ No skips Step 9 (Not needed) — the entry moves to the next step and Email to Client sends the normal client email.</div>
+                  {!canAct && <div className="text-[10.5px] text-g500">{STEP_BUTTONS_LOCKED_TIP}.</div>}
+                </div>
+              </>
             )}
             {entryWaiting && openedFrom.kind === 'entry' && !askStep9 && (
               <>

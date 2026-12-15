@@ -454,21 +454,26 @@ export const STEP9_MANUAL_ACTION: StepAction = {
  *   ✓ Yes → dispatch_entries.bhiwandi_invoice_yes_at / _by; Step 9 then works
  *           exactly as before (Bhiwandi email / "Mark Step 9 done"). "↶ Change
  *           answer" clears it while Step 9 is still open.
- *   ✗ No  → a reason (required), saved as Step 9 'skipped' with the remark
- *           "Not needed – <reason>" (+ done_at / done_by). Like the Wada skip:
+ *   ✗ No  → one click: Step 9 'skipped' with the remark "Not needed" (or
+ *           "Not needed – <Remark box>") + done_at / done_by. Like the Wada skip:
  *           8 → 10 (Self Pickup 8 → 11), the next step's TAT from Step 8, a
  *           dashed dot, and needsBhiwandiEmail false (client email). "Undo last
  *           step" deletes the row → the question is asked again.
  * Never asked for a Wada DO round (opts.skipStep9) or imported entries, nor
  * once the Bhiwandi email was sent.
  */
-export const STEP9_NOT_NEEDED_PREFIX = 'Not needed – ';
+// 2026-12-15 (later, user): ✗ No is ONE click, no reason box — remark "Not
+// needed", or "Not needed – <remark>" when the drawer's Remark box has text.
+export const STEP9_NOT_NEEDED = 'Not needed';
+export const STEP9_NOT_NEEDED_PREFIX = `${STEP9_NOT_NEEDED} – `;
 export const STEP9_NOT_NEEDED_ACTION: StepAction = {
-  label: 'Not needed', primary: false, writes: [{ stepNo: 9, status: 'skipped' }],
+  label: STEP9_NOT_NEEDED, primary: false, writes: [{ stepNo: 9, status: 'skipped' }],
 };
-export const step9NotNeededRemark = (reason: string) => `${STEP9_NOT_NEEDED_PREFIX}${reason.trim()}`;
+export const step9NotNeededRemark = (remark?: string) =>
+  remark?.trim() ? `${STEP9_NOT_NEEDED_PREFIX}${remark.trim()}` : STEP9_NOT_NEEDED;
 export const isStep9NotNeeded = (r?: Pick<DispatchStepRecord, 'stepNo' | 'status' | 'remark'>) =>
-  !!r && r.stepNo === 9 && r.status === 'skipped' && (r.remark || '').startsWith(STEP9_NOT_NEEDED_PREFIX);
+  !!r && r.stepNo === 9 && r.status === 'skipped'
+  && ((r.remark || '') === STEP9_NOT_NEEDED || (r.remark || '').startsWith(STEP9_NOT_NEEDED_PREFIX));
 /** Is this entry at Step 9 and still open for the Yes / No question (answered or not)? */
 const atOpenStep9 = (e: DispatchEntry, records: DispatchStepRecord[], opts?: EntryFlowOpts) =>
   !isImportedEntry(e) && !opts?.skipStep9 && !e.bhiwandiEmailSentAt && entryPosition(e, records, opts).column === 9;
