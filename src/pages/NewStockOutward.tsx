@@ -226,7 +226,7 @@ import { billingNameFor, orderLineBillingName } from '../lib/lineItemProducts';
 import { StockLotOption, productMatches, dedupeLots, lotsContaining, groupLotsByProduct, sameName } from '../lib/doLotPicker';
 import { isImportedEntry, orderLinesWithoutDo, doBarrelsByLine, DIRECT_DELIVERY, DIRECT_DELIVERY_STEP7_REMARK, isDirectDeliveryRemark } from '../lib/dispatchFlow';
 import { Loader2, Plus, X, ImageIcon } from 'lucide-react';
-import { Order, DispatchEntry, OutwardDO, OutwardDoLine } from '../lib/types';
+import { Order, OrderItem, DispatchEntry, OutwardDO, OutwardDoLine } from '../lib/types';
 import { fmtIST, canActOnDispatchBoard, dispatchOrderView, remainingByLine, outwardTransporterName, friendlyStockError, isNoStockWarehouse, DIRECT_TRANSPORTER, WAREHOUSE_TRANSFER, OUTWARD_FULFILMENT_TYPES, TRANSFER_PARTIES, isTransferParty, isOutwardDeliveryType, fulfillmentLabel } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
 import { generateOutwardPDF } from '../lib/pdfGenerator';
@@ -718,6 +718,61 @@ function dispatchRowsFor(o: Order, entries: DispatchEntry[], seqs: number[] | nu
   return rows.length ? rows : [newLine()];
 }
 
+// 2026-12-15 (user rule): the MOU for an order line's rate basis — the order
+// form's default is "Per kg". MOU offers KG / LTR only, so any other basis
+// (Per Unit / Drum / Can) leaves it blank.
+export const mouForPriceBasis = (basis: string | null | undefined): string => {
+  const b = (basis || 'Per kg').trim().toLowerCase();
+  if (b === 'per kg' || b === 'per mt') return 'KG';
+  if (b === 'per ltr' || b === 'per kl') return 'LTR';
+  return '';
+};
+const normProduct = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+const productCodeFor = (name: string): string => {
+  const n = normProduct(name);
+  return n ? PRODUCTS.find(p => normProduct(p.name) === n)?.code ?? '' : '';
+};
+
+// 2026-12-15 (user rule): Warehouse = Wada on a DO from the Board — each row
+// for an order line is filled from Dispatch's copy of that line (rowsOrder):
+// Product Name, Product Code (product master), Billing Name, No of Barrels =
+// what the line still needs (split across its rows, first row first),
+// Packing, Packing Type, MOU. Lot No / Lot Date stay for the user. Only EMPTY
+// fields are filled — anything already typed is kept. Rows with no order line
+// are left alone. Leaving Wada clears these (onWarehouseChange → clearedLine).
+export function wadaPrefillRows<L extends {
+  orderLineSeq: number | null; productName: string; productCode: string; billingName: string;
+  numArticles: string; packing: string; packagingType: string; weightType: string;
+}>(lines: L[], items: OrderItem[], remaining: Map<number, number>): L[] {
+  const left = new Map(remaining);
+  // Barrels the user already typed on a row count against its line first.
+  for (const l of lines) {
+    const n = Number(l.numArticles);
+    if (l.orderLineSeq != null && l.numArticles.trim() && Number.isFinite(n)) left.set(l.orderLineSeq, Math.max(0, (left.get(l.orderLineSeq) ?? 0) - n));
+  }
+  return lines.map(l => {
+    const item = l.orderLineSeq == null ? undefined : items.find(i => i.seq === l.orderLineSeq);
+    if (!item) return l;
+    const fill = (cur: string, v: string) => (cur.trim() ? cur : v);
+    const productName = fill(l.productName, (item.desc ?? '').trim());
+    let numArticles = l.numArticles;
+    if (!numArticles.trim()) {
+      const n = left.get(item.seq) ?? 0;
+      numArticles = n > 0 ? String(n) : '';
+      left.set(item.seq, 0);
+    }
+    return {
+      ...l, productName,
+      productCode: fill(l.productCode, productCodeFor(productName) || productCodeFor(item.desc ?? '')),
+      billingName: fill(l.billingName, orderLineBillingName(item)),
+      numArticles,
+      packing: fill(l.packing, (item.packing ?? '').toString().trim()),
+      packagingType: fill(l.packagingType, (item.packingType ?? '').trim()),
+      weightType: fill(l.weightType, mouForPriceBasis((item as OrderItem).priceBasis)),
+    };
+  });
+}
+
 // The page itself is a thin shell: the form below is re-created from scratch
 // (fresh state, fresh prefill / saved record) whenever the thing being filled
 // in changes (another order / round, another entry, or plain New Outward).
@@ -1173,11 +1228,17 @@ function OutwardForm() {
     // warehouses also drops its picked lot (Lot No + the fields it filled), so
     // the same Lot No is not looked up again at the new warehouse.
     // 2026-11-21: the Product Name text is kept on every row (clearedLine).
-    setLines(ls => ls.map(l => crossesWada
-      ? { ...clearedLine(l), billingName: l.billingName, billingTyped: l.billingTyped, orderLineSeq: l.orderLineSeq, lotTouched: true }
-      : l.productSeed
-        ? { ...(l.lotFilled ? clearedLine({ ...l, lotTouched: true }) : { ...l, lotTouched: true }), lotNo: '', userBarrelsKey: null }
-        : (l.lotFilled ? clearedLine({ ...l, lotTouched: true }) : { ...l, lotTouched: true })));
+    // 2026-12-15: into Wada on a DO for an order → rows filled from the order
+    // lines (wadaPrefillRows); out of Wada the clear above removes that fill.
+    const prefillWada = crossesWada && isNoStockWarehouse(warehouse) && !!rowsOrder;
+    setLines(ls => {
+      const next = ls.map(l => crossesWada
+        ? { ...clearedLine(l), billingName: l.billingName, billingTyped: l.billingTyped, orderLineSeq: l.orderLineSeq, lotTouched: true }
+        : l.productSeed
+          ? { ...(l.lotFilled ? clearedLine({ ...l, lotTouched: true }) : { ...l, lotTouched: true }), lotNo: '', userBarrelsKey: null }
+          : (l.lotFilled ? clearedLine({ ...l, lotTouched: true }) : { ...l, lotTouched: true }));
+      return prefillWada ? wadaPrefillRows(next, rowsOrder!.items as OrderItem[], orderRemaining) : next;
+    });
     setLookups({});
   };
 
