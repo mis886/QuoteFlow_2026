@@ -242,6 +242,47 @@ export function StockMovements() {
   const switchTab = (t: MovementTab) => { setTab(t); syncUrl(t, outwardSub, outwardType); };
   const switchOutwardSub = (sub: OutwardSub) => { setOutwardSub(sub); syncUrl(tab, sub, outwardType); };
   const switchOutwardType = (type: OutwardType) => { setOutwardType(type); syncUrl(tab, outwardSub, type); };
+
+  // 2026-12-15: a Lot No opens that lot's Stock Book (read-only), the same
+  // view as a Lot No on Stock Summary (/stock-register?tab=book&lot=<LOT>;
+  // Stock Book matches the lot case-insensitively). Before leaving, the
+  // search box is put in this page's URL as ?q= (replace — tab / sub / type
+  // are already there), so browser Back returns to the same tab, pills and
+  // search. On return ?q= fills the search box and is taken off the URL again.
+  const openLotBook = (lot: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (search.trim()) next.set('q', search); else next.delete('q');
+    setSearchParams(next, { replace: true });
+    navigate(`/stock-register?tab=book&lot=${encodeURIComponent(lot)}`);
+  };
+  useEffect(() => {
+    const q = searchParams.get('q');
+    if (q === null) return;
+    setSearch(q);
+    const next = new URLSearchParams(searchParams);
+    next.delete('q');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // One Lot No as a link (Stock Summary's style); blank → "—".
+  const lotLink = (lot: string | undefined, phone = false) => {
+    const v = (lot || '').trim();
+    if (!v) return <span className="text-g400 font-normal">—</span>;
+    return (
+      <button type="button" title="Open this lot's Stock Book"
+        onClick={e => { e.stopPropagation(); openLotBook(v); }}
+        className={`font-mono font-bold text-red-mrt underline underline-offset-2 hover:opacity-70 ${phone ? 'min-h-[32px]' : ''}`}>
+        {v}
+      </button>
+    );
+  };
+  // A DO's lots, shown like doField (one value when every line agrees, else
+  // each line's), but each lot is its own link.
+  const lotLinks = (lots: (string | undefined)[], phone = false) => {
+    const all = lots.map(l => (l || '').trim());
+    const shown = new Set(all).size === 1 ? all.slice(0, 1) : all;
+    return shown.map((l, i) => <React.Fragment key={i}>{i > 0 && ', '}{lotLink(l, phone)}</React.Fragment>);
+  };
   const [finishedCount, setFinishedCount] = useState(0);
   // Single scroll container for both axes, shared by whichever tab
   // (Inward/Outward) is currently rendered — sticky headers below need to
@@ -451,17 +492,18 @@ export function StockMovements() {
   const phoneCard = (o: {
     key: string; no: string; date: string; inward: boolean; party: string; product: string; lot: string; qty: string;
     warehouse?: string; type?: OutwardType; editPath: string; m: StockMovement; extra?: string;
+    noNode?: React.ReactNode; lotNode?: React.ReactNode;   // 2026-12-15: Lot No links
   }) => (
     <div key={o.key} className="bg-white border border-g200 rounded-[6px] p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="font-mono text-[13px] font-bold text-red-mrt break-words">{o.no}</div>
+          <div className="font-mono text-[13px] font-bold text-red-mrt break-words">{o.noNode ?? o.no}</div>
           <div className="text-[12.5px] text-g600">{o.date}</div>
         </div>
         <span className={`shrink-0 font-mono text-[10.5px] font-bold uppercase tracking-[1px] rounded-[3px] px-2 py-1 ${o.inward ? 'bg-[#E8F5E9] text-[#0B5C2A]' : 'bg-[#EAF2FF] text-[#1E4FA8]'}`}>{o.inward ? 'Inward' : 'Outward'}</span>
       </div>
       <div className="text-[14px] font-semibold text-blk leading-snug break-words mt-1">{o.party || '—'}</div>
-      <div className="text-[13px] text-g700 break-words">{o.product}{o.lot ? <span className="font-mono text-g500"> · {o.lot}</span> : null}</div>
+      <div className="text-[13px] text-g700 break-words">{o.product}{o.lotNode ? <span className="font-mono text-g500"> · {o.lotNode}</span> : o.lot ? <span className="font-mono text-g500"> · {o.lot}</span> : null}</div>
       {o.extra && <div className="text-[12px] text-g500">{o.extra}</div>}
       <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12.5px] text-g600">
         <span className="font-mono font-bold text-blk">{o.qty}</span>
@@ -601,7 +643,7 @@ export function StockMovements() {
               : filteredDos.length === 0 ? phoneEmpty(search.trim() ? 'No outward entries match this filter' : `No ${OUTWARD_TYPE_LABEL[outwardType]} outward entries ${isEmailSentSub ? 'emailed yet' : 'saved'}`)
               : filteredDos.map(g => { const m = g.head; const multi = g.lines.length > 1; return phoneCard({
                 key: m.id, no: `DO ${m.doNumber || '—'}`, date: fmtDate(m.doDate), inward: false, party: doPartyName(m),
-                product: doProducts(g), lot: doField(g, l => l.whLotNo), m, editPath: `/stock-movements/new-outward?movementId=${m.id}`,
+                product: doProducts(g), lot: doField(g, l => l.whLotNo), lotNode: lotLinks(g.lines.map(l => l.whLotNo), true), m, editPath: `/stock-movements/new-outward?movementId=${m.id}`,
                 qty: `${multi ? doBarrels(g) : (m.numArticles || '—')} brl · ${num(multi ? doQty(g) : m.totalQty)} ${multi ? '' : (m.weightType || '')}`.trim(),
                 warehouse: m.warehouse, type: outwardTypeOf(m), extra: multi ? `${g.lines.length} products` : undefined,
               }); })}
@@ -645,7 +687,7 @@ export function StockMovements() {
                         {m.doNumber || '—'}
                         {multi && <div className="font-sans text-[10px] font-normal text-g500">{g.lines.length} products</div>}
                       </td>
-                      <td className="px-[13px] py-[9px] align-top text-center font-mono text-[10.5px] text-g600">{doField(g, l => l.whLotNo)}</td>
+                      <td className="px-[13px] py-[9px] align-top text-center font-mono text-[10.5px] text-g600">{lotLinks(g.lines.map(l => l.whLotNo))}</td>
                       <td className="px-[13px] py-[9px] align-top text-center font-semibold text-blk min-w-[180px]">{doProducts(g)}</td>
                       {/* 2026-11-13: "Billing Name" shows the DO's Party Name, else
                           the linked order's customer (doPartyName), else "—". */}
@@ -700,7 +742,8 @@ export function StockMovements() {
             {loading ? phoneEmpty('Loading…')
               : filtered.length === 0 ? phoneEmpty('No inward entries match this filter')
               : filtered.map(m => phoneCard({
-                key: m.id, no: m.whLotNo ? `Lot ${m.whLotNo}` : 'Inward', date: fmtDate(m.inwardDate), inward: true,
+                key: m.id, no: m.whLotNo ? `Lot ${m.whLotNo}` : 'Inward',
+                noNode: (m.whLotNo || '').trim() ? <>Lot {lotLink(m.whLotNo, true)}</> : undefined, date: fmtDate(m.inwardDate), inward: true,
                 party: m.make || '', product: m.productName || '—', lot: m.factLotNo ? `Factory ${m.factLotNo}` : '', m,
                 editPath: `/stock-movements/new?movementId=${m.id}`,
                 qty: `${m.noOfBarrels || '—'} brl · ${num(m.totalQty)} ${m.mou || ''}`.trim(), warehouse: m.warehouse,
@@ -735,7 +778,7 @@ export function StockMovements() {
                   filtered.map(m => (
                     <tr key={m.id} className="group transition-colors border-b border-g100 last:border-b-0 hover:bg-red-mrt/5">
                       <td className="px-[13px] py-[9px] align-top text-center text-g600 whitespace-nowrap">{fmtDate(m.inwardDate)}</td>
-                      <td className="px-[13px] py-[9px] align-top text-center font-mono text-[10.5px] font-bold text-red-mrt whitespace-nowrap">{m.whLotNo || '—'}</td>
+                      <td className="px-[13px] py-[9px] align-top text-center font-mono text-[10.5px] font-bold text-red-mrt whitespace-nowrap">{lotLink(m.whLotNo)}</td>
                       <td className="px-[13px] py-[9px] align-top text-center font-mono text-[10.5px] text-g600 whitespace-nowrap">{m.factLotNo || '—'}</td>
                       <td className="px-[13px] py-[9px] align-top text-center font-semibold text-blk min-w-[180px]">{m.productName}</td>
                       <td className="px-[13px] py-[9px] align-top text-center text-g600 whitespace-nowrap">{m.warehouse}</td>
