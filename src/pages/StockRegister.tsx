@@ -34,7 +34,7 @@
 // on the page instead of silently reading as "0 entries".
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Search, RefreshCw, Warehouse, List, BookOpen, X } from 'lucide-react';
+import { Search, RefreshCw, Warehouse, List, BookOpen, X, ArrowLeft } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { fmtDate, fmtIST, normalizeSearchText, isNoStockWarehouse } from '../lib/utils';
 import { StockLot, StockMovement } from '../lib/types';
@@ -95,17 +95,32 @@ export function StockRegister() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: RegisterTab = searchParams.get('tab') === 'book' ? 'book' : 'summary';
   const lotFilter = tab === 'book' ? (searchParams.get('lot') || '') : '';
+  // 2026-12-15: ?from= = the in-app page the lot link was clicked on (Stock
+  // Movements with its tab / pills / search, or Stock Summary with its
+  // filters). "← Back" goes there; with no (or an unsafe) from, to Stock
+  // Summary. Only same-site paths are accepted.
+  const fromRaw = tab === 'book' ? (searchParams.get('from') || '') : '';
+  const backTo = fromRaw.startsWith('/') && !fromRaw.startsWith('//') && !fromRaw.includes('\\') ? fromRaw : '/stock-register?tab=summary';
+  const showBack = tab === 'book' && !!(lotFilter || fromRaw);
 
-  const openTab = (t: RegisterTab, lot?: string) => {
+  const openTab = (t: RegisterTab, lot?: string, from?: string) => {
     const next: Record<string, string> = { tab: t };
     if (t === 'book' && lot) next.lot = lot;
+    if (t === 'book' && lot && from) next.from = from;
     setSearchParams(next);
+  };
+  // Stock Summary lot click: first put its filters in its own URL (replace),
+  // so browser Back restores them too, then open the Stock Book (push).
+  const openLotFromSummary = (lot: string, from: string) => {
+    navigate(from, { replace: true });
+    openTab('book', lot, from);
   };
 
   // ALL lots (finished ones too — an old row still needs its lot to work out
   // a balance) + every inward and outward entry.
   const [lots, setLots] = useState<StockLot[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [wadaDos, setWadaDos] = useState<StockMovement[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
@@ -118,7 +133,10 @@ export function StockRegister() {
     setLots(lotsRes.rows.map(mapLotRow));
     // 2026-11-03: Wada DOs are not linked to stock (no stock_lots change), so
     // they are not in the Stock Book.
-    setMovements(movRes.rows.map(mapMovementRow).filter(m => (isInward(m) || isOutward(m)) && !isNoStockWarehouse(m.warehouse)));
+    const allMoves = movRes.rows.map(mapMovementRow);
+    setMovements(allMoves.filter(m => (isInward(m) || isOutward(m)) && !isNoStockWarehouse(m.warehouse)));
+    // 2026-12-15: Wada DOs, shown read-only for a picked lot (never in the balance maths).
+    setWadaDos(allMoves.filter(m => isOutward(m) && isNoStockWarehouse(m.warehouse)));
     setLoadError([lotsRes.error && `Stock lots: ${lotsRes.error}`, movRes.error && `Stock movements: ${movRes.error}`].filter(Boolean).join(' · '));
     setLoading(false);
   };
@@ -188,6 +206,23 @@ export function StockRegister() {
       return normalizeSearchText([r.lotNo, r.m.doNumber, r.party].filter(Boolean).join(' ')).includes(q);
     });
   }, [bookRows, search, fromDate, toDate, lotFilter]);
+  // 2026-12-15: the picked lot's Wada DOs (Wada stock is kept outside the app,
+  // so no inward / balance) — only when a lot is picked; same search / date
+  // filters. Status per DO: Email Sent when any line of that DO was emailed.
+  const wadaRows = useMemo(() => {
+    const lotK = lotKey(lotFilter);
+    if (!lotK) return [];
+    const q = normalizeSearchText(search.trim());
+    const emailed = new Set(wadaDos.filter(m => m.emailSentAt && m.doNumber).map(m => m.doNumber!.trim()));
+    return wadaDos
+      .filter(m => lotKey(m.whLotNo) === lotK)
+      .map(m => ({ m, date: rowDate(m), party: partyOf(m), sent: !!m.emailSentAt || (!!m.doNumber && emailed.has(m.doNumber.trim())) }))
+      .filter(r => (!fromDate || (!!r.date && r.date >= fromDate)) && (!toDate || (!!r.date && r.date <= toDate))
+        && (!q || normalizeSearchText([r.m.whLotNo, r.m.doNumber, r.party, r.m.productName].filter(Boolean).join(' ')).includes(q)))
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.m.created_at || '').localeCompare(b.m.created_at || ''));
+  }, [wadaDos, lotFilter, search, fromDate, toDate]);
+  const hasWada = !loading && wadaRows.length > 0;
+  const wadaOnly = hasWada && shownRows.length === 0;
   const shownLotCount = new Set(shownRows.map(r => lotKey(r.lotNo)).filter(Boolean)).size;
   const shownInwardTotal = shownRows.reduce((s, r) => s + (r.inward ?? 0), 0);
   const shownOutwardTotal = shownRows.reduce((s, r) => s + (r.outward ?? 0), 0);
@@ -219,6 +254,14 @@ export function StockRegister() {
     // Phones (max-md): the whole page scrolls in <main>; stat boxes scroll sideways; cards instead of tables.
     <div className="flex flex-col h-full animate-in fade-in duration-300 max-md:h-auto">
       <div className="pt-5 px-6 max-md:px-4">
+        {/* 2026-12-15: Stock Book opened from a Lot No → back to that exact view (Customer Leads' Back style). */}
+        {showBack && (
+          <button type="button" onClick={() => navigate(backTo)}
+            title={backTo.startsWith('/stock-movements') ? 'Back to Stock Movements' : 'Back to Stock Summary'}
+            className="inline-flex items-center gap-1.5 font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g600 border border-g200 bg-white rounded-[3px] px-2.5 py-1 mb-3 hover:border-red-mrt hover:text-red-mrt transition-colors max-md:h-10 max-md:text-[11px] max-md:px-3">
+            <ArrowLeft size={11} /> Back
+          </button>
+        )}
         <div className="flex items-start justify-between gap-3 max-md:flex-col max-md:items-stretch">
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Inventory</div>
@@ -245,7 +288,7 @@ export function StockRegister() {
       </div>
 
       {tab === 'summary' ? (
-        <StockSummary tabs={tabs} onOpenLot={lot => openTab('book', lot)} onLotsChanged={load} />
+        <StockSummary tabs={tabs} onOpenLot={openLotFromSummary} onLotsChanged={load} />
       ) : (
         <div className="flex flex-col flex-1 min-h-0 max-md:flex-none">
           <div className="flex items-center gap-2 px-6 py-2.5 bg-white border-b border-g200 flex-wrap mt-4 max-md:px-4 max-md:[&>button]:h-10 max-md:[&>button]:min-w-10 max-md:[&>button]:text-[13px]">
@@ -283,6 +326,7 @@ export function StockRegister() {
             </button>
             <div className="ml-auto font-mono text-[10px] text-g500 max-md:text-[12px]">
               {shownRows.length} entries · {shownLotCount} lots
+              {hasWada && <span> · {wadaRows.length} Wada DO{wadaRows.length === 1 ? '' : 's'}</span>}
               {mismatchLotCount > 0 && <span className="text-amber-700" title="Lots whose last Balance doesn't match Stock Summary"> · {mismatchLotCount} mismatch</span>}
             </div>
           </div>
@@ -292,9 +336,12 @@ export function StockRegister() {
             </div>
           )}
 
-          <div className="px-6 pt-[14px] flex-1 min-h-0 max-md:px-4 max-md:flex-none">
+          {/* 2026-12-15: with Wada DOs for the picked lot, this area scrolls as a
+              whole (Stock Book table, then the "Wada DOs" section below it);
+              a Wada-only lot shows just the Wada section instead of "No entries". */}
+          <div className={`px-6 pt-[14px] flex-1 min-h-0 max-md:px-4 max-md:flex-none ${hasWada ? 'overflow-auto pb-4' : ''}`}>
             {/* Phones: one card per Stock Book entry (lot, date, DO no, party, in / out / balance). */}
-            <div className="md:hidden flex flex-col gap-2">
+            <div className={`md:hidden flex flex-col gap-2 ${wadaOnly ? 'hidden' : ''}`}>
               {loading ? (
                 <div className="bg-white border border-g200 rounded-[6px] p-6 text-center text-g400 text-[13px]">Loading…</div>
               ) : shownRows.length === 0 ? (
@@ -328,7 +375,7 @@ export function StockRegister() {
                 );
               })}
             </div>
-            <div ref={tableScrollRef} className="table-scroll-hide-native-bar h-full bg-white border border-g200 overflow-auto m-0 max-md:hidden">
+            <div ref={tableScrollRef} className={`table-scroll-hide-native-bar bg-white border border-g200 overflow-auto m-0 max-md:hidden ${wadaOnly ? 'hidden' : hasWada ? '' : 'h-full'}`}>
               {/* 2026-10-06: fixed layout + explicit widths so headers and cells line
                   up and the columns don't spread out. Party Name takes the rest
                   (at least 260px — the table's min-width is the sum of the columns). */}
@@ -399,6 +446,57 @@ export function StockRegister() {
                 </tbody>
               </table>
             </div>
+            {hasWada && (
+              <div className={wadaOnly ? '' : 'mt-5'}>
+                <div className="font-mono text-[9px] font-bold tracking-[2px] uppercase text-[#B45309] mb-1.5 max-md:text-[11px]">Wada DOs · Lot {lotFilter}</div>
+                <div className="text-[11.5px] text-amber-900 bg-amber-50 border border-amber-300 rounded-[4px] px-3 py-2 mb-2 max-md:text-[13px]">
+                  Wada lot: outward DOs only. Wada stock is kept outside EnqBoss, so no inward or balance is shown.
+                </div>
+                <div className="bg-white border border-g200 overflow-x-auto">
+                  <table className="w-full min-w-[820px] border-collapse text-[12px]">
+                    <thead className="bg-g100">
+                      <tr>
+                        <Th label="S.No." />
+                        <Th label="DO Date" />
+                        <Th label="DO No" />
+                        <Th label="Party" />
+                        <Th label="Product" />
+                        <Th label="Barrels / Qty" />
+                        <Th label="Status" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {wadaRows.map((r, idx) => (
+                        <tr key={r.m.id} className="border-b border-g100 last:border-b-0 hover:bg-red-mrt/5">
+                          <td className="px-[13px] py-[9px] align-top text-center font-mono text-[11px] text-g500 whitespace-nowrap">{idx + 1}</td>
+                          <td className="px-[13px] py-[9px] align-top text-center text-g600 whitespace-nowrap">{fmtDate(r.date)}</td>
+                          <td className="px-[13px] py-[9px] align-top text-center font-mono text-[10.5px] font-bold whitespace-nowrap">
+                            <button type="button" title="Open this outward entry"
+                              onClick={() => navigate(`/stock-movements/new-outward?movementId=${encodeURIComponent(r.m.id)}`)}
+                              className="font-mono font-bold text-[#2563EB] underline underline-offset-2 hover:opacity-70 max-md:min-h-[32px]">
+                              {r.m.doNumber || 'Open'}
+                            </button>
+                          </td>
+                          <td className="px-[13px] py-[9px] align-top text-center font-semibold text-blk">{r.party || '—'}</td>
+                          <td className="px-[13px] py-[9px] align-top text-center text-g700">{r.m.productName || '—'}</td>
+                          <td className="px-[13px] py-[9px] align-top text-center font-mono text-[11px] text-g600 whitespace-nowrap">
+                            {brl(barrelsOf(r.m))}{r.m.totalQty != null ? ` · ${r.m.totalQty.toLocaleString('en-IN')} ${r.m.weightType || ''}`.trimEnd() : ''}
+                          </td>
+                          <td className="px-[13px] py-[9px] align-top text-center whitespace-nowrap">
+                            <span className={`font-mono text-[10px] font-bold uppercase tracking-[1px] rounded-[3px] px-2 py-[2px] ${r.sent ? 'bg-[#E8F5E9] text-[#0B5C2A]' : 'bg-g100 text-g600'}`}>
+                              {r.sent ? 'Email Sent' : 'Saved'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mt-1.5 font-mono text-[10.5px] text-blk font-bold max-md:text-[12px]">
+                  Wada DOs: {wadaRows.length} · {brl(wadaRows.reduce((s, r) => s + barrelsOf(r.m), 0))} out (not in the totals below)
+                </div>
+              </div>
+            )}
           </div>
           <div className="flex items-center justify-between gap-4 px-6 pt-2 pb-5 text-[11px] text-g500 flex-wrap max-md:px-4 max-md:text-[12px] max-md:gap-2">
             <span>Click a Lot No on Stock Summary to open its Stock Book · inward and outward entries in date order · DO No opens the outward entry</span>

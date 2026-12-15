@@ -253,7 +253,9 @@ export function StockMovements() {
     const next = new URLSearchParams(searchParams);
     if (search.trim()) next.set('q', search); else next.delete('q');
     setSearchParams(next, { replace: true });
-    navigate(`/stock-register?tab=book&lot=${encodeURIComponent(lot)}`);
+    // from = this exact view, for the Stock Book's "← Back" button.
+    const here = `/stock-movements${next.toString() ? `?${next.toString()}` : ''}`;
+    navigate(`/stock-register?tab=book&lot=${encodeURIComponent(lot)}&from=${encodeURIComponent(here)}`);
   };
   useEffect(() => {
     const q = searchParams.get('q');

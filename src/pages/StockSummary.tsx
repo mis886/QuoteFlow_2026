@@ -182,7 +182,7 @@ const unitOf = (mou?: string) => {
 //   onLotsChanged — a lot was finished / the list refreshed → refresh the stat boxes
 export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
   tabs?: React.ReactNode;
-  onOpenLot?: (lotNo: string) => void;
+  onOpenLot?: (lotNo: string, from: string) => void;   // from = this view's URL, for the Stock Book's Back
   onLotsChanged?: () => void;
 } = {}) {
   const { user, activeDoer, data, isAdmin } = useAppStore();
@@ -202,6 +202,35 @@ export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
     if (next) p.set('wh', next); else p.delete('wh');
     return p;
   });
+  // 2026-12-15: a Lot No opens the Stock Book with a Back link to here. The
+  // search box, COA card and sort are put in that link (?q= &coa= &sort=
+  // &dir=, next to ?wh=); coming back, they are filled in from the URL and
+  // taken off it again.
+  const returnUrl = () => {
+    const p = new URLSearchParams(searchParams);
+    p.set('tab', 'summary');
+    p.delete('lot'); p.delete('from');
+    if (search.trim()) p.set('q', search); else p.delete('q');
+    if (coaFilter) p.set('coa', coaFilter); else p.delete('coa');
+    if (sortCol !== 'serialNo' || sortDir !== 'asc') { p.set('sort', sortCol); p.set('dir', sortDir); }
+    else { p.delete('sort'); p.delete('dir'); }
+    return `/stock-register?${p.toString()}`;
+  };
+  const openLot = (lotNo: string) => onOpenLot?.(lotNo, returnUrl());
+  useEffect(() => {
+    const keys = ['q', 'coa', 'sort', 'dir'];
+    if (!keys.some(k => searchParams.has(k))) return;
+    const q = searchParams.get('q');
+    const coa = searchParams.get('coa');
+    const sort = searchParams.get('sort');
+    const dir = searchParams.get('dir');
+    if (q) setSearch(q);
+    if (coa === 'all' || COA_BUCKETS.some(b => b.key === coa)) setCoaFilter(coa as 'all' | CoaBucket);
+    if (sort && ['serialNo', 'productName', 'whLotNo', 'quantity', 'make', 'inwardDate'].includes(sort)) setSortCol(sort);
+    if (dir === 'asc' || dir === 'desc') setSortDir(dir);
+    setSearchParams(prev => { const p = new URLSearchParams(prev); keys.forEach(k => p.delete(k)); return p; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Barrels shown for a row: the picked warehouse's, else all 4.
   const rowBarrels = (l: StockLot) => (wh ? Number(l[whField(wh)]) || 0 : allBarrels(l));
   // Total Quantity cell: the picked warehouse's barrels × packing, else the
@@ -488,7 +517,7 @@ export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         {l.whLotNo && onOpenLot ? (
-                          <button type="button" onClick={() => onOpenLot(l.whLotNo!)} title="Open this lot's Stock Book"
+                          <button type="button" onClick={() => openLot(l.whLotNo!)} title="Open this lot's Stock Book"
                             className="font-mono text-[13px] font-bold text-red-mrt underline underline-offset-2 min-h-[32px]">{l.whLotNo}</button>
                         ) : <span className="font-mono text-[13px] font-bold text-red-mrt">{l.whLotNo || '—'}</span>}
                         <div className="text-[14px] font-semibold text-blk leading-snug break-words">{l.productName}</div>
@@ -591,7 +620,7 @@ export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
                     {/* 2026-10-06: Lot No opens that lot's Stock Book (outward passbook). */}
                     <td className="px-[13px] py-[9px] align-top text-center font-mono text-[10.5px] font-bold text-red-mrt whitespace-nowrap">
                       {l.whLotNo && onOpenLot ? (
-                        <button type="button" onClick={() => onOpenLot(l.whLotNo!)} title="Open this lot's Stock Book"
+                        <button type="button" onClick={() => openLot(l.whLotNo!)} title="Open this lot's Stock Book"
                           className="font-mono font-bold text-red-mrt underline underline-offset-2 hover:opacity-70">
                           {l.whLotNo}
                         </button>
