@@ -112,7 +112,9 @@ export const statusOptionsFor = (stepNo: number): string[] =>
 // mis@ / shishir@ only until then.
 const DOMAIN = '@himalayaterpene.com';
 export const SAMPLING_ALL_STEPS_EMAILS = [`mis${DOMAIN}`, `shishir${DOMAIN}`];
-const CRM = [`sales${DOMAIN}`];
+// 2026-12-15 (user): accounts@ and mum@ get the same steps as sales@ (S01–S04,
+// S06, S10, S11). S07 / S08 stay mum@ only; S05 / S09 unchanged.
+const CRM = [`sales${DOMAIN}`, `accounts${DOMAIN}`, `mum${DOMAIN}`];
 // TODO(user): the Senior QC login for S05. While empty, only mis@ / shishir@.
 const QC: string[] = [];
 const MUM = [`mum${DOMAIN}`];
