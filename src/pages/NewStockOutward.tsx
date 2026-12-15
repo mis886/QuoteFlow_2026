@@ -222,7 +222,10 @@ import { SearchableCombobox } from '../components/SearchableCombobox';
 // Code was added.
 import { PRODUCTS } from '../lib/stockInwardProducts';
 import { lotBillingName, orderLineForRow, billingNameForRow, barrelsByOrderLine, orderOverMessage, orderLineLabel } from '../lib/doOrderLine';
-import { billingNameFor, orderLineBillingName } from '../lib/lineItemProducts';
+import { billingNameFor, orderLineBillingName, LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
+import { ProductSelect } from '../components/ProductSelect';
+import { PackingTypeSelect } from '../components/PackingTypeSelect';
+import { usePackingTypes } from '../hooks/usePackingTypes';
 import { StockLotOption, productMatches, dedupeLots, lotsContaining, groupLotsByProduct, sameName } from '../lib/doLotPicker';
 import { isImportedEntry, orderLinesWithoutDo, doBarrelsByLine, DIRECT_DELIVERY, DIRECT_DELIVERY_STEP7_REMARK, isDirectDeliveryRemark } from '../lib/dispatchFlow';
 import { Loader2, Plus, X, ImageIcon } from 'lucide-react';
@@ -494,7 +497,14 @@ type Line = {
   // with (seededLine). Emptying the Lot No puts the row back to it (clearedLine)
   // — its billing name, not blank. Unlike `pin` it never wins a match.
   seed: { seq: number; billingName: string } | null;
+  // 2026-12-15 (Wada dropdowns): what Product Name / Code / Billing Name were
+  // last filled with automatically (from the order or from a pick in another
+  // of the three boxes). A pick may replace a box that is empty or still holds
+  // that value — never one the user chose themself.
+  wadaAuto: WadaAuto;
 };
+type WadaAuto = { productName: string; productCode: string; billingName: string };
+const NO_WADA_AUTO: WadaAuto = { productName: '', productCode: '', billingName: '' };
 let lineCounter = 0;
 const newLine = (p: Partial<Line> = {}): Line => ({
   key: `line${++lineCounter}`,
@@ -502,7 +512,7 @@ const newLine = (p: Partial<Line> = {}): Line => ({
   numArticles: '', packing: '', packagingType: '', weightType: '',
   orderLineSeq: null, billingTyped: false, userBarrelsKey: null, autoBarrels: null,
   lotTouched: true, lotFilled: false, pin: null,
-  productSeed: null, seed: null,
+  productSeed: null, seed: null, wadaAuto: NO_WADA_AUTO,
   ...p,
 });
 // A row prefilled from an order line (Board prefill / "+ Add product"):
@@ -776,6 +786,31 @@ export function wadaPrefillRows<L extends {
     };
   });
 }
+
+// 2026-12-15 (Wada dropdowns): Product Name / Code / Billing Name that still
+// hold the order line's own values count as automatic (a pick may replace them).
+const withOrderAuto = (l: Line, items: OrderItem[]): Line => {
+  const item = l.orderLineSeq == null ? undefined : items.find(i => i.seq === l.orderLineSeq);
+  if (!item) return l;
+  const name = (item.desc ?? '').trim();
+  const same = (a: string, b: string) => !!a.trim() && normProduct(a) === normProduct(b);
+  return {
+    ...l,
+    wadaAuto: {
+      productName: same(l.productName, name) ? l.productName : l.wadaAuto.productName,
+      productCode: same(l.productCode, productCodeFor(name)) ? l.productCode : l.wadaAuto.productCode,
+      billingName: same(l.billingName, orderLineBillingName(item)) ? l.billingName : l.wadaAuto.billingName,
+    },
+  };
+};
+
+// Wada dropdown lists — the ONE product master (PRODUCTS), as in Orders /
+// Dispatch: names (hint = code), codes (hint = name), distinct billing names.
+const WADA_NAME_HINT: Record<string, string> = Object.fromEntries(LINE_ITEM_PRODUCT_NAMES.map(n => [n, productCodeFor(n)]));
+const WADA_CODES: string[] = PRODUCTS.map(p => p.code).filter((c, i, a) => !!c && a.indexOf(c) === i);
+const WADA_CODE_HINT: Record<string, string> = Object.fromEntries(PRODUCTS.map(p => [p.code, p.name]));
+const WADA_BILLING_NAMES: string[] = [...new Map(PRODUCTS.filter(p => p.billingName?.trim()).map(p => [normProduct(p.billingName), p.billingName.trim()])).values()]
+  .sort((a, b) => a.localeCompare(b));
 
 // The page itself is a thin shell: the form below is re-created from scratch
 // (fresh state, fresh prefill / saved record) whenever the thing being filled
@@ -1241,7 +1276,9 @@ function OutwardForm() {
         : l.productSeed
           ? { ...(l.lotFilled ? clearedLine({ ...l, lotTouched: true }) : { ...l, lotTouched: true }), lotNo: '', userBarrelsKey: null }
           : (l.lotFilled ? clearedLine({ ...l, lotTouched: true }) : { ...l, lotTouched: true }));
-      return prefillWada ? wadaPrefillRows(next, rowsOrder!.items as OrderItem[], orderRemaining) : next;
+      if (!prefillWada) return next;
+      const items = rowsOrder!.items as OrderItem[];
+      return wadaPrefillRows(next, items, orderRemaining).map(l => withOrderAuto(l, items));
     });
     setLookups({});
   };
@@ -1482,6 +1519,41 @@ function OutwardForm() {
     updateLine(l.key, { billingName, billingTyped: true });
   };
 
+  // 2026-12-15 (user rule): Wada rows' Product Name / Product Code / Billing
+  // Name are dropdowns over the product master. Picking one fills the other
+  // two from the master — only a box that is empty or still holds what was
+  // filled automatically (wadaAuto: from the order, or from the previous
+  // pick); what the user picked themself stays. A Billing Name change picks
+  // the row's order line as typing it did (onBillingChange).
+  const packingTypeOptions = usePackingTypes();
+  const onWadaPick = (l: Line, field: 'productName' | 'productCode' | 'billingName', value: string) => {
+    const p = field === 'productName' ? PRODUCTS.find(x => normProduct(x.name) === normProduct(value))
+      : field === 'productCode' ? PRODUCTS.find(x => x.code === value) : undefined;
+    const canFill = (f: keyof WadaAuto) => !l[f].trim() || l[f] === l.wadaAuto[f];
+    const patch: Partial<Line> = { [field]: value };
+    const auto: WadaAuto = { ...l.wadaAuto, [field]: '' };
+    const fill = (f: keyof WadaAuto, v: string) => {
+      if (f === field || !v || !canFill(f)) return;
+      (patch as any)[f] = v; auto[f] = v;
+    };
+    if (p) {
+      fill('productName', p.name);
+      fill('productCode', p.code);
+      fill('billingName', (p.billingName || '').trim());
+    }
+    const billing = patch.billingName ?? l.billingName;
+    if (patch.billingName !== undefined) {
+      patch.billingTyped = true;
+      if (rowsOrder) { patch.orderLineSeq = pickOrderLine(l, billing, () => true).seq; patch.lotTouched = true; }
+    }
+    if (field === 'billingName') {
+      onBillingChange(l, value);
+      updateLine(l.key, { wadaAuto: auto });
+      return;
+    }
+    updateLine(l.key, { ...patch, wadaAuto: auto });
+  };
+
   // 2026-11-03: "+ Add product" from the Board / a linked DO can add a row for
   // a chosen order line — also one already on the DO (one product filled from
   // 2+ lots). '' = no choice: the row's lot (Wada: Billing Name) picks the line.
@@ -1490,7 +1562,7 @@ function OutwardForm() {
   // pre-filled from its order line like the rest (wadaPrefillRows, that row only).
   const withWadaFill = (ls: Line[], idx: number): Line[] =>
     isNoStockWarehouse(headerRef.current.warehouse) && rowsOrder && ls[idx]?.orderLineSeq != null
-      ? wadaPrefillRows(ls, rowsOrder.items as OrderItem[], orderRemaining, idx) : ls;
+      ? wadaPrefillRows(ls, rowsOrder.items as OrderItem[], orderRemaining, idx).map((l, i) => i === idx ? withOrderAuto(l, rowsOrder.items as OrderItem[]) : l) : ls;
   const addLine = () => {
     const item = rowsOrder && addForSeq ? rowsOrder.items.find(i => String(i.seq) === addForSeq) : undefined;
     const billingName = item ? orderLineBillingName(item) : '';
@@ -1866,6 +1938,8 @@ function OutwardForm() {
     && canActOnDispatchBoard(user?.email) && !isReadOnlyUser;
   const cellInput = 'w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] px-[7px] py-[6px] outline-none focus:border-red-mrt focus:ring-[2px] focus:ring-red-lt';
   const cellLocked = `${cellInput} bg-g100 text-g600 cursor-not-allowed`;
+  // 2026-12-15: the same box around a dropdown component (Wada rows).
+  const cellBox = 'w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] px-[7px] py-[6px] focus-within:border-red-mrt focus-within:ring-[2px] focus-within:ring-red-lt';
   const thCls = 'font-mono text-[8.5px] font-bold tracking-[1px] uppercase text-g500 text-left px-[5px] py-[6px] whitespace-nowrap border-b border-g200';
 
   return (
@@ -2045,21 +2119,37 @@ function OutwardForm() {
                         </td>
                         {isWada && (
                           <td className="px-[5px] py-[5px] min-w-[170px]">
-                            {/* 2026-11-03: Wada (no lot) — every field is typed. */}
-                            <input className={`${cellInput} ${bad('product') ? redCls : ''}`} value={l.productName} title={tip('product')}
-                              onChange={e => updateLine(l.key, { productName: e.target.value })} />
+                            {/* 2026-11-03: Wada (no lot) — every field is the user's.
+                                2026-12-15: a searchable product-master dropdown; a
+                                pre-filled order name not in the master still shows. */}
+                            <div title={tip('product')}>
+                              <ProductSelect className={`${cellBox} ${bad('product') ? redCls : ''}`} value={l.productName}
+                                names={LINE_ITEM_PRODUCT_NAMES as string[]} hsnMap={WADA_NAME_HINT} strict
+                                onChange={name => onWadaPick(l, 'productName', name)} />
+                            </div>
                           </td>
                         )}
                         <td className="px-[5px] py-[5px] w-[100px]">
                           {isWada
-                            ? <input className={cellInput} value={l.productCode} onChange={e => updateLine(l.key, { productCode: e.target.value })} />
+                            ? <ProductSelect className={cellBox} value={l.productCode} placeholder="Search code…"
+                                names={WADA_CODES} hsnMap={WADA_CODE_HINT} strict
+                                onChange={code => onWadaPick(l, 'productCode', code)} />
                             : <input className={cellLocked} value={l.productCode} readOnly title={fromLot} />}
                         </td>
                         <td className="px-[5px] py-[5px] min-w-[150px]">
                           {/* 2026-10-16: editable. From the Board (2026-11-19): the order line's billing
                               name (orderLineBillingName) — a lot never changes it. */}
-                          <input className={`${cellInput} ${bad('billing') ? redCls : ''}`} value={l.billingName} title={tip('billing', lineTip)}
-                            onChange={e => onBillingChange(l, e.target.value)} />
+                          {isWada
+                            // 2026-12-15: Wada — dropdown of the master's billing names (the list the
+                            // Order form fills Billing Name from). Typing is still allowed: the
+                            // order line's own billing name may not be in the master.
+                            ? <div title={tip('billing', lineTip)}>
+                                <ProductSelect className={`${cellBox} ${bad('billing') ? redCls : ''}`} value={l.billingName}
+                                  names={WADA_BILLING_NAMES} hsnMap={{}} placeholder="Search billing name…"
+                                  onChange={v => onWadaPick(l, 'billingName', v)} />
+                              </div>
+                            : <input className={`${cellInput} ${bad('billing') ? redCls : ''}`} value={l.billingName} title={tip('billing', lineTip)}
+                                onChange={e => onBillingChange(l, e.target.value)} />}
                         </td>
                         <td className="px-[5px] py-[5px] w-[90px]">
                           <input type="number" className={`${cellInput} ${bad('barrels') ? redCls : ''}`} value={l.numArticles} title={tip('barrels', stockTip)}
@@ -2076,7 +2166,11 @@ function OutwardForm() {
                         </td>
                         <td className="px-[5px] py-[5px] w-[130px]">
                           {isWada
-                            ? <input className={cellInput} value={l.packagingType} onChange={e => updateLine(l.key, { packagingType: e.target.value })} />
+                            ? <div className={cellBox}>
+                                {/* 2026-12-15: the packing_types dropdown of Order / Dispatch. */}
+                                <PackingTypeSelect options={packingTypeOptions} value={l.packagingType}
+                                  onChange={v => updateLine(l.key, { packagingType: v })} />
+                              </div>
                             : <input className={cellLocked} value={l.packagingType} readOnly title={l.packagingType} />}
                         </td>
                         <td className="px-[5px] py-[5px] w-[60px]">
