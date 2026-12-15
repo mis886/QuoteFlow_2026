@@ -161,8 +161,9 @@ export function NewDispatchEntry() {
   // isReadOnlyUser (the Bhiwandi login) — but ONLY for LR. Unlike Bhiwandi,
   // none of these logins are read-only anywhere else in the app; this is
   // purely an added exception to who can edit the LR field, computed with
-  // canEditLr below.
-  const canEditLr = isReadOnlyUser || isAdmin || (user?.email ?? '').toLowerCase() === 'mum@himalayaterpene.com';
+  // canEditLr below. 2026-12-15: accounts@ added — same LR access as mum@.
+  const LR_EDIT_EMAILS = ['mum@himalayaterpene.com', 'accounts@himalayaterpene.com'];
+  const canEditLr = isReadOnlyUser || isAdmin || LR_EDIT_EMAILS.includes((user?.email ?? '').trim().toLowerCase());
   const packingTypeOptions = usePackingTypes();
   // 2026-11-19: Product Name / Billing Name are read-only here (order line's);
   // `names` only feeds the Save check (lineItemProblem).
@@ -1338,7 +1339,7 @@ export function NewDispatchEntry() {
                     never a separate two-step "empty row" — see the DocSlot
                     comment above. LR is the one field exempt from the
                     page-wide read-only lock for isReadOnlyUser (the Bhiwandi
-                    login) — canEditLr also lets mum@ and every ADMIN_EMAILS
+                    login) — canEditLr also lets mum@, accounts@ and every ADMIN_EMAILS
                     login edit it. Everyone else is locked out of LR.
                     Invoice/Eway Bill locks the normal way, for isReadOnlyUser
                     only. Either way every already-saved file's Open link
