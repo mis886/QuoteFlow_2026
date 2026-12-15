@@ -106,7 +106,10 @@ export function ProductSelect({ value, onChange, names, hsnMap, error, placehold
   const [query, setQuery] = useState(value);
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  // 2026-12-15: `up` = the list opens ABOVE the box (not enough room below —
+  // e.g. a DO row near the bottom of a laptop screen, where a list opening
+  // downwards was off-screen and looked like "no dropdown"); maxH = room left.
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; up: boolean; maxH: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -155,7 +158,17 @@ export function ProductSelect({ value, onChange, names, hsnMap, error, placehold
 
   const calcPos = () => {
     const r = containerRef.current?.getBoundingClientRect();
-    if (r) setPos(fitDropdownToPhone({ top: r.bottom + 2, left: r.left, width: Math.max(r.width, 240) }));
+    if (!r) return;
+    const LIST_H = 208;   // max-h-52
+    const below = window.innerHeight - r.bottom - 8;
+    const above = r.top - 8;
+    // Phones (< 768px) keep their own 50vh list below the box (unchanged).
+    const phone = window.innerWidth < 768;
+    const up = !phone && below < LIST_H && above > below;
+    setPos(fitDropdownToPhone({
+      top: up ? r.top - 2 : r.bottom + 2, left: r.left, width: Math.max(r.width, 240),
+      up, maxH: phone ? 0 : Math.max(120, Math.min(LIST_H, up ? above : below)),
+    }));
   };
 
   // Save a name: a list name (any capitals) becomes that list name + its HSN;
@@ -230,7 +243,7 @@ export function ProductSelect({ value, onChange, names, hsnMap, error, placehold
           ref={listRef}
           role="listbox"
           onMouseDown={e => e.preventDefault()}  // keeps focus in the input (incl. the scrollbar)
-          style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999 }}
+          style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, zIndex: 9999, ...(pos.maxH ? { maxHeight: pos.maxH } : {}), ...(pos.up ? { transform: 'translateY(-100%)' } : {}) }}
           className="bg-white border border-g200 rounded-[3px] shadow-lg max-h-52 overflow-y-auto max-md:max-h-[50vh] max-md:[&>div]:py-3 max-md:[&>div]:text-[14px]"
         >
           {options.map((opt, i) => (

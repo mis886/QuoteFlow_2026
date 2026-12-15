@@ -1526,6 +1526,22 @@ function OutwardForm() {
   // pick); what the user picked themself stays. A Billing Name change picks
   // the row's order line as typing it did (onBillingChange).
   const packingTypeOptions = usePackingTypes();
+  // 2026-12-15 (fix): the order's own Product / Billing Names are on the Wada
+  // lists too (first, hint "order"), so a name like "Beta Pinene" that is not
+  // in the master can be typed / picked back instead of the strict box
+  // emptying it on leaving (which turned it red).
+  const wadaLists = useMemo(() => {
+    const items = rowsOrder?.items ?? [];
+    const inList = (list: readonly string[], v: string) => list.some(n => normProduct(n) === normProduct(v));
+    const orderNames = [...new Set(items.map(i => (i.desc ?? '').trim()).filter(n => n && !inList(LINE_ITEM_PRODUCT_NAMES, n)))];
+    const orderBilling = [...new Set(items.map(i => orderLineBillingName(i)).filter(n => n && !inList(WADA_BILLING_NAMES, n)))];
+    return {
+      names: [...orderNames, ...LINE_ITEM_PRODUCT_NAMES],
+      nameHint: { ...WADA_NAME_HINT, ...Object.fromEntries(orderNames.map(n => [n, 'order'])) },
+      billing: [...orderBilling, ...WADA_BILLING_NAMES],
+      billingHint: Object.fromEntries(orderBilling.map(n => [n, 'order'])) as Record<string, string>,
+    };
+  }, [rowsOrder]);
   const onWadaPick = (l: Line, field: 'productName' | 'productCode' | 'billingName', value: string) => {
     const p = field === 'productName' ? PRODUCTS.find(x => normProduct(x.name) === normProduct(value))
       : field === 'productCode' ? PRODUCTS.find(x => x.code === value) : undefined;
@@ -2124,7 +2140,7 @@ function OutwardForm() {
                                 pre-filled order name not in the master still shows. */}
                             <div title={tip('product')}>
                               <ProductSelect className={`${cellBox} ${bad('product') ? redCls : ''}`} value={l.productName}
-                                names={LINE_ITEM_PRODUCT_NAMES as string[]} hsnMap={WADA_NAME_HINT} strict
+                                names={wadaLists.names} hsnMap={wadaLists.nameHint} strict
                                 onChange={name => onWadaPick(l, 'productName', name)} />
                             </div>
                           </td>
@@ -2145,7 +2161,7 @@ function OutwardForm() {
                             // order line's own billing name may not be in the master.
                             ? <div title={tip('billing', lineTip)}>
                                 <ProductSelect className={`${cellBox} ${bad('billing') ? redCls : ''}`} value={l.billingName}
-                                  names={WADA_BILLING_NAMES} hsnMap={{}} placeholder="Search billing name…"
+                                  names={wadaLists.billing} hsnMap={wadaLists.billingHint} placeholder="Search billing name…"
                                   onChange={v => onWadaPick(l, 'billingName', v)} />
                               </div>
                             : <input className={`${cellInput} ${bad('billing') ? redCls : ''}`} value={l.billingName} title={tip('billing', lineTip)}
