@@ -4,7 +4,7 @@ import { RefreshCw, Search } from 'lucide-react';
 import { useAppStore } from '../store';
 import { normalizeSearchText } from '../lib/utils';
 import {
-  BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf, isSelfPickupDO,
+  BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf, isSelfPickupDO, stepsFor,
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
   timeState, undoLastStep, uploadLr,
 } from '../lib/bhiwandiFlow';
@@ -212,7 +212,7 @@ export function Bhiwandi() {
 
       <div className="flex-1 min-h-0 flex flex-col px-4 md:px-6 pb-5 pt-[14px] gap-3 max-md:flex-none">
         {loadError && <div className="text-[12px] font-semibold text-[#9A0000] bg-[#FFEBEE] border border-[#FFCDD2] rounded px-3 py-2">{loadError}</div>}
-        <BhiwandiTiles counts={tileCounts} selected={tile} onSelect={pickTile} />
+        <BhiwandiTiles counts={tileCounts} selected={tile} onSelect={pickTile} steps={stepsFor(typeTab === 'self_pickup')} />
         {loading && items.length === 0
           ? <div className="flex-1 flex items-center justify-center text-[12px] text-g400">Loading DOs…</div>
           : <BhiwandiList items={shown} now={now} onOpen={k => { setOpenKey(k); setActionError(''); }} />}

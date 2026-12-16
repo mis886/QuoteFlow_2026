@@ -144,12 +144,11 @@ function failedCheck(by: Map<number, GodownStepRow>): 4 | 5 | null {
 
 // 2026-12-03 user rule: Self Pickup DOs show a different Step 3 title (same vehicle no. field + Done).
 const SELF_PICKUP_STEP3_TITLE = 'Is vehicle arrived and informed to office?';
-// 2026-12-16 user rule: Step 9 (LR copy) is only for Delivery DOs. Self Pickup DOs finish at Step 8.
-const SELF_PICKUP_STEP9_NOTE = 'Not applicable for Self Pickup';
-const stepsFor = (selfPickup: boolean): BhiwandiStepDef[] =>
+// 2026-12-16 user rule: Step 9 (LR copy) is only for Delivery DOs. Self Pickup DOs
+// finish at Step 8 — Step 9 is not shown at all for them (drawer, dots, tiles).
+export const stepsFor = (selfPickup: boolean): BhiwandiStepDef[] =>
   selfPickup
-    ? BHIWANDI_STEPS.map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE }
-      : s.no === 9 ? { ...s, note: SELF_PICKUP_STEP9_NOTE } : s)
+    ? BHIWANDI_STEPS.filter(s => s.no !== 9).map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE } : s)
     : BHIWANDI_STEPS;
 
 /** Rows of one DO → each step's state, the current step and its planned time. */
@@ -162,11 +161,6 @@ export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
   let hold = false;
   for (const def of stepsFor(selfPickup)) {
     const r = by.get(def.no);
-    if (selfPickup && def.no === 9) {
-      // Self Pickup: no LR step. (An LR already uploaded earlier still shows as done.)
-      steps.push(isSettled(r) ? { def, state: 'done', row: r, plannedAt: r!.planned_at ?? undefined } : { def, state: 'skipped', row: r });
-      continue;
-    }
     if (current !== null || hold) { steps.push({ def, state: 'upcoming', row: r }); continue; }
     // Step 2 only when Step 1 = No (it stays "done" if it was done in an earlier No round).
     if (def.no === 2 && by.get(1)?.status !== 'no') {
@@ -197,7 +191,7 @@ export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
     return { state: 'hold', current: null, steps };
   }
   if (current === null) {
-    const last = selfPickup && !isSettled(by.get(9)) ? by.get(8) : by.get(9);
+    const last = selfPickup ? by.get(8) : by.get(9);
     return { state: 'done', current: null, steps, doneAt: last?.done_at ?? undefined };
   }
   return { state: 'open', current, steps, plannedAt };

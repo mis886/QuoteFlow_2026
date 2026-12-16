@@ -1,4 +1,4 @@
-import { BHIWANDI_STEPS, stepLabel } from '../lib/bhiwandiFlow';
+import { BHIWANDI_STEPS, type BhiwandiStepDef, stepLabel } from '../lib/bhiwandiFlow';
 
 // Bhiwandi step tiles (same look as the Dispatch Board tiles): Steps 1–9 +
 // Done with counts. Click = show only that step, click again = clear.
@@ -6,13 +6,15 @@ import { BHIWANDI_STEPS, stepLabel } from '../lib/bhiwandiFlow';
 export type TileKey = number | 'done';
 export interface TileCount { count: number; late: number }
 
-export function BhiwandiTiles({ counts, selected, onSelect }: {
+export function BhiwandiTiles({ counts, selected, onSelect, steps = BHIWANDI_STEPS }: {
   counts: Map<TileKey, TileCount>;
+  /** Steps to show as tiles (Self Pickup tab leaves out Step 9). */
+  steps?: BhiwandiStepDef[];
   selected: TileKey | null;
   onSelect: (key: TileKey | null) => void;
 }) {
   const tiles: { key: TileKey; top: string; title: string }[] = [
-    ...BHIWANDI_STEPS.map(s => ({ key: s.no as TileKey, top: stepLabel(s.no), title: s.short })),
+    ...steps.map(s => ({ key: s.no as TileKey, top: stepLabel(s.no), title: s.short })),
     { key: 'done', top: 'DONE', title: `Last 30 days` },
   ];
   return (
@@ -21,7 +23,7 @@ export function BhiwandiTiles({ counts, selected, onSelect }: {
       {tiles.map(t => {
         const on = selected === t.key;
         const c = counts.get(t.key) || { count: 0, late: 0 };
-        const full = t.key === 'done' ? 'Done (last 30 days)' : BHIWANDI_STEPS[(t.key as number) - 1].title;
+        const full = t.key === 'done' ? 'Done (last 30 days)' : (steps.find(s => s.no === t.key)?.title ?? '');
         return (
           <button key={String(t.key)} type="button" onClick={() => onSelect(on ? null : t.key)} aria-pressed={on}
             title={on ? 'Click again to show all steps' : full}
