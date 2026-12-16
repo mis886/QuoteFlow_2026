@@ -42,7 +42,8 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   canDelete: boolean;                  // Delete = remove from Bhiwandi (canDeleteBhiwandi)
   busy: boolean;
   error: string;
-  onComplete: (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File, photos?: { sticker?: File; barrel?: File }) => Promise<boolean>;
+  onComplete: (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File,
+    photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }) => Promise<boolean>;
   onStockAvailable: (remark: string) => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
   onRemove: (reason: string) => Promise<boolean>;
@@ -54,13 +55,16 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   // Step 5 photos (optional, 2026-12-03).
   const [stickerPhoto, setStickerPhoto] = useState<File | null>(null);
   const [barrelPhoto, setBarrelPhoto] = useState<File | null>(null);
+  // 2026-12-16: optional extra photos per field (max MAX_EXTRA each), shown once the first photo is picked.
+  const [stickerExtra, setStickerExtra] = useState<File[]>([]);
+  const [barrelExtra, setBarrelExtra] = useState<File[]>([]);
   const [localErr, setLocalErr] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeReason, setRemoveReason] = useState('');
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setLocalErr(''); }, [d.key, flow.current, flow.state]);
+  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setStickerExtra([]); setBarrelExtra([]); setLocalErr(''); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
     // While a confirm dialog is open, Escape closes only that dialog.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove) onClose(); };
@@ -89,14 +93,19 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
     if (stepNo === 5) {
       // 2026-12-03 user rule (updated): Not OK needs no photos → goes to Step 6, then back to Step 5.
       // OK needs both photos, otherwise nothing is saved. Remark stays optional.
+      // 2026-12-16: extra photos are always optional (only sent with their field's first photo).
+      const photos = {
+        sticker: stickerPhoto ?? undefined, barrel: barrelPhoto ?? undefined,
+        stickerExtra: stickerPhoto ? stickerExtra : [], barrelExtra: barrelPhoto ? barrelExtra : [],
+      };
       if (outcome === 'not_ok') {
-        await onComplete(stepNo, outcome, remark, undefined, { sticker: stickerPhoto ?? undefined, barrel: barrelPhoto ?? undefined });
+        await onComplete(stepNo, outcome, remark, undefined, photos);
         return;
       }
       if (!stickerPhoto && !barrelPhoto) { setLocalErr('Upload the barrel sticker photo and the full barrel photo first.'); return; }
       if (!stickerPhoto) { setLocalErr('Upload the barrel sticker photo first.'); return; }
       if (!barrelPhoto) { setLocalErr('Upload the full barrel photo first.'); return; }
-      await onComplete(stepNo, outcome, remark, undefined, { sticker: stickerPhoto ?? undefined, barrel: barrelPhoto ?? undefined });
+      await onComplete(stepNo, outcome, remark, undefined, photos);
       return;
     }
     await onComplete(stepNo, outcome, remark, file ?? undefined);
@@ -116,6 +125,40 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       </div>
     </div>
   );
+
+  // Optional extra photos under a PhotoPick (2026-12-16): "+ Add more photos", up to MAX_EXTRA, each removable.
+  const MAX_EXTRA = 5;
+  const ExtraPhotos = ({ files, onChange }: { files: File[]; onChange: (f: File[]) => void }) => (
+    <div className="mt-1.5">
+      <label className={`${second} !flex-none inline-flex items-center gap-1.5 cursor-pointer ${off || files.length >= MAX_EXTRA ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
+        <Camera size={13} /> + Add more photos
+        <input type="file" accept="image/*" multiple className="hidden" disabled={off || files.length >= MAX_EXTRA}
+          onChange={e => {
+            const picked = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            if (!picked.length) return;
+            const room = MAX_EXTRA - files.length;
+            onChange([...files, ...picked.slice(0, room)]);
+            setLocalErr(picked.length > room ? `Only ${MAX_EXTRA} extra photos per field — ${picked.length - room} not added.` : '');
+          }} />
+      </label>
+      {files.length > 0 && (
+        <div className="mt-1 space-y-0.5">
+          {files.map((f, i) => (
+            <div key={`${f.name}-${i}`} className="text-[11px] text-g700 truncate max-w-full max-md:text-[12.5px]">
+              {f.name} <button type="button" onClick={() => onChange(files.filter((_, j) => j !== i))} className="text-red-mrt ml-1 max-md:px-2" title="Remove">✕</button>
+            </div>
+          ))}
+          <div className="text-[10px] text-g400">{files.length}/{MAX_EXTRA} extra</div>
+        </div>
+      )}
+    </div>
+  );
+  // Links in the settled view: "<label> 1" = first photo, then the extras. Old DOs (no extras) → one link.
+  const photoLinks = (label: string, first?: string | null, extra?: string[] | null) =>
+    [first, ...(extra ?? [])].filter((p): p is string => !!p).map((p, i) => (
+      <a key={p} href={lrUrl(p)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline max-md:text-[12.5px]"><Camera size={11} /> {label} {i + 1}</a>
+    ));
 
   // max-md: 46px-tall, full-width step buttons on phones (they already share the row with flex-1).
   const btn = `text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px] ${canAct ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`;
@@ -214,10 +257,10 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                         <Paperclip size={11} /> View LR copy
                       </a>
                     )}
-                    {settled && (s.row?.sticker_photo_path || s.row?.barrel_photo_path) && (
-                      <div className="flex flex-wrap gap-3 mt-0.5">
-                        {s.row?.sticker_photo_path && <a href={lrUrl(s.row.sticker_photo_path)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline"><Camera size={11} /> Sticker photo</a>}
-                        {s.row?.barrel_photo_path && <a href={lrUrl(s.row.barrel_photo_path)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline"><Camera size={11} /> Full barrel photo</a>}
+                    {settled && !!(s.row?.sticker_photo_path || s.row?.barrel_photo_path || s.row?.sticker_photo_extra?.length || s.row?.barrel_photo_extra?.length) && (
+                      <div className="mt-0.5 space-y-0.5">
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5">{photoLinks('Sticker photo', s.row?.sticker_photo_path, s.row?.sticker_photo_extra)}</div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5">{photoLinks('Full barrel photo', s.row?.barrel_photo_path, s.row?.barrel_photo_extra)}</div>
                       </div>
                     )}
 
@@ -235,8 +278,14 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                         )}
                         {s.def.no === 5 && s.state === 'current' && (
                           <div className="space-y-2">
-                            <PhotoPick label="Barrel sticker photo" value={stickerPhoto} onPick={setStickerPhoto} />
-                            <PhotoPick label="Full barrel photo" value={barrelPhoto} onPick={setBarrelPhoto} />
+                            <div>
+                              <PhotoPick label="Barrel sticker photo" value={stickerPhoto} onPick={f => { setStickerPhoto(f); if (!f) setStickerExtra([]); }} />
+                              {stickerPhoto && <ExtraPhotos files={stickerExtra} onChange={setStickerExtra} />}
+                            </div>
+                            <div>
+                              <PhotoPick label="Full barrel photo" value={barrelPhoto} onPick={f => { setBarrelPhoto(f); if (!f) setBarrelExtra([]); }} />
+                              {barrelPhoto && <ExtraPhotos files={barrelExtra} onChange={setBarrelExtra} />}
+                            </div>
                           </div>
                         )}
                         {s.def.no === 3 ? (

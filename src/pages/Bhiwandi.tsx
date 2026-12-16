@@ -129,13 +129,23 @@ export function Bhiwandi() {
     }
   };
   const by = email || 'unknown';
-  const onComplete = (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File, photos?: { sticker?: File; barrel?: File }) => run(async () => {
+  const onComplete = (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File,
+    photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }) => run(async () => {
     if (!openItem || !canAct) return;
-    const filePath = file ? await uploadLr(openItem.d.doNumber, file) : undefined;
-    // Step 5 photos (optional).
-    const stickerPhotoPath = photos?.sticker ? await uploadLr(openItem.d.doNumber, photos.sticker, 'S05-sticker') : undefined;
-    const barrelPhotoPath = photos?.barrel ? await uploadLr(openItem.d.doNumber, photos.barrel, 'S05-barrel') : undefined;
-    await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath, stickerPhotoPath, barrelPhotoPath });
+    const doNo = openItem.d.doNumber;
+    const filePath = file ? await uploadLr(doNo, file) : undefined;
+    // Step 5 photos (optional). Any failed upload throws → error shown, step not saved.
+    const stickerPhotoPath = photos?.sticker ? await uploadLr(doNo, photos.sticker, 'S05-sticker') : undefined;
+    const barrelPhotoPath = photos?.barrel ? await uploadLr(doNo, photos.barrel, 'S05-barrel') : undefined;
+    // Extras one by one (uploadLr names files by Date.now(), so sequential keeps names apart).
+    const uploadAll = async (files: File[] | undefined, prefix: string) => {
+      const paths: string[] = [];
+      for (const f of files ?? []) paths.push(await uploadLr(doNo, f, prefix));
+      return paths;
+    };
+    const stickerPhotoExtra = await uploadAll(photos?.stickerExtra, 'S05-sticker-extra');
+    const barrelPhotoExtra = await uploadAll(photos?.barrelExtra, 'S05-barrel-extra');
+    await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath, stickerPhotoPath, barrelPhotoPath, stickerPhotoExtra, barrelPhotoExtra });
   });
   const onStockAvailable = (remark: string) => run(async () => {
     if (!openItem || !canAct) return;
