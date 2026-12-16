@@ -154,11 +154,13 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       )}
     </div>
   );
-  // Links in the settled view: "<label> 1" = first photo, then the extras. Old DOs (no extras) → one link.
-  const photoLinks = (label: string, first?: string | null, extra?: string[] | null) =>
-    [first, ...(extra ?? [])].filter((p): p is string => !!p).map((p, i) => (
-      <a key={p} href={lrUrl(p)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline max-md:text-[12.5px]"><Camera size={11} /> {label} {i + 1}</a>
+  // Links in the settled view: first photo, then the extras. One photo → plain label; more → "<label> 1, 2, …".
+  const photoLinks = (label: string, first?: string | null, extra?: string[] | null) => {
+    const paths = [first, ...(extra ?? [])].filter((p): p is string => !!p);
+    return paths.map((p, i) => (
+      <a key={p} href={lrUrl(p)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline max-md:text-[12.5px]"><Camera size={11} /> {paths.length > 1 ? `${label} ${i + 1}` : label}</a>
     ));
+  };
 
   // max-md: 46px-tall, full-width step buttons on phones (they already share the row with flex-1).
   const btn = `text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px] ${canAct ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`;
