@@ -65,15 +65,16 @@ export type StepKind = 'done' | 'yes_no' | 'ok_not_ok' | 'upload';
 export interface BhiwandiStepDef { no: StepNo; title: string; short: string; tatMin: number; kind: StepKind; note?: string }
 
 export const BHIWANDI_STEPS: BhiwandiStepDef[] = [
-  { no: 1, title: 'Confirm stock with godown master', short: 'Confirm stock', tatMin: 60, kind: 'yes_no', note: 'No → Step 2 · Yes → skip Step 2' },
+  // 2026-12-16 user rule: new TATs (Delivery). Self Pickup differs only at Step 3 (48 h, see stepsFor).
+  { no: 1, title: 'Confirm stock with godown master', short: 'Confirm stock', tatMin: 18 * 60, kind: 'yes_no', note: 'No → Step 2 · Yes → skip Step 2' },
   { no: 2, title: 'Inform office: stock not available', short: 'Stock N/A', tatMin: 30, kind: 'done', note: 'DO goes On hold until Step 1 is marked Yes' },
-  { no: 3, title: 'Arrange vehicle', short: 'Vehicle', tatMin: 60, kind: 'done' },
-  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 60, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 4 again' },
-  { no: 5, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Sticker/seal', tatMin: 60, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 5 again · OK → skip Step 6' },
+  { no: 3, title: 'Arrange vehicle', short: 'Vehicle', tatMin: 24 * 60, kind: 'done' },
+  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 4 * 60, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 4 again' },
+  { no: 5, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Sticker/seal', tatMin: 30, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 5 again · OK → skip Step 6' },
   { no: 6, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done', note: 'Done → the Not OK step (4 or 5) is checked again' },
-  { no: 7, title: 'Inform office material is ready', short: 'Ready', tatMin: 15, kind: 'done' },
-  { no: 8, title: 'Get Invoice / Eway Bill / COA, print, give to driver', short: 'Docs to driver', tatMin: 60, kind: 'done' },
-  { no: 9, title: 'Collect LR copy, check party, date, destination, invoice no., qty', short: 'LR copy', tatMin: 24 * 60, kind: 'upload', note: 'Upload the LR photo / PDF' },
+  { no: 7, title: 'Inform office material is ready', short: 'Ready', tatMin: 60, kind: 'done' },
+  { no: 8, title: 'Get Invoice / Eway Bill / COA, print, give to driver', short: 'Docs to driver', tatMin: 30, kind: 'done' },
+  { no: 9, title: 'Collect LR copy, check party, date, destination, invoice no., qty', short: 'LR copy', tatMin: 26 * 60, kind: 'upload', note: 'Upload the LR photo / PDF' },
 ];
 export const stepDef = (n: number) => BHIWANDI_STEPS[n - 1];
 export const stepLabel = (n: number) => `S${String(n).padStart(2, '0')}`;
@@ -146,10 +147,27 @@ function failedCheck(by: Map<number, GodownStepRow>): 4 | 5 | null {
 const SELF_PICKUP_STEP3_TITLE = 'Is vehicle arrived and informed to office?';
 // 2026-12-16 user rule: Step 9 (LR copy) is only for Delivery DOs. Self Pickup DOs
 // finish at Step 8 — Step 9 is not shown at all for them (drawer, dots, tiles).
+// 2026-12-16 user rule: Self Pickup Step 3 TAT = 48 h (Delivery 24 h).
+const SELF_PICKUP_STEP3_TAT_MIN = 48 * 60;
 export const stepsFor = (selfPickup: boolean): BhiwandiStepDef[] =>
   selfPickup
-    ? BHIWANDI_STEPS.filter(s => s.no !== 9).map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE } : s)
+    ? BHIWANDI_STEPS.filter(s => s.no !== 9).map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE, tatMin: SELF_PICKUP_STEP3_TAT_MIN } : s)
     : BHIWANDI_STEPS;
+
+/** A step's TAT (minutes) for the DO's type. Step 9 on a Self Pickup DO (never used) falls back to Delivery. */
+export const tatFor = (stepNo: number, selfPickup: boolean): number =>
+  (stepsFor(selfPickup).find(s => s.no === stepNo) ?? stepDef(stepNo)).tatMin;
+
+// 2026-12-16: the TATs before the change above. Rows saved before
+// BHIWANDI_TAT_CHANGE were planned with these, so back-calculations
+// ("planned − TAT") on those rows use them.
+export const BHIWANDI_TAT_CHANGE = '2026-12-16T16:30:00+05:30';
+const OLD_STEP1_TAT_MIN = 60;
+const OLD_TAT_MIN: Record<number, number> = { 1: OLD_STEP1_TAT_MIN, 2: 30, 3: 60, 4: 60, 5: 60, 6: 60, 7: 15, 8: 60, 9: 24 * 60 };
+const beforeTatChange = (r: { created_at?: string | null; planned_at?: string | null }) => {
+  const t = r.created_at || r.planned_at;
+  return !!t && Date.parse(t) < Date.parse(BHIWANDI_TAT_CHANGE);
+};
 
 /** Rows of one DO → each step's state, the current step and its planned time. */
 export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
@@ -283,7 +301,7 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
   // Every DO that already has rows — including removed ones — is never started again.
   const started = new Set(rows.map(r => r.movement_key));
   const toStart = [...dos.values()].filter(d => !started.has(d.key) && d.emailSentAt)
-    .map(d => ({ ...blankRow(d, 1), planned_at: addMin(d.emailSentAt!, stepDef(1).tatMin) }));
+    .map(d => ({ ...blankRow(d, 1), planned_at: addMin(d.emailSentAt!, tatFor(1, isSelfPickupDO(d))) }));
   if (toStart.length) {
     const { error } = await supabase.from('godown_steps').upsert(toStart, { onConflict: 'movement_key,step_no', ignoreDuplicates: true });
     if (error) throw new Error(`Could not start new DOs: ${error.message}`);
@@ -296,11 +314,14 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
   for (const k of removed) dos.delete(k);
 
   // Rows of DOs that are hidden (before BHIWANDI_START_DATE): left out. A DO
-  // with rows but no stock_movements match uses its Step 1 time (planned − 1h
-  // = when it was emailed) to decide; only those on/after the start date stay.
+  // with rows but no stock_movements match uses its Step 1 time (planned − Step 1
+  // TAT = when it was emailed) to decide; only those on/after the start date stay.
+  // 2026-12-16: rows created before BHIWANDI_TAT_CHANGE were planned with the old
+  // 1 h Step 1 TAT. (Step 1's TAT is the same for both DO types.)
   const step1Email = (k: string) => {
     const r1 = rows.find(r => r.movement_key === k && r.step_no === 1 && r.planned_at);
-    return r1?.planned_at ? addMin(r1.planned_at, -stepDef(1).tatMin) : undefined;
+    if (!r1?.planned_at) return undefined;
+    return addMin(r1.planned_at, -(beforeTatChange(r1) ? OLD_STEP1_TAT_MIN : tatFor(1, false)));
   };
   const allMvByKey = groupDOs(allMv);
   rows = rows.filter(r => {
@@ -424,7 +445,7 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
     // Issues resolved → check the Not OK step (4 or 5) again. Its remark is kept.
     const again = failedCheck(by);
     if (again) {
-      writes.push({ ...by.get(again)!, status: 'pending', done_at: null, done_by: null, file_path: null, planned_at: addMin(now, stepDef(again).tatMin) });
+      writes.push({ ...by.get(again)!, status: 'pending', done_at: null, done_by: null, file_path: null, planned_at: addMin(now, tatFor(again, selfPickup)) });
       next = null;
     }
   } else if (stepNo === 8 && selfPickup) {
@@ -432,7 +453,7 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
     if (!isSettled(by.get(9))) writes.push({ ...blankRow(d, 9), status: 'skipped' });
     next = null;
   } else if (stepNo === 2 || stepNo === 9) next = null;   // 2 → On hold (Step 3 starts on "stock available")
-  if (next) writes.push({ ...blankRow(d, next), planned_at: addMin(now, stepDef(next).tatMin) });
+  if (next) writes.push({ ...blankRow(d, next), planned_at: addMin(now, tatFor(next, selfPickup)) });
   await saveRows(writes);
   const k = `step_${stepNo}`;
   void log(d, `Step ${stepNo} ${stepDef(stepNo).short} · ${OUTCOME_WORD[outcome]}`,
@@ -448,7 +469,7 @@ export async function markStockAvailable(d: BhiwandiDO, opts: { by: string; rema
   const s1 = rows.find(r => r.step_no === 1);
   await saveRows([
     { ...blankRow(d, 1), status: 'done', planned_at: s1?.planned_at ?? null, done_at: now, done_by: opts.by, remark: opts.remark?.trim() || null },
-    { ...blankRow(d, 3), planned_at: addMin(now, stepDef(3).tatMin) },
+    { ...blankRow(d, 3), planned_at: addMin(now, tatFor(3, isSelfPickupDO(d))) },
   ]);
   void log(d, 'Step 1 Confirm stock · Yes (stock now available)', { step_1: 'No (on hold)' }, { step_1: 'Yes' });
 }
@@ -460,18 +481,28 @@ export async function undoLastStep(d: BhiwandiDO, expectedStep?: number) {
   if (!target) throw new Error('Nothing to undo on this DO.');
   // The confirm named a step — if someone changed the DO meanwhile, don't undo a different one.
   if (expectedStep && target.step_no !== expectedStep) throw new Error(STALE_MSG);
+  const selfPickup = isSelfPickupDO(d);
+  // 2026-12-16: "planned − TAT" = when the step started. A step planned before
+  // BHIWANDI_TAT_CHANGE used the old TAT (rows are reset, not re-created, so
+  // their created_at can't tell — the result's own date decides).
+  const startedAt = (plannedAt: string, stepNo: number) => {
+    const t = addMin(plannedAt, -tatFor(stepNo, selfPickup));
+    return Date.parse(t) < Date.parse(BHIWANDI_TAT_CHANGE) ? addMin(plannedAt, -(OLD_TAT_MIN[stepNo] ?? tatFor(stepNo, selfPickup))) : t;
+  };
   const s2 = rows.find(r => r.step_no === 2);
-  // Undoing a "Yes after hold": Step 1 goes back to No (its time = Step 2's planned − 30m).
+  // Undoing a "Yes after hold": Step 1 goes back to No (its time = Step 2's planned − Step 2 TAT).
   const backToHold = target.step_no === 1 && target.status === 'done' && isSettled(s2);
   const writes: GodownStepRow[] = [backToHold
-    ? { ...target, status: 'no', done_at: s2!.planned_at ? addMin(s2!.planned_at, -stepDef(2).tatMin) : s2!.done_at, done_by: null, remark: null }
+    ? { ...target, status: 'no', done_at: s2!.planned_at ? startedAt(s2!.planned_at, 2) : s2!.done_at, done_by: null, remark: null }
     : { ...target, status: 'pending', done_at: null, done_by: null, remark: null, file_path: null, sticker_photo_path: null, barrel_photo_path: null }];
   // 2026-12-03: undoing Step 6 → the step it sent back for a re-check (4 or 5) becomes Not OK again
-  // (its time = Step 6's planned − 1h, the moment Not OK was clicked; its remark was kept).
+  // (its time = Step 6's planned − Step 6 TAT, the moment Not OK was clicked; its remark was kept).
+  // 2026-12-16: the re-check was planned with the new TAT, or the old one before the change.
+  const recheckPlanned = (stepNo: number) => [tatFor(stepNo, selfPickup), OLD_TAT_MIN[stepNo]].filter(Boolean).map(m => addMin(target.done_at!, m));
   const recheck = target.step_no === 6 && target.status === 'done'
-    ? rows.find(r => (r.step_no === 4 || r.step_no === 5) && r.status === 'pending' && r.planned_at === addMin(target.done_at!, stepDef(r.step_no).tatMin))
+    ? rows.find(r => (r.step_no === 4 || r.step_no === 5) && r.status === 'pending' && !!r.planned_at && recheckPlanned(r.step_no).includes(r.planned_at))
     : undefined;
-  if (recheck) writes.push({ ...recheck, status: 'not_ok', done_at: target.planned_at ? addMin(target.planned_at, -stepDef(6).tatMin) : target.done_at, planned_at: recheck.planned_at });
+  if (recheck) writes.push({ ...recheck, status: 'not_ok', done_at: target.planned_at ? startedAt(target.planned_at, 6) : target.done_at, planned_at: recheck.planned_at });
   for (const r of rows) {
     if (r.step_no <= target.step_no || (backToHold && r.step_no === 2)) continue;
     writes.push({ ...blankRow(d, r.step_no) });
