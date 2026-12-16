@@ -144,8 +144,13 @@ function failedCheck(by: Map<number, GodownStepRow>): 4 | 5 | null {
 
 // 2026-12-03 user rule: Self Pickup DOs show a different Step 3 title (same vehicle no. field + Done).
 const SELF_PICKUP_STEP3_TITLE = 'Is vehicle arrived and informed to office?';
+// 2026-12-16 user rule: Step 9 (LR copy) is only for Delivery DOs. Self Pickup DOs finish at Step 8.
+const SELF_PICKUP_STEP9_NOTE = 'Not applicable for Self Pickup';
 const stepsFor = (selfPickup: boolean): BhiwandiStepDef[] =>
-  selfPickup ? BHIWANDI_STEPS.map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE } : s) : BHIWANDI_STEPS;
+  selfPickup
+    ? BHIWANDI_STEPS.map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE }
+      : s.no === 9 ? { ...s, note: SELF_PICKUP_STEP9_NOTE } : s)
+    : BHIWANDI_STEPS;
 
 /** Rows of one DO → each step's state, the current step and its planned time. */
 export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
@@ -157,6 +162,11 @@ export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
   let hold = false;
   for (const def of stepsFor(selfPickup)) {
     const r = by.get(def.no);
+    if (selfPickup && def.no === 9) {
+      // Self Pickup: no LR step. (An LR already uploaded earlier still shows as done.)
+      steps.push(isSettled(r) ? { def, state: 'done', row: r, plannedAt: r!.planned_at ?? undefined } : { def, state: 'skipped', row: r });
+      continue;
+    }
     if (current !== null || hold) { steps.push({ def, state: 'upcoming', row: r }); continue; }
     // Step 2 only when Step 1 = No (it stays "done" if it was done in an earlier No round).
     if (def.no === 2 && by.get(1)?.status !== 'no') {
@@ -186,7 +196,10 @@ export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
     steps[0] = { ...steps[0], state: 'hold' };
     return { state: 'hold', current: null, steps };
   }
-  if (current === null) return { state: 'done', current: null, steps, doneAt: by.get(9)?.done_at ?? undefined };
+  if (current === null) {
+    const last = selfPickup && !isSettled(by.get(9)) ? by.get(8) : by.get(9);
+    return { state: 'done', current: null, steps, doneAt: last?.done_at ?? undefined };
+  }
   return { state: 'open', current, steps, plannedAt };
 }
 
@@ -317,6 +330,19 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
     const r = rows.find(x => x.movement_key === k);
     dos.set(k, { key: k, doNumber: r?.do_number || k, warehouse: '', party: '—', transporter: '', lines: [], barrels: 0, fulfilmentType: '', deleted: true });
   }
+
+  // 2026-12-16: Self Pickup DOs that reached Step 9 before the "no LR for Self
+  // Pickup" rule → mark their pending Step 9 row skipped, so they show as Done
+  // and stop counting as late in the sidebar badge.
+  const stuck = rows.filter(r => r.step_no === 9 && r.status === 'pending' && !r.done_at && (() => {
+    const d = dos.get(r.movement_key);
+    return !!d && !d.deleted && isSelfPickupDO(d) && isSettled(rows.find(x => x.movement_key === r.movement_key && x.step_no === 8));
+  })());
+  if (stuck.length) {
+    const fixed = stuck.map(r => ({ ...r, status: 'skipped' as StepStatus, planned_at: null }));
+    try { await saveRows(fixed); rows = rows.map(r => fixed.find(f => f.movement_key === r.movement_key && f.step_no === r.step_no) ?? r); }
+    catch { /* not fatal — the board still shows them as Done */ }
+  }
   return { dos: [...dos.values()], rows };
 }
 
@@ -380,7 +406,8 @@ const log = (d: BhiwandiDO, label: string, before: Record<string, any>, after: R
 /** Kiran's click on the current step. Re-reads the DO first, so a stale screen can't skip a step. */
 export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepOutcome, opts: { by: string; remark?: string; filePath?: string; stickerPhotoPath?: string; barrelPhotoPath?: string }) {
   const rows = await freshRows(d.key);
-  const flow = deriveFlow(rows);
+  const selfPickup = isSelfPickupDO(d);
+  const flow = deriveFlow(rows, selfPickup);
   if (flow.current !== stepNo) throw new Error(STALE_MSG);
   const now = new Date().toISOString();
   const status: StepStatus = outcome === 'no' ? 'no' : outcome === 'not_ok' ? 'not_ok' : 'done';
@@ -406,6 +433,10 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
       writes.push({ ...by.get(again)!, status: 'pending', done_at: null, done_by: null, file_path: null, planned_at: addMin(now, stepDef(again).tatMin) });
       next = null;
     }
+  } else if (stepNo === 8 && selfPickup) {
+    // Self Pickup: Step 8 is the last step — Step 9 (LR) is not applicable.
+    if (!isSettled(by.get(9))) writes.push({ ...blankRow(d, 9), status: 'skipped' });
+    next = null;
   } else if (stepNo === 2 || stepNo === 9) next = null;   // 2 → On hold (Step 3 starts on "stock available")
   if (next) writes.push({ ...blankRow(d, next), planned_at: addMin(now, stepDef(next).tatMin) });
   await saveRows(writes);
@@ -418,7 +449,7 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
 /** On hold → stock is now available: Step 1 becomes Yes, Step 3 starts. */
 export async function markStockAvailable(d: BhiwandiDO, opts: { by: string; remark?: string }) {
   const rows = await freshRows(d.key);
-  if (deriveFlow(rows).state !== 'hold') throw new Error(STALE_MSG);
+  if (deriveFlow(rows, isSelfPickupDO(d)).state !== 'hold') throw new Error(STALE_MSG);
   const now = new Date().toISOString();
   const s1 = rows.find(r => r.step_no === 1);
   await saveRows([
