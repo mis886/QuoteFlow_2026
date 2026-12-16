@@ -116,7 +116,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const click = async (stepNo: StepNo, outcome: StepOutcome) => {
     setLocalErr('');
     // 2026-12-03 user rule: remark is optional everywhere, also for Step 4 Not OK.
-    if (stepNo === 10 && !file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
+    if (stepNo === 11 && !file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
     if (stepNo === 3) {
       // Step 3: vehicle number is a required single-line field, saved as the step remark.
       const vehicle = remark.trim().toUpperCase();
@@ -204,7 +204,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
     }
     switch (s.def.kind) {
       case 'yes_no': return <>
-        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'yes')} className={primary}>Yes — stock OK</button>
+        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'yes')} className={primary}>{n === 9 ? 'Yes — docs given' : 'Yes — stock OK'}</button>
         <button type="button" disabled={off} title={tip} onClick={() => click(n, 'no')} className={second}>No</button>
       </>;
       case 'ok_not_ok': case 'checklist': return <>
@@ -212,7 +212,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
         <button type="button" disabled={off} title={tip} onClick={() => click(n, 'not_ok')} className={second}>Not OK</button>
       </>;
       case 'upload': return <button type="button" disabled={off || !file} title={tip} onClick={() => click(n, 'done')} className={primary}>Upload LR &amp; Done</button>;
-      default: return <button type="button" disabled={off} title={tip} onClick={() => click(n, 'done')} className={primary}>{n === 2 || n === 8 ? 'Office informed — Done' : 'Done'}</button>;
+      default: return <button type="button" disabled={off} title={tip} onClick={() => click(n, 'done')} className={primary}>{n === 2 || n === 8 || n === 10 ? 'Office informed — Done' : 'Done'}</button>;
     }
   };
 
