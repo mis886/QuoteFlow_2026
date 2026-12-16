@@ -4,7 +4,7 @@ import { RefreshCw, Search } from 'lucide-react';
 import { useAppStore } from '../store';
 import { normalizeSearchText } from '../lib/utils';
 import {
-  BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf, isSelfPickupDO, stepsFor,
+  BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf, isSelfPickupDO, stepsFor, type Checklist,
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
   timeState, undoLastStep, uploadLr,
 } from '../lib/bhiwandiFlow';
@@ -130,7 +130,7 @@ export function Bhiwandi() {
   };
   const by = email || 'unknown';
   const onComplete = (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File,
-    photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }) => run(async () => {
+    photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }, checklist?: Checklist) => run(async () => {
     if (!openItem || !canAct) return;
     const doNo = openItem.d.doNumber;
     const filePath = file ? await uploadLr(doNo, file) : undefined;
@@ -145,7 +145,7 @@ export function Bhiwandi() {
     };
     const stickerPhotoExtra = await uploadAll(photos?.stickerExtra, 'S05-sticker-extra');
     const barrelPhotoExtra = await uploadAll(photos?.barrelExtra, 'S05-barrel-extra');
-    await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath, stickerPhotoPath, barrelPhotoPath, stickerPhotoExtra, barrelPhotoExtra });
+    await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath, stickerPhotoPath, barrelPhotoPath, stickerPhotoExtra, barrelPhotoExtra, checklist });
   });
   const onStockAvailable = (remark: string) => run(async () => {
     if (!openItem || !canAct) return;

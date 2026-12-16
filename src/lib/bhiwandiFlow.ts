@@ -58,10 +58,13 @@ export const LR_BUCKET = 'dispatch-documents';
 export const DUE_SOON_MS = 15 * 60_000;
 export const DONE_DAYS = 30;
 
-// ── The 9 steps ─────────────────────────────────────────────────────────────
-export type StepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
-/** done = one Done button · yes_no = step 1 · ok_not_ok = steps 4, 5 · upload = step 9 (LR file). */
-export type StepKind = 'done' | 'yes_no' | 'ok_not_ok' | 'upload';
+// ── The 10 steps ────────────────────────────────────────────────────────────
+// 2026-12-16 user rule: old Step 5 split in two — Step 5 = upload the two barrel
+// photos (Done), new Step 6 = 4-tick checklist (OK / Not OK). Old Steps 6–9
+// moved to 7–10 (live rows renumbered by migration 20261216170000).
+export type StepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+/** done = one Done button · yes_no = step 1 · ok_not_ok = step 4 · checklist = step 6 (4 ticks + OK / Not OK) · upload = step 10 (LR file). */
+export type StepKind = 'done' | 'yes_no' | 'ok_not_ok' | 'checklist' | 'upload';
 export interface BhiwandiStepDef { no: StepNo; title: string; short: string; tatMin: number; kind: StepKind; note?: string }
 
 export const BHIWANDI_STEPS: BhiwandiStepDef[] = [
@@ -69,13 +72,26 @@ export const BHIWANDI_STEPS: BhiwandiStepDef[] = [
   { no: 1, title: 'Confirm stock with godown master', short: 'Confirm stock', tatMin: 18 * 60, kind: 'yes_no', note: 'No → Step 2 · Yes → skip Step 2' },
   { no: 2, title: 'Inform office: stock not available', short: 'Stock N/A', tatMin: 30, kind: 'done', note: 'DO goes On hold until Step 1 is marked Yes' },
   { no: 3, title: 'Arrange vehicle', short: 'Vehicle', tatMin: 24 * 60, kind: 'done' },
-  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 4 * 60, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 4 again' },
-  { no: 5, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Sticker/seal', tatMin: 30, kind: 'ok_not_ok', note: 'Not OK → Step 6, then Step 5 again · OK → skip Step 6' },
-  { no: 6, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done', note: 'Done → the Not OK step (4 or 5) is checked again' },
-  { no: 7, title: 'Inform office material is ready', short: 'Ready', tatMin: 60, kind: 'done' },
-  { no: 8, title: 'Get Invoice / Eway Bill / COA, print, give to driver', short: 'Docs to driver', tatMin: 30, kind: 'done' },
-  { no: 9, title: 'Collect LR copy, check party, date, destination, invoice no., qty', short: 'LR copy', tatMin: 26 * 60, kind: 'upload', note: 'Upload the LR photo / PDF' },
+  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 4 * 60, kind: 'ok_not_ok', note: 'Not OK → Step 7, then Step 4 again' },
+  { no: 5, title: 'Upload barrel sticker photo and full barrel photo', short: 'Photos', tatMin: 30, kind: 'done', note: 'Both photos required' },
+  { no: 6, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Checklist', tatMin: 30, kind: 'checklist', note: 'Tick all 4 for OK · Not OK → Step 7, then Step 6 again · OK → skip Step 7' },
+  { no: 7, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done', note: 'Done → the Not OK step (4 or 6) is checked again' },
+  { no: 8, title: 'Inform office material is ready', short: 'Ready', tatMin: 60, kind: 'done' },
+  { no: 9, title: 'Get Invoice / Eway Bill / COA, print, give to driver', short: 'Docs to driver', tatMin: 30, kind: 'done' },
+  { no: 10, title: 'Collect LR copy, check party, date, destination, invoice no., qty', short: 'LR copy', tatMin: 26 * 60, kind: 'upload', note: 'Upload the LR photo / PDF' },
 ];
+/** Step 6 checklist — all 4 ticked = OK. Saved on the Step 6 row (godown_steps.checklist). */
+export const CHECKLIST_ITEMS = [
+  { key: 'sticker', label: 'Check barrel sticker' },
+  { key: 'seal', label: 'Check barrel seal' },
+  { key: 'weight', label: 'Check barrel weight' },
+  { key: 'cleaning', label: 'Check barrel cleaning' },
+] as const;
+export type ChecklistKey = typeof CHECKLIST_ITEMS[number]['key'];
+export type Checklist = Partial<Record<ChecklistKey, boolean>>;
+export const checklistAllOk = (c?: Checklist | null) => CHECKLIST_ITEMS.every(i => !!c?.[i.key]);
+/** Step numbers that matter to the flow (kept in one place). */
+const S_PHOTOS = 5, S_CHECK = 6, S_RESOLVE = 7, S_DOCS = 9, S_LR = 10;
 export const stepDef = (n: number) => BHIWANDI_STEPS[n - 1];
 export const stepLabel = (n: number) => `S${String(n).padStart(2, '0')}`;
 
@@ -98,6 +114,8 @@ export interface GodownStepRow {
   // 2026-12-16: optional extra Step 5 photos (up to 5 per field); the first photo stays in *_photo_path.
   sticker_photo_extra?: string[];
   barrel_photo_extra?: string[];
+  // 2026-12-16: Step 6 checklist ticks ({ sticker, seal, weight, cleaning }).
+  checklist?: Checklist | null;
   created_at?: string;
   // Delete in the drawer = "removed from Bhiwandi": set on EVERY row of the DO,
   // never cleared by the app. Removed DOs are hidden everywhere and never re-started.
@@ -139,25 +157,25 @@ export interface DoFlow { state: DoState; current: StepNo | null; steps: StepVie
 
 const addMin = (iso: string, min: number) => new Date(new Date(iso).getTime() + min * 60_000).toISOString();
 
-/** Step 4 or 5 marked Not OK and waiting for Step 6 (the most recent one), else null. */
-function failedCheck(by: Map<number, GodownStepRow>): 4 | 5 | null {
-  const f = ([4, 5] as const).filter(n => by.get(n)?.status === 'not_ok' && !!by.get(n)?.done_at)
+/** Step 4 or Step 6 marked Not OK and waiting for Step 7 (the most recent one), else null. */
+function failedCheck(by: Map<number, GodownStepRow>): 4 | 6 | null {
+  const f = ([4, 6] as const).filter(n => by.get(n)?.status === 'not_ok' && !!by.get(n)?.done_at)
     .sort((a, b) => by.get(b)!.done_at!.localeCompare(by.get(a)!.done_at!));
   return f[0] ?? null;
 }
 
 // 2026-12-03 user rule: Self Pickup DOs show a different Step 3 title (same vehicle no. field + Done).
 const SELF_PICKUP_STEP3_TITLE = 'Is vehicle arrived and informed to office?';
-// 2026-12-16 user rule: Step 9 (LR copy) is only for Delivery DOs. Self Pickup DOs
-// finish at Step 8 — Step 9 is not shown at all for them (drawer, dots, tiles).
+// 2026-12-16 user rule: the LR step (now Step 10) is only for Delivery DOs. Self Pickup
+// DOs finish at Step 9 (Docs to driver) — Step 10 is not shown at all for them.
 // 2026-12-16 user rule: Self Pickup Step 3 TAT = 48 h (Delivery 24 h).
 const SELF_PICKUP_STEP3_TAT_MIN = 48 * 60;
 export const stepsFor = (selfPickup: boolean): BhiwandiStepDef[] =>
   selfPickup
-    ? BHIWANDI_STEPS.filter(s => s.no !== 9).map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE, tatMin: SELF_PICKUP_STEP3_TAT_MIN } : s)
+    ? BHIWANDI_STEPS.filter(s => s.no !== S_LR).map(s => s.no === 3 ? { ...s, title: SELF_PICKUP_STEP3_TITLE, tatMin: SELF_PICKUP_STEP3_TAT_MIN } : s)
     : BHIWANDI_STEPS;
 
-/** A step's TAT (minutes) for the DO's type. Step 9 on a Self Pickup DO (never used) falls back to Delivery. */
+/** A step's TAT (minutes) for the DO's type. Step 10 on a Self Pickup DO (never used) falls back to Delivery. */
 export const tatFor = (stepNo: number, selfPickup: boolean): number =>
   (stepsFor(selfPickup).find(s => s.no === stepNo) ?? stepDef(stepNo)).tatMin;
 
@@ -166,7 +184,8 @@ export const tatFor = (stepNo: number, selfPickup: boolean): number =>
 // ("planned − TAT") on those rows use them.
 export const BHIWANDI_TAT_CHANGE = '2026-12-16T16:30:00+05:30';
 const OLD_STEP1_TAT_MIN = 60;
-const OLD_TAT_MIN: Record<number, number> = { 1: OLD_STEP1_TAT_MIN, 2: 30, 3: 60, 4: 60, 5: 60, 6: 60, 7: 15, 8: 60, 9: 24 * 60 };
+// Keyed by the NEW step numbers (old 6–9 = new 7–10; new Step 6 came out of old Step 5).
+const OLD_TAT_MIN: Record<number, number> = { 1: OLD_STEP1_TAT_MIN, 2: 30, 3: 60, 4: 60, 5: 60, 6: 60, 7: 60, 8: 15, 9: 60, 10: 24 * 60 };
 const beforeTatChange = (r: { created_at?: string | null; planned_at?: string | null }) => {
   const t = r.created_at || r.planned_at;
   return !!t && Date.parse(t) < Date.parse(BHIWANDI_TAT_CHANGE);
@@ -188,11 +207,11 @@ export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
       steps.push(isSettled(r) ? { def, state: 'done', row: r, plannedAt: r!.planned_at ?? undefined } : { def, state: 'skipped', row: r });
       continue;
     }
-    // 2026-12-03 user rule: Step 4 Not OK → Step 6 (Step 5 waits); Step 5 Not OK → Step 6.
-    // After Step 6 is done, the Not OK step is checked again (see completeStep).
-    if (def.no === 5 && by.get(4)?.status === 'not_ok') { steps.push({ def, state: 'upcoming', row: r }); continue; }
-    // Step 6 only when Step 4 or Step 5 = Not OK (a Step 6 done in an earlier round stays "done").
-    if (def.no === 6 && failedCheck(by) === null) {
+    // Step 4 Not OK → Step 7 (Steps 5 and 6 wait); Step 6 Not OK → Step 7.
+    // After Step 7 is done, the Not OK step is checked again (see completeStep).
+    if ((def.no === S_PHOTOS || def.no === S_CHECK) && by.get(4)?.status === 'not_ok') { steps.push({ def, state: 'upcoming', row: r }); continue; }
+    // Step 7 only when Step 4 or Step 6 = Not OK (a Step 7 done in an earlier round stays "done").
+    if (def.no === S_RESOLVE && failedCheck(by) === null) {
       steps.push(isSettled(r) ? { def, state: 'done', row: r, plannedAt: r!.planned_at ?? undefined } : { def, state: 'skipped', row: r });
       continue;
     }
@@ -212,7 +231,7 @@ export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
     return { state: 'hold', current: null, steps };
   }
   if (current === null) {
-    const last = selfPickup ? by.get(8) : by.get(9);
+    const last = selfPickup ? by.get(S_DOCS) : by.get(S_LR);
     return { state: 'done', current: null, steps, doneAt: last?.done_at ?? undefined };
   }
   return { state: 'open', current, steps, plannedAt };
@@ -267,7 +286,7 @@ function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
 const blankRow = (d: { key: string; doNumber: string }, step_no: number): GodownStepRow => ({
   movement_key: d.key, do_number: d.doNumber, step_no, status: 'pending',
   planned_at: null, done_at: null, done_by: null, remark: null, file_path: null,
-  sticker_photo_path: null, barrel_photo_path: null, sticker_photo_extra: [], barrel_photo_extra: [],
+  sticker_photo_path: null, barrel_photo_path: null, sticker_photo_extra: [], barrel_photo_extra: [], checklist: null,
 });
 
 async function loadRows(): Promise<GodownStepRow[]> {
@@ -349,12 +368,12 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
     dos.set(k, { key: k, doNumber: r?.do_number || k, warehouse: '', party: '—', transporter: '', lines: [], barrels: 0, fulfilmentType: '', deleted: true });
   }
 
-  // 2026-12-16: Self Pickup DOs that reached Step 9 before the "no LR for Self
-  // Pickup" rule → mark their pending Step 9 row skipped, so they show as Done
+  // 2026-12-16: Self Pickup DOs that reached the LR step (Step 10) before the "no LR
+  // for Self Pickup" rule → mark that pending row skipped, so they show as Done
   // and stop counting as late in the sidebar badge.
-  const stuck = rows.filter(r => r.step_no === 9 && r.status === 'pending' && !r.done_at && (() => {
+  const stuck = rows.filter(r => r.step_no === S_LR && r.status === 'pending' && !r.done_at && (() => {
     const d = dos.get(r.movement_key);
-    return !!d && !d.deleted && isSelfPickupDO(d) && isSettled(rows.find(x => x.movement_key === r.movement_key && x.step_no === 8));
+    return !!d && !d.deleted && isSelfPickupDO(d) && isSettled(rows.find(x => x.movement_key === r.movement_key && x.step_no === S_DOCS));
   })());
   if (stuck.length) {
     const fixed = stuck.map(r => ({ ...r, status: 'skipped' as StepStatus, planned_at: null }));
@@ -389,7 +408,7 @@ export async function countLateSteps(): Promise<number> {
   return keys.filter(k => alive.has(k)).length;
 }
 
-// ── Step 9 LR file ──────────────────────────────────────────────────────────
+// ── Step 10 LR file / Step 5 photos ──────────────────────────────────────────────────────────
 /** Uploads a Bhiwandi file (LR copy, Step 5 photos) to bhiwandi/<DO no>/<prefix>-<time>.<ext>. */
 export async function uploadLr(doNumber: string, file: File, prefix = 'LR'): Promise<string> {
   const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
@@ -422,11 +441,14 @@ const log = (d: BhiwandiDO, label: string, before: Record<string, any>, after: R
   logActivity({ module: 'godown_steps', recordId: d.doNumber, recordLabel: `DO ${d.doNumber} · Bhiwandi · ${label}`, action: 'update', before, after });
 
 /** Kiran's click on the current step. Re-reads the DO first, so a stale screen can't skip a step. */
-export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepOutcome, opts: { by: string; remark?: string; filePath?: string; stickerPhotoPath?: string; barrelPhotoPath?: string; stickerPhotoExtra?: string[]; barrelPhotoExtra?: string[] }) {
+export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepOutcome, opts: { by: string; remark?: string; filePath?: string; stickerPhotoPath?: string; barrelPhotoPath?: string; stickerPhotoExtra?: string[]; barrelPhotoExtra?: string[]; checklist?: Checklist }) {
   const rows = await freshRows(d.key);
   const selfPickup = isSelfPickupDO(d);
   const flow = deriveFlow(rows, selfPickup);
   if (flow.current !== stepNo) throw new Error(STALE_MSG);
+  // Same rules as the drawer (so a stale/odd screen can't save a bad step).
+  if (stepNo === S_PHOTOS && (!opts.stickerPhotoPath || !opts.barrelPhotoPath)) throw new Error('Upload the barrel sticker photo and the full barrel photo first.');
+  if (stepNo === S_CHECK && outcome === 'ok' && !checklistAllOk(opts.checklist)) throw new Error('Tick all 4 checks for OK.');
   const now = new Date().toISOString();
   const status: StepStatus = outcome === 'no' ? 'no' : outcome === 'not_ok' ? 'not_ok' : 'done';
   const by = new Map(rows.map(r => [r.step_no, r]));
@@ -435,35 +457,37 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
     remark: opts.remark?.trim() || null, file_path: opts.filePath ?? null,
     sticker_photo_path: opts.stickerPhotoPath ?? null, barrel_photo_path: opts.barrelPhotoPath ?? null,
     sticker_photo_extra: opts.stickerPhotoExtra ?? [], barrel_photo_extra: opts.barrelPhotoExtra ?? [],
+    checklist: stepNo === S_CHECK ? (opts.checklist ?? {}) : null,
   }];
   let next: number | null = stepNo + 1;
   if (stepNo === 1) {
     if (outcome === 'yes') { if (!isSettled(by.get(2))) writes.push({ ...blankRow(d, 2), status: 'skipped' }); next = 3; }
     else next = 2;
   } else if (stepNo === 4) {
-    next = outcome === 'not_ok' ? 6 : 5;   // Not OK → Step 6, then Step 4 again
-  } else if (stepNo === 5) {
-    // OK → skip Step 6 (a Step 6 done in an earlier round is kept as it is).
-    if (outcome === 'ok') { if (!isSettled(by.get(6))) writes.push({ ...blankRow(d, 6), status: 'skipped' }); next = 7; } else next = 6;
-  } else if (stepNo === 6) {
-    // Issues resolved → check the Not OK step (4 or 5) again. Its remark is kept.
+    next = outcome === 'not_ok' ? S_RESOLVE : S_PHOTOS;   // Not OK → Step 7, then Step 4 again
+  } else if (stepNo === S_CHECK) {
+    // OK → skip Step 7 (a Step 7 done in an earlier round is kept as it is). Not OK → Step 7.
+    if (outcome === 'ok') { if (!isSettled(by.get(S_RESOLVE))) writes.push({ ...blankRow(d, S_RESOLVE), status: 'skipped' }); next = S_RESOLVE + 1; } else next = S_RESOLVE;
+  } else if (stepNo === S_RESOLVE) {
+    // Issues resolved → check the Not OK step (4 or 6) again. Its remark is kept; Step 6 ticks start fresh.
     const again = failedCheck(by);
     if (again) {
-      writes.push({ ...by.get(again)!, status: 'pending', done_at: null, done_by: null, file_path: null, planned_at: addMin(now, tatFor(again, selfPickup)) });
+      writes.push({ ...by.get(again)!, status: 'pending', done_at: null, done_by: null, file_path: null, checklist: null, planned_at: addMin(now, tatFor(again, selfPickup)) });
       next = null;
     }
-  } else if (stepNo === 8 && selfPickup) {
-    // Self Pickup: Step 8 is the last step — Step 9 (LR) is not applicable.
-    if (!isSettled(by.get(9))) writes.push({ ...blankRow(d, 9), status: 'skipped' });
+  } else if (stepNo === S_DOCS && selfPickup) {
+    // Self Pickup: Step 9 is the last step — Step 10 (LR) is not applicable.
+    if (!isSettled(by.get(S_LR))) writes.push({ ...blankRow(d, S_LR), status: 'skipped' });
     next = null;
-  } else if (stepNo === 2 || stepNo === 9) next = null;   // 2 → On hold (Step 3 starts on "stock available")
+  } else if (stepNo === 2 || stepNo === S_LR) next = null;   // 2 → On hold (Step 3 starts on "stock available")
   if (next) writes.push({ ...blankRow(d, next), planned_at: addMin(now, tatFor(next, selfPickup)) });
   await saveRows(writes);
   const k = `step_${stepNo}`;
   void log(d, `Step ${stepNo} ${stepDef(stepNo).short} · ${OUTCOME_WORD[outcome]}`,
     { [k]: 'pending' }, { [k]: OUTCOME_WORD[outcome], ...(opts.remark?.trim() ? { remark: opts.remark.trim() } : {}), ...(opts.filePath ? { lr_file: opts.filePath } : {}),
       ...(opts.stickerPhotoPath ? { sticker_photo: opts.stickerPhotoPath } : {}), ...(opts.barrelPhotoPath ? { barrel_photo: opts.barrelPhotoPath } : {}),
-      ...(opts.stickerPhotoExtra?.length ? { sticker_photo_extra: opts.stickerPhotoExtra } : {}), ...(opts.barrelPhotoExtra?.length ? { barrel_photo_extra: opts.barrelPhotoExtra } : {}) });
+      ...(opts.stickerPhotoExtra?.length ? { sticker_photo_extra: opts.stickerPhotoExtra } : {}), ...(opts.barrelPhotoExtra?.length ? { barrel_photo_extra: opts.barrelPhotoExtra } : {}),
+      ...(stepNo === S_CHECK ? { checklist: opts.checklist ?? {} } : {}) });
 }
 
 /** On hold → stock is now available: Step 1 becomes Yes, Step 3 starts. */
@@ -499,15 +523,15 @@ export async function undoLastStep(d: BhiwandiDO, expectedStep?: number) {
   const backToHold = target.step_no === 1 && target.status === 'done' && isSettled(s2);
   const writes: GodownStepRow[] = [backToHold
     ? { ...target, status: 'no', done_at: s2!.planned_at ? startedAt(s2!.planned_at, 2) : s2!.done_at, done_by: null, remark: null }
-    : { ...target, status: 'pending', done_at: null, done_by: null, remark: null, file_path: null, sticker_photo_path: null, barrel_photo_path: null, sticker_photo_extra: [], barrel_photo_extra: [] }];
-  // 2026-12-03: undoing Step 6 → the step it sent back for a re-check (4 or 5) becomes Not OK again
-  // (its time = Step 6's planned − Step 6 TAT, the moment Not OK was clicked; its remark was kept).
+    : { ...target, status: 'pending', done_at: null, done_by: null, remark: null, file_path: null, sticker_photo_path: null, barrel_photo_path: null, sticker_photo_extra: [], barrel_photo_extra: [], checklist: null }];
+  // Undoing Step 7 (Resolve) → the step it sent back for a re-check (4 or 6) becomes Not OK again
+  // (its time = Step 7's planned − Step 7 TAT, the moment Not OK was clicked; its remark was kept).
   // 2026-12-16: the re-check was planned with the new TAT, or the old one before the change.
   const recheckPlanned = (stepNo: number) => [tatFor(stepNo, selfPickup), OLD_TAT_MIN[stepNo]].filter(Boolean).map(m => addMin(target.done_at!, m));
-  const recheck = target.step_no === 6 && target.status === 'done'
-    ? rows.find(r => (r.step_no === 4 || r.step_no === 5) && r.status === 'pending' && !!r.planned_at && recheckPlanned(r.step_no).includes(r.planned_at))
+  const recheck = target.step_no === S_RESOLVE && target.status === 'done'
+    ? rows.find(r => (r.step_no === 4 || r.step_no === S_CHECK) && r.status === 'pending' && !!r.planned_at && recheckPlanned(r.step_no).includes(r.planned_at))
     : undefined;
-  if (recheck) writes.push({ ...recheck, status: 'not_ok', done_at: target.planned_at ? startedAt(target.planned_at, 6) : target.done_at, planned_at: recheck.planned_at });
+  if (recheck) writes.push({ ...recheck, status: 'not_ok', done_at: target.planned_at ? startedAt(target.planned_at, S_RESOLVE) : target.done_at, planned_at: recheck.planned_at });
   for (const r of rows) {
     if (r.step_no <= target.step_no || (backToHold && r.step_no === 2)) continue;
     writes.push({ ...blankRow(d, r.step_no) });
