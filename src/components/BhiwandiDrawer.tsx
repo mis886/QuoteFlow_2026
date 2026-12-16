@@ -116,7 +116,19 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const click = async (stepNo: StepNo, outcome: StepOutcome) => {
     setLocalErr('');
     // 2026-12-03 user rule: remark is optional everywhere, also for Step 4 Not OK.
-    if (stepNo === 11 && !file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
+    if (stepNo === 12 && !file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
+    if (stepNo === 9) {
+      // 2026-12-16 user rule: "Is the same vehicle coming?" No (cancelled) → new vehicle no. required.
+      const vehicle = remark.trim().toUpperCase();
+      if (outcome === 'no') {
+        if (!vehicle) { setLocalErr('Enter the new vehicle number first.'); return; }
+        await onComplete(stepNo, outcome, `Vehicle changed — new vehicle no. ${vehicle}`);
+        return;
+      }
+      if (vehicle) { setLocalErr('Same vehicle — clear the new vehicle number, or press "No — vehicle changed".'); return; }
+      await onComplete(stepNo, outcome, '');
+      return;
+    }
     if (stepNo === 3) {
       // Step 3: vehicle number is a required single-line field, saved as the step remark.
       const vehicle = remark.trim().toUpperCase();
@@ -204,15 +216,15 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
     }
     switch (s.def.kind) {
       case 'yes_no': return <>
-        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'yes')} className={primary}>{n === 9 ? 'Yes — docs given' : 'Yes — stock OK'}</button>
-        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'no')} className={second}>No</button>
+        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'yes')} className={primary}>{n === 10 ? 'Yes — docs given' : n === 9 ? 'Yes — same vehicle' : 'Yes — stock OK'}</button>
+        <button type="button" disabled={off} title={tip} onClick={() => click(n, 'no')} className={second}>{n === 9 ? 'No — vehicle changed' : 'No'}</button>
       </>;
       case 'ok_not_ok': case 'checklist': return <>
         <button type="button" disabled={off} title={tip} onClick={() => click(n, 'ok')} className={primary}>OK</button>
         <button type="button" disabled={off} title={tip} onClick={() => click(n, 'not_ok')} className={second}>Not OK</button>
       </>;
       case 'upload': return <button type="button" disabled={off || !file} title={tip} onClick={() => click(n, 'done')} className={primary}>Upload LR &amp; Done</button>;
-      default: return <button type="button" disabled={off} title={tip} onClick={() => click(n, 'done')} className={primary}>{n === 2 || n === 8 || n === 10 ? 'Office informed — Done' : 'Done'}</button>;
+      default: return <button type="button" disabled={off} title={tip} onClick={() => click(n, 'done')} className={primary}>{n === 2 || n === 8 || n === 11 ? 'Office informed — Done' : 'Done'}</button>;
     }
   };
 
@@ -338,9 +350,11 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             ))}
                           </div>
                         )}
-                        {s.def.no === 3 ? (
+                        {s.def.no === 3 || s.def.no === 9 ? (
                           <label className="block">
-                            <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">Vehicle No. <span className="text-red-mrt">*</span></span>
+                            <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">
+                              {s.def.no === 9 ? <>New vehicle No. <span className="normal-case tracking-normal font-sans font-normal">(only if the vehicle was cancelled)</span></> : <>Vehicle No. <span className="text-red-mrt">*</span></>}
+                            </span>
                             <input type="text" value={remark} onChange={e => setRemark(e.target.value.toUpperCase())} disabled={off}
                               maxLength={15} autoComplete="off" spellCheck={false} placeholder="MH04AB1234"
                               className="w-full font-mono text-[13px] tracking-[0.5px] text-blk border border-g300 rounded-[4px] h-[36px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:h-11 max-md:text-[16px]" />
