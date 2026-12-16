@@ -24,6 +24,38 @@ const STATE_WORD: Partial<Record<StepView['state'], string>> = {
   skipped: 'Skipped', upcoming: 'Waiting', current: 'Current', hold: 'No · On hold', no: 'No', not_ok: 'Not OK',
 };
 
+// ── File previews (2026-12-16) ──────────────────────────────────────────────
+// Uploaded files show as small clickable thumbnails (click = open full size in
+// a new tab): picked-but-not-saved files on Step 5 / Step 9, and saved files
+// on done steps. PDFs show a "PDF" tile. Object URLs for picked files are
+// cached per File, so the drawer's frequent re-renders don't flicker them.
+const blobUrls = new WeakMap<File, string>();
+const blobUrl = (f: File) => { let u = blobUrls.get(f); if (!u) { u = URL.createObjectURL(f); blobUrls.set(f, u); } return u; };
+const isPdf = (name: string, type?: string) => type === 'application/pdf' || /\.pdf$/i.test(name);
+
+function Thumb({ href, pdf, label, onRemove }: { href: string; pdf: boolean; label: string; onRemove?: () => void }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <div className="relative w-[76px] max-md:w-[88px]">
+      <a href={href} target="_blank" rel="noreferrer" title={`${label} — click to open`}
+        className="block w-full aspect-square rounded-[5px] border border-g300 bg-g50 overflow-hidden hover:border-red-mrt">
+        {pdf || broken
+          ? <span className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-g600"><Paperclip size={16} /><span className="text-[10px] font-bold">{pdf ? 'PDF' : 'Open'}</span></span>
+          : <img src={href} alt={label} loading="lazy" onError={() => setBroken(true)} className="w-full h-full object-cover" />}
+      </a>
+      <div className="text-[10px] text-g600 truncate mt-0.5 max-md:text-[11.5px]" title={label}>{label}</div>
+      {onRemove && (
+        <button type="button" onClick={onRemove} title="Remove" aria-label={`Remove ${label}`}
+          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white border border-g300 text-red-mrt text-[11px] leading-none flex items-center justify-center hover:bg-red-lt max-md:w-7 max-md:h-7">✕</button>
+      )}
+    </div>
+  );
+}
+const LocalThumb = ({ file, label, onRemove }: { file: File; label?: string; onRemove?: () => void }) =>
+  <Thumb href={blobUrl(file)} pdf={isPdf(file.name, file.type)} label={label ?? file.name} onRemove={onRemove} />;
+const SavedThumb = ({ path, label }: { path: string; label: string }) =>
+  <Thumb href={lrUrl(path)} pdf={isPdf(path)} label={label} />;
+
 function StepIcon({ s, late }: { s: StepView; late: boolean }) {
   if (s.state === 'done' || s.state === 'no' || s.state === 'not_ok') {
     const bg = s.state !== 'done' ? 'bg-[#E9730C]' : late ? 'bg-[#BB0000]' : 'bg-[#107E3E]';
@@ -121,8 +153,8 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
           <Paperclip size={13} /> {value ? 'Change file' : 'Upload'}
           <input type="file" accept="image/*,application/pdf" className="hidden" disabled={off} onChange={e => { const f = e.target.files?.[0]; if (f) onPick(f); e.target.value = ''; }} />
         </label>
-        {value && <span className="text-[11px] text-g700 truncate max-w-full">{value.name} <button type="button" onClick={() => onPick(null)} className="text-red-mrt ml-1" title="Remove">✕</button></span>}
       </div>
+      {value && <div className="mt-1.5"><LocalThumb file={value} onRemove={off ? undefined : () => onPick(null)} /></div>}
     </div>
   );
 
@@ -143,23 +175,21 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
           }} />
       </label>
       {files.length > 0 && (
-        <div className="mt-1 space-y-0.5">
-          {files.map((f, i) => (
-            <div key={`${f.name}-${i}`} className="text-[11px] text-g700 truncate max-w-full max-md:text-[12.5px]">
-              {f.name} <button type="button" onClick={() => onChange(files.filter((_, j) => j !== i))} className="text-red-mrt ml-1 max-md:px-2" title="Remove">✕</button>
-            </div>
-          ))}
-          <div className="text-[10px] text-g400">{files.length}/{MAX_EXTRA} extra</div>
+        <div className="mt-1.5">
+          <div className="flex flex-wrap gap-2.5">
+            {files.map((f, i) => (
+              <LocalThumb key={`${f.name}-${i}`} file={f} onRemove={off ? undefined : () => onChange(files.filter((_, j) => j !== i))} />
+            ))}
+          </div>
+          <div className="text-[10px] text-g400 mt-0.5">{files.length}/{MAX_EXTRA} extra</div>
         </div>
       )}
     </div>
   );
-  // Links in the settled view: first photo, then the extras. One photo → plain label; more → "<label> 1, 2, …".
+  // Thumbnails in the settled view: first photo, then the extras. One photo → plain label; more → "<label> 1, 2, …".
   const photoLinks = (label: string, first?: string | null, extra?: string[] | null) => {
     const paths = [first, ...(extra ?? [])].filter((p): p is string => !!p);
-    return paths.map((p, i) => (
-      <a key={p} href={lrUrl(p)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline max-md:text-[12.5px]"><Camera size={11} /> {paths.length > 1 ? `${label} ${i + 1}` : label}</a>
-    ));
+    return paths.map((p, i) => <SavedThumb key={p} path={p} label={paths.length > 1 ? `${label} ${i + 1}` : label} />);
   };
 
   // max-md: 46px-tall, full-width step buttons on phones (they already share the row with flex-1).
@@ -255,14 +285,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                     {settled && s.row?.done_by && <div className="text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">by {doerLabel(s.row.done_by, roster)}</div>}
                     {settled && s.row?.remark && <div className="text-[11px] text-g700 mt-0.5 max-md:text-[12.5px]">“{s.row.remark}”</div>}
                     {settled && s.row?.file_path && (
-                      <a href={lrUrl(s.row.file_path)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-semibold text-sQ hover:underline mt-0.5">
-                        <Paperclip size={11} /> View LR copy
-                      </a>
+                      <div className="mt-1.5"><SavedThumb path={s.row.file_path} label="LR copy" /></div>
                     )}
                     {settled && !!(s.row?.sticker_photo_path || s.row?.barrel_photo_path || s.row?.sticker_photo_extra?.length || s.row?.barrel_photo_extra?.length) && (
-                      <div className="mt-0.5 space-y-0.5">
-                        <div className="flex flex-wrap gap-x-3 gap-y-0.5">{photoLinks('Sticker photo', s.row?.sticker_photo_path, s.row?.sticker_photo_extra)}</div>
-                        <div className="flex flex-wrap gap-x-3 gap-y-0.5">{photoLinks('Full barrel photo', s.row?.barrel_photo_path, s.row?.barrel_photo_extra)}</div>
+                      <div className="mt-1.5 flex flex-wrap gap-2.5">
+                        {photoLinks('Sticker photo', s.row?.sticker_photo_path, s.row?.sticker_photo_extra)}
+                        {photoLinks('Full barrel photo', s.row?.barrel_photo_path, s.row?.barrel_photo_extra)}
                       </div>
                     )}
 
@@ -275,7 +303,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden" onChange={e => setFile(e.target.files?.[0] ?? null)} />
                             <button type="button" disabled={off} title={tip} onClick={() => cameraRef.current?.click()} className={`${second} !flex-none inline-flex items-center gap-1.5`}><Camera size={13} /> Take photo</button>
                             <button type="button" disabled={off} title={tip} onClick={() => fileRef.current?.click()} className={`${second} !flex-none inline-flex items-center gap-1.5`}><Paperclip size={13} /> Choose file</button>
-                            {file && <span className="text-[11px] text-g700 truncate max-w-full">{file.name}</span>}
+                            {file && <div className="basis-full"><LocalThumb file={file} label={`LR · ${file.name}`} onRemove={off ? undefined : () => setFile(null)} /></div>}
                           </div>
                         )}
                         {s.def.no === 5 && s.state === 'current' && (
