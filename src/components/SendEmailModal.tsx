@@ -130,7 +130,8 @@ interface OutwardProps extends BaseProps {
 export interface DispatchEmailAttachment { label: string; url: string; fileName: string; }
 // 2026-10-30: Dispatch Step 9 — the dispatch email's Bhiwandi variant, sent
 // from Email to Client while the entry needs it: To = bhiwandi@ only, no
-// default CC, and the caller attaches ONLY the Invoice / Eway Bill files.
+// default CC. 2026-12-17: the caller attaches every uploaded document (was
+// Invoice / Eway Bill only); the body lists them like the client email.
 export interface BhiwandiEmailDetails {
   invoiceNumber: string;
   customer: string;             // from the frozen order, as printed
@@ -138,10 +139,11 @@ export interface BhiwandiEmailDetails {
 interface DispatchProps extends BaseProps { mode: 'dispatch'; doc: DispatchEntry; attachments: DispatchEmailAttachment[]; bhiwandi?: BhiwandiEmailDetails; }
 
 /** Subject + body of the Bhiwandi email (still editable in the modal). */
-function bhiwandiDraft(d: BhiwandiEmailDetails): { subject: string; body: string } {
+function bhiwandiDraft(d: BhiwandiEmailDetails, docLabels: string[]): { subject: string; body: string } {
+  const docs = docLabels.length ? docLabels.map(l => `◽ ${l}`).join('\n') : '◽ Invoice / Eway Bill';
   return {
     subject: `INV NO:  ${d.invoiceNumber} ${d.customer}`,   // two spaces after the colon, on purpose
-    body: `Dear Bhiwandi Team,\n\nPlease find the attached invoice and E-Way Bill for your reference.\n\nKindly arrange the material for dispatch accordingly.\n\n${DISPATCH_EMAIL_SIGNATURE}`,
+    body: `Dear Bhiwandi Team,\n\nPlease find the attached documents for your reference:\n${docs}\n\nKindly arrange the material for dispatch accordingly.\n\n${DISPATCH_EMAIL_SIGNATURE}`,
   };
 }
 type Props = QuoteProps | OrderProps | OutwardProps | DispatchProps;
@@ -163,7 +165,9 @@ export function SendEmailModal(props: Props) {
   const isOutward  = props.mode === 'outward';
   const isDispatch = props.mode === 'dispatch';
   const bhiwandi = isDispatch ? (props as DispatchProps).bhiwandi : undefined;
-  const bhiwandiText = bhiwandi ? bhiwandiDraft(bhiwandi) : undefined;
+  const bhiwandiText = bhiwandi
+    ? bhiwandiDraft(bhiwandi, Array.from(new Set((props as DispatchProps).attachments.map(a => a.label))))
+    : undefined;
 
   // Outward's default To/CC depends on Fulfilment Type — see the block below.
   // 'Both' or an unset Fulfilment Type falls through to no forced defaults

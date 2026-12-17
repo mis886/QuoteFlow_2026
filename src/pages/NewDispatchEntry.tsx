@@ -690,8 +690,11 @@ export function NewDispatchEntry() {
   }, [currentEntry?.id, currentEntry?.orderId]);
   const lrRequired = !!currentEntry && lrRuleApplies(currentEntry) && currentStep === 10 && !entryDirectDelivery;
 
-  // 2026-10-31: Bhiwandi mode of Email to Client attaches only these.
-  const bhiwandiAttachments = dispatchEmailAttachments.filter(a => a.label === 'Invoice / Eway Bill');
+  // 2026-10-31: Bhiwandi mode of Email to Client attached only the Invoice /
+  // Eway Bill. 2026-12-17 (user): it now attaches EVERY uploaded document,
+  // same as the client email (Invoice / Eway Bill, LR, Supplier Portal, Term
+  // Card, COA).
+  const bhiwandiAttachments = dispatchEmailAttachments;
 
   // 2026-10-26: documents this customer needs with every dispatch. Each one
   // blocks Save only from its own step on (REQUIRED_DOC_STEP) until it has
