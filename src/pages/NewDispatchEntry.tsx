@@ -43,7 +43,9 @@ const REQUIRED_DOC_LABELS: Record<RequiredDocKey, string> = { invoiceEwayBill: '
 // The Dispatch step from which each one blocks Save (that step or later,
 // incl. Done = 12). Before it the field only shows its red *. 2026-10-30:
 // LR / COA / Supplier Portal moved one step on with the new Step 9 (Bhiwandi).
-const REQUIRED_DOC_STEP: Record<RequiredDocKey, number> = { invoiceEwayBill: 8, lr: 10, coa: 11, supplierPortal: 11 };
+// 2026-12-17 (user): every required document except the LR is attached at
+// Step 8 (Step 11 is then just Email to Client) — COA / Supplier Portal → 8.
+const REQUIRED_DOC_STEP: Record<RequiredDocKey, number> = { invoiceEwayBill: 8, lr: 10, coa: 8, supplierPortal: 8 };
 
 const DISPATCH_DOC_FIELDS: { key: DispatchDocKey; label: string; urlKey: keyof DispatchEntry; nameKey: keyof DispatchEntry; filesKey?: keyof DispatchEntry; slug: string; multi: boolean }[] = [
   { key: 'invoiceEwayBill', label: 'Invoice / Eway Bill', urlKey: 'invoiceEwayBillUrl', nameKey: 'invoiceEwayBillName', filesKey: 'invoiceEwayBillFiles', slug: 'invoice-eway-bill', multi: true },

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pause, Play, Undo2, ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
-import { fmtIST, formatINR } from '../lib/utils';
+import { fmtIST, formatINR, customerOfDoc } from '../lib/utils';
+import { useAppStore } from '../store';
 import { useIsPhone } from '../hooks/useIsPhone';
 import type { Order } from '../lib/types';
 import { DispatchEntryCells, DispatchEntryHeadCells, SentViaTag, thCenterClsCompact } from './DispatchEntryCells';
@@ -149,10 +150,13 @@ export function EntryStepButtons({ card, busy, canAct, onAction, link }: {
   onAction: (card: BoardEntryCard, action: StepAction) => void;
   link?: React.ReactNode;
 }) {
+  // 2026-12-17: Step 8 also waits for every document the customer requires (except LR).
+  const { data } = useAppStore();
   if (card.column === DONE_COLUMN) return null;
   const action = (STEP_ACTIONS[card.column] || [])[0];
   if (!action) return null;
-  const blocked = entryStepBlock(card.entry, card.column, { lrOptional: card.directDelivery });
+  const customer = card.column === 8 ? customerOfDoc(card.order, data.customers) : undefined;
+  const blocked = entryStepBlock(card.entry, card.column, { lrOptional: card.directDelivery, customer });
   const off = busy || !canAct || !!blocked;
   const tip = !canAct ? STEP_BUTTONS_LOCKED_TIP : blocked;
   return (

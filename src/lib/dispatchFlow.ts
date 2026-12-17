@@ -47,10 +47,10 @@ export const DISPATCH_STEPS: StepDef[] = [
   // autoCompleteEntrySteps). The "Invoice done" / "Bhiwandi informed" / "LR
   // received" / "Documents sent" buttons are only a fallback, blocked until
   // that proof exists (entryStepBlock).
-  { no: 8, title: 'Invoice', subtitle: 'Prepare invoice', how: 'Tally → Dispatch entry', tatHours: 1, rule: 'Needs the invoice no. and an Invoice / Eway Bill file on the dispatch entry' },
+  { no: 8, title: 'Invoice', subtitle: 'Prepare invoice + attach documents', how: 'Tally → Dispatch entry', tatHours: 1, rule: 'Needs the invoice no., an Invoice / Eway Bill file and every other document this customer needs (COA, Supplier Portal) on the dispatch entry — LR comes at Step 10' },
   { no: 9, title: 'Send Invoice to Bhiwandi', subtitle: 'Email invoice and eway bill to Bhiwandi', how: 'Email', tatHours: 1 },
   { no: 10, title: 'Get LR', subtitle: 'Get LR from transporter', how: 'WhatsApp → Mail', tatHours: 24, rule: 'Delivery only — Self Pickup skips this. Needs an LR file' },
-  { no: 11, title: 'Send Documents', subtitle: 'Send documents to the party', how: 'Email to Client', tatHours: 30 },
+  { no: 11, title: 'Send Documents', subtitle: 'Email the documents to the party', how: 'Email to Client', tatHours: 30, rule: 'Only Email to Client — the documents are already attached at Step 8 (LR at Step 10)' },
   { no: 12, title: 'Email Sent', subtitle: 'Completed', how: '', tatHours: 0, rule: 'Step 11 done in the last 7 days' },
 ];
 
@@ -506,10 +506,35 @@ export function openStepWrites<W extends { stepNo: number }>(writes: W[], saved:
  * (enforce_dispatch_entry_step_prereqs).
  */
 export const entryHasInvoice = (e: Pick<DispatchEntry, 'invoiceNumber'>) => !!e.invoiceNumber?.trim();
+/** The customer's "required with every dispatch" flags (customers.req_doc_*). */
+export type ReqDocFlags = Pick<Customer, 'reqDocInvoice' | 'reqDocEwayBill' | 'reqDocLr' | 'reqDocCoa' | 'reqDocSupplierPortal'>;
+/**
+ * 2026-12-17 user rule: at Step 8 the user attaches EVERY document the
+ * customer needs — Invoice / Eway Bill (always), plus COA and Supplier Portal
+ * when the customer requires them. Only the LR comes later (Step 10, from the
+ * transporter). Step 11 is then just Email to Client. Returns the labels
+ * still missing on the entry (COA not for Tops / Residue entries).
+ */
+export function step8MissingDocs(e: DispatchEntry, customer?: ReqDocFlags): string[] {
+  const missing: string[] = [];
+  if (!entryHasInvoiceFile(e)) missing.push('Invoice / Eway Bill');
+  if (customer?.reqDocCoa && !coaNotRequiredForItems(e.items) && !((e.coaFiles?.length ?? 0) > 0 || !!e.coaUrl)) missing.push('COA');
+  if (customer?.reqDocSupplierPortal && !e.supplierPortalUrl) missing.push('Supplier Portal');
+  return missing;
+}
 // 2026-11-13: opts.lrOptional = a Direct Delivery entry — Step 10 may be
 // completed without an LR (the trigger allows it for such rounds too).
-export function entryStepBlock(e: DispatchEntry, stepNo: number, opts?: { lrOptional?: boolean }): string | undefined {
-  if (stepNo === 8 && (!entryHasInvoice(e) || !entryHasInvoiceFile(e))) return 'Add invoice no. and attach Invoice / Eway Bill first';
+// 2026-12-17: opts.customer = the customer's required-document flags, for Step 8.
+export function entryStepBlock(e: DispatchEntry, stepNo: number, opts?: { lrOptional?: boolean; customer?: ReqDocFlags }): string | undefined {
+  if (stepNo === 8) {
+    const noInvoiceNo = !entryHasInvoice(e);
+    const missing = step8MissingDocs(e, opts?.customer);
+    if (noInvoiceNo || missing.length) {
+      const parts = [noInvoiceNo ? 'Add invoice no.' : '', missing.length ? `${noInvoiceNo ? 'and attach' : 'Attach'} ${missing.join(', ')}` : ''].filter(Boolean);
+      const forCustomer = missing.some(m => m !== 'Invoice / Eway Bill') ? ' (required for this customer)' : '';
+      return `${parts.join(' ')} first${forCustomer}`;
+    }
+  }
   if (stepNo === 9 && !e.bhiwandiEmailSentAt) return 'Send email to Bhiwandi first';
   if (stepNo === 10 && !entryHasLr(e) && !opts?.lrOptional) return 'Upload LR first';
   // 2026-10-23: Step 11 needs Email to Client actually sent (email_sent_at).

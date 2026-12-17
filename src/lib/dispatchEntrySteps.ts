@@ -7,7 +7,7 @@
 import { supabase } from './supabase';
 import { logActivity } from './activityLog';
 import type { DispatchEntry } from './types';
-import { DispatchStepRecord, STEP_ACTIONS, STEP9_MANUAL_REMARK, STEP11_WHATSAPP_REMARK, StepAction, StepNo, entryPosition, entryStepBlock, isImportedEntry, mapStepFromDB, openStepWrites, showStep11WhatsApp, step11WhatsAppBlock, stepDef, entryHasLr, roundIsDirectDelivery, DIRECT_DELIVERY_NO_LR_REMARK, entryRoundOf, isWadaDispatch, orderDispatchComplete, orderDeliveredButPending, deliveredMarkWasAuto } from './dispatchFlow';
+import { type ReqDocFlags, DispatchStepRecord, STEP_ACTIONS, STEP9_MANUAL_REMARK, STEP11_WHATSAPP_REMARK, StepAction, StepNo, entryPosition, entryStepBlock, isImportedEntry, mapStepFromDB, openStepWrites, showStep11WhatsApp, step11WhatsAppBlock, stepDef, entryHasLr, roundIsDirectDelivery, DIRECT_DELIVERY_NO_LR_REMARK, entryRoundOf, isWadaDispatch, orderDispatchComplete, orderDeliveredButPending, deliveredMarkWasAuto } from './dispatchFlow';
 
 /**
  * 2026-11-18: is this order's whole dispatch finished (orderDispatchComplete),
@@ -60,10 +60,39 @@ export async function orderDeliveredButPendingInDb(orderId: string): Promise<boo
   return deliveredMarkWasAuto(log?.[0]?.record_label);
 }
 
+/**
+ * 2026-12-17: the order's customer's required-document flags, from the
+ * database right now (customer_id first; only an order without one falls back
+ * to the exact company name, and only when exactly one customer has it).
+ * undefined = customer not found → only the Invoice / Eway Bill is required.
+ */
+export async function customerReqDocsInDb(orderId: string): Promise<ReqDocFlags | undefined> {
+  const { data: o, error } = await supabase.from('orders').select('customer_id, cust').eq('id', orderId).maybeSingle();
+  if (error) throw error;
+  if (!o) return undefined;
+  const cols = 'req_doc_invoice, req_doc_eway_bill, req_doc_lr, req_doc_coa, req_doc_supplier_portal';
+  let row: any;
+  if (o.customer_id) {
+    const r = await supabase.from('customers').select(cols).eq('customer_id', o.customer_id).maybeSingle();
+    if (r.error) throw r.error;
+    row = r.data;
+  } else if ((o.cust || '').trim()) {
+    const name = (o.cust as string).trim().replace(/[\\%_]/g, m => `\\${m}`);
+    const r = await supabase.from('customers').select(cols).ilike('company_name', name).limit(2);
+    if (r.error) throw r.error;
+    row = r.data?.length === 1 ? r.data[0] : undefined;
+  }
+  if (!row) return undefined;
+  return {
+    reqDocInvoice: !!row.req_doc_invoice, reqDocEwayBill: !!row.req_doc_eway_bill, reqDocLr: !!row.req_doc_lr,
+    reqDocCoa: !!row.req_doc_coa, reqDocSupplierPortal: !!row.req_doc_supplier_portal,
+  };
+}
+
 /** The entry as saved in the database right now — the fields the Step 8–11 rules read. */
 async function freshEntry(entry: DispatchEntry): Promise<DispatchEntry> {
   const { data: fresh, error } = await supabase.from('dispatch_entries')
-    .select('invoice_number, invoice_eway_bill_files, invoice_eway_bill_url, bhiwandi_email_sent_at, bhiwandi_invoice_yes_at, lr_files, lr_url, email_sent_at, fulfillment_type, created_at').eq('id', entry.id).single();
+    .select('invoice_number, invoice_eway_bill_files, invoice_eway_bill_url, bhiwandi_email_sent_at, bhiwandi_invoice_yes_at, lr_files, lr_url, coa_files, coa_url, supplier_portal_url, email_sent_at, fulfillment_type, created_at').eq('id', entry.id).single();
   if (error) throw error;
   return {
     ...entry,
@@ -74,6 +103,9 @@ async function freshEntry(entry: DispatchEntry): Promise<DispatchEntry> {
     bhiwandiInvoiceYesAt: fresh.bhiwandi_invoice_yes_at || undefined,
     lrFiles: Array.isArray(fresh.lr_files) ? fresh.lr_files : undefined,
     lrUrl: fresh.lr_url || undefined,
+    coaFiles: Array.isArray(fresh.coa_files) ? fresh.coa_files : undefined,
+    coaUrl: fresh.coa_url || undefined,
+    supplierPortalUrl: fresh.supplier_portal_url || undefined,
     emailSentAt: fresh.email_sent_at || undefined,
     fulfillmentType: fresh.fulfillment_type || entry.fulfillmentType,
     created_at: entry.created_at || fresh.created_at || undefined,
@@ -155,7 +187,9 @@ export async function saveEntryStepRows({ entry, entries, action, remark, doneBy
   const noLrStep10 = open.some(w => w.stepNo === 10) && !entryHasLr(e)
     && await roundIsDirectDeliveryInDb(e.orderId, round);
   // 2026-12-15: a 'skipped' write (Step 9 ✗ No — "Not needed") needs no proof.
-  const blocked = open.map(w => (manualStep9 && w.stepNo === 9) || w.status === 'skipped' ? undefined : entryStepBlock(e, w.stepNo, { lrOptional: noLrStep10 })).find(Boolean);
+  // 2026-12-17: Step 8 also needs every document the customer requires (except LR).
+  const reqDocs = open.some(w => w.stepNo === 8 && w.status !== 'skipped') ? await customerReqDocsInDb(e.orderId) : undefined;
+  const blocked = open.map(w => (manualStep9 && w.stepNo === 9) || w.status === 'skipped' ? undefined : entryStepBlock(e, w.stepNo, { lrOptional: noLrStep10, customer: reqDocs })).find(Boolean);
   if (blocked) throw new Error(blocked);
   // Step 9 ✗ No: refused if, in the database right now, the Bhiwandi email was
   // already sent or the question was answered Yes on another screen.
@@ -306,9 +340,11 @@ export async function autoCompleteEntrySteps({ entry, entries, doneBy, orderLabe
     let records = await loadEntryStepRecords(entry.id);
     // 2026-11-17: a Wada DO round goes 8 → 10 / 11 (no Step 9).
     const skipStep9 = await roundIsWadaInDb(e.orderId, roundOfEntry(e, entries));
+    // 2026-12-17: Step 8 completes only once every required document (except LR) is attached.
+    const reqDocs = await customerReqDocsInDb(e.orderId);
     for (let guard = 0; guard < 4; guard++) {
       step = entryPosition(e, records, { skipStep9 }).column;
-      if (step > 11 || skipSteps.includes(step) || entryStepBlock(e, step, { lrOptional: step10WithoutLr })) break;
+      if (step > 11 || skipSteps.includes(step) || entryStepBlock(e, step, { lrOptional: step10WithoutLr, customer: reqDocs })) break;
       const { inserted } = await saveEntryStepRows({
         entry: e, entries, action: STEP_ACTIONS[step as StepNo]![0], doneBy, orderLabel, logNote: AUTO_NOTE[step as 8 | 9 | 10 | 11],
       });
