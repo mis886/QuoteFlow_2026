@@ -22,7 +22,9 @@ export const BHIWANDI_GO_LIVE = '2026-12-01T00:00:00+05:30';
  * their stock_movements and godown_steps rows are never changed or deleted,
  * and hidden DOs are never started (no new Step 1 rows).
  */
-export const BHIWANDI_START_DATE = '2026-12-12T00:00:00+05:30';
+// 2026-12-17 (user): keep only DOs issued on/after 16 Dec + the ZZ TEST entries;
+// everything older is hidden (not deleted). Was '2026-12-12T00:00:00+05:30'.
+export const BHIWANDI_START_DATE = '2026-12-16T00:00:00+05:30';
 export const BHIWANDI_TEST_PARTY = 'ZZ TEST CUSTOMER';
 const isTestParty = (party?: string | null) => (party || '').trim().toUpperCase() === BHIWANDI_TEST_PARTY;
 /** Shown on the board: the test party, or emailed on/after BHIWANDI_START_DATE. */
