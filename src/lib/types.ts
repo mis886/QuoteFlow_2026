@@ -561,7 +561,9 @@ export interface DataStore {
 // (isDeliveryLike in utils.ts). DB CHECK widened in
 // 20261114120000_fulfillment_type_direct_transporter.sql.
 // 2026-11-21: + 'warehouse_transfer' — behaves like 'delivery' for now.
-export type DispatchFulfillmentType = 'self_pickup' | 'delivery' | 'direct_transporter' | 'warehouse_transfer';
+// 2026-12-17: + 'portal' — behaves exactly like 'delivery'. 'direct_transporter'
+// is shown as "Direct Vehicle" (code unchanged).
+export type DispatchFulfillmentType = 'self_pickup' | 'delivery' | 'portal' | 'direct_transporter' | 'warehouse_transfer';
 
 export interface DispatchEntry {
   id: string;

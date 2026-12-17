@@ -47,7 +47,7 @@ export function Dispatch() {
   });
   const [boardType, setBoardType] = useState<'both' | DispatchFulfillmentType>(() => {
     const t = searchParams.get('type');
-    return t === 'delivery' || t === 'self_pickup' || t === 'direct_transporter' || t === 'warehouse_transfer' ? t : 'both';
+    return t === 'delivery' || t === 'self_pickup' || t === 'portal' || t === 'direct_transporter' || t === 'warehouse_transfer' ? t : 'both';
   });
   // The URL keeps only the pill, so an old ?tab= can't come back on a refresh.
   useEffect(() => { setSearchParams(boardFilter === 'all' ? {} : { pill: boardFilter }, { replace: true }); }, []);
@@ -405,7 +405,7 @@ export function Dispatch() {
       // 2026-10-12: Step 6 now runs for Self Pickup too — the form opens with
       // Fulfilment Type already set to Self Pickup.
       // 2026-11-14: Direct Transporter likewise.
-      if (card.fulfillment === 'self_pickup' || card.fulfillment === 'direct_transporter' || card.fulfillment === 'warehouse_transfer') params.set('fulfilment', card.fulfillment);
+      if (card.fulfillment === 'self_pickup' || card.fulfillment === 'portal' || card.fulfillment === 'direct_transporter' || card.fulfillment === 'warehouse_transfer') params.set('fulfilment', card.fulfillment);
       navigate(`/stock-movements/new-outward?${params.toString()}`);
       return;
     }
@@ -426,7 +426,7 @@ export function Dispatch() {
       lines: seqs.join(','),
     });
     if (remark?.trim()) params.set('remark', remark.trim());
-    if (card.fulfillment === 'self_pickup' || card.fulfillment === 'direct_transporter' || card.fulfillment === 'warehouse_transfer') params.set('fulfilment', card.fulfillment);
+    if (card.fulfillment === 'self_pickup' || card.fulfillment === 'portal' || card.fulfillment === 'direct_transporter' || card.fulfillment === 'warehouse_transfer') params.set('fulfilment', card.fulfillment);
     navigate(`/stock-movements/new-outward?${params.toString()}`);
   };
 
@@ -966,8 +966,11 @@ export function Dispatch() {
           <div onClick={() => setBoardType('self_pickup')} className={`flex items-center gap-1.5 ${pillCls(boardType === 'self_pickup')}`}>
             <span className="w-[7px] h-[7px] rounded-full bg-[#7C3AED] shrink-0" /> Self Pickup
           </div>
+          <div onClick={() => setBoardType('portal')} className={`flex items-center gap-1.5 ${pillCls(boardType === 'portal')}`}>
+            <span className="w-[7px] h-[7px] rounded-full bg-[#DB2777] shrink-0" /> Portal
+          </div>
           <div onClick={() => setBoardType('direct_transporter')} className={`flex items-center gap-1.5 ${pillCls(boardType === 'direct_transporter')}`}>
-            <span className="w-[7px] h-[7px] rounded-full bg-[#0E7490] shrink-0" /> Direct Transporter
+            <span className="w-[7px] h-[7px] rounded-full bg-[#0E7490] shrink-0" /> Direct Vehicle
           </div>
           <div onClick={() => setBoardType('warehouse_transfer')} className={`flex items-center gap-1.5 ${pillCls(boardType === 'warehouse_transfer')}`}>
             <span className="w-[7px] h-[7px] rounded-full bg-[#B45309] shrink-0" /> Warehouse Transfer

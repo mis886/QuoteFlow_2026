@@ -69,8 +69,10 @@ export const TypeDot = ({ type }: { type: string }) => type === 'self_pickup'
   ? <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="w-[7px] h-[7px] rounded-full bg-[#7C3AED]" />Self Pickup</span>
   : type === 'delivery'
     ? <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="w-[7px] h-[7px] rounded-full bg-[#2563EB]" />Delivery</span>
+    : type === 'portal'
+      ? <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="w-[7px] h-[7px] rounded-full bg-[#DB2777]" />Portal</span>
     : type === 'direct_transporter'
-      ? <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="w-[7px] h-[7px] rounded-full bg-[#0E7490]" />Direct Transporter</span>
+      ? <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="w-[7px] h-[7px] rounded-full bg-[#0E7490]" />Direct Vehicle</span>
       : type === 'warehouse_transfer'
         ? <span className="inline-flex items-center gap-1 whitespace-nowrap"><span className="w-[7px] h-[7px] rounded-full bg-[#B45309]" />Warehouse Transfer</span>
         : <span className="text-g400 whitespace-nowrap">Not set</span>;

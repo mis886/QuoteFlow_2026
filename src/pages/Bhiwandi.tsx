@@ -38,7 +38,7 @@ export function Bhiwandi() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [typeTab, setTypeTab] = useState<BhiwandiTypeTab>(() => {
     const t = searchParams.get('type');
-    return t === 'self_pickup' || t === 'delivery' ? t : 'all';
+    return t === 'self_pickup' || t === 'delivery' || t === 'portal' || t === 'direct_vehicle' ? t : 'all';
   });
   const pickType = (t: BhiwandiTypeTab) => {
     setTypeTab(t);
@@ -193,8 +193,14 @@ export function Bhiwandi() {
             <span className="w-[7px] h-[7px] rounded-full bg-[#7C3AED] shrink-0" /> Self Pickup ({typeCount('self_pickup')})
           </div>
           <div onClick={() => pickType('delivery')} className={`flex items-center gap-1.5 ${pillCls(typeTab === 'delivery')}`}
-            title="Delivery, Direct Transporter, Warehouse Transfer and DOs with no type set">
+            title="Delivery, Warehouse Transfer and DOs with no type set">
             <span className="w-[7px] h-[7px] rounded-full bg-[#2563EB] shrink-0" /> Delivery ({typeCount('delivery')})
+          </div>
+          <div onClick={() => pickType('portal')} className={`flex items-center gap-1.5 ${pillCls(typeTab === 'portal')}`}>
+            <span className="w-[7px] h-[7px] rounded-full bg-[#DB2777] shrink-0" /> Portal ({typeCount('portal')})
+          </div>
+          <div onClick={() => pickType('direct_vehicle')} className={`flex items-center gap-1.5 ${pillCls(typeTab === 'direct_vehicle')}`}>
+            <span className="w-[7px] h-[7px] rounded-full bg-[#0E7490] shrink-0" /> Direct Vehicle ({typeCount('direct_vehicle')})
           </div>
         </div>
         <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 hidden sm:block"></div>
