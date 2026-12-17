@@ -102,10 +102,10 @@ export const fulfillmentLabel = (t?: string | null): string =>
 export const DISPATCH_FULFILLMENT_TYPES = ['delivery', 'self_pickup', 'portal', 'direct_transporter', 'warehouse_transfer'] as const;
 // 2026-12-17 (user): "Loading Charges", shown beside every Fulfilment Type
 // field. Worked out from the type, never typed or saved: Self Pickup →
-// collect loading charges from the party; any other type → On account.
+// collect loading charges from the party; any other type → on account.
 // Takes the Order / Dispatch code ('self_pickup') or the DO label ('Self Pickup').
 export const SELF_PICKUP_LOADING_CHARGES = 'Loading charges to collect from party';
-export const ON_ACCOUNT_LOADING_CHARGES = 'On account';
+export const ON_ACCOUNT_LOADING_CHARGES = 'Loading charges on account';
 export const loadingChargesFor = (t?: string | null): string => {
   const v = (t || '').trim().toLowerCase();
   if (!v || v === 'not_set') return '';
