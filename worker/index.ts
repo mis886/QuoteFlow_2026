@@ -110,13 +110,15 @@ async function buildReport(env: any, dateStr: string): Promise<{ subject: string
   const end = new Date(start.getTime() + 86400000);
   const day = `&created_at=gte.${encodeURIComponent(start.toISOString())}&created_at=lt.${encodeURIComponent(end.toISOString())}&order=id.asc`;
 
-  const [enquiries, quotes, orders, samples, pendingReply] = await Promise.all([
-    sb(env, 'enquiries?select=id,cust,src,status,items' + day),
-    sb(env, 'quotes?select=id,cust,status,items,sent_at' + day),
-    sb(env, 'orders?select=id,cust,value,items' + day),
-    sb(env, 'samples?select=id,cust,product_name,status,sent_date,created_at,updated_at,courier_details,tracking_number'),
-    sbCount(env, 'enquiries?select=id&status=eq.New'),
-  ]);
+  // 2026-12-17: rows of the test customer (ZZ TEST CUSTOMER) are left out of every section and total.
+  const [enquiries, quotes, orders, samples, pendingReplyRows] = (await Promise.all([
+    sb(env, 'enquiries?select=id,cust,customer_id,src,status,items' + day),
+    sb(env, 'quotes?select=id,cust,customer_id,status,items,sent_at' + day),
+    sb(env, 'orders?select=id,cust,customer_id,value,items' + day),
+    sb(env, 'samples?select=id,cust,customer_id,product_name,status,sent_date,created_at,updated_at,courier_details,tracking_number'),
+    sb(env, 'enquiries?select=id,cust,customer_id&status=eq.New'),
+  ])).map(rows => rows.filter(r => !isTestCustomer(r)));
+  const pendingReply = pendingReplyRows.length;
 
   const subject = `Daily MIS Update – ${fmt(dateStr, { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}`;
   const longDate = fmt(dateStr, { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
@@ -250,6 +252,13 @@ function b64(s: string): string {
 }
 
 // ─── Small helpers ──────────────────────────────────────────────────────────
+
+// The training/test customer — never shown in the MD's report.
+const TEST_CUSTOMER_ID = 'CUST-TEST-001';
+const TEST_CUSTOMER_NAME = 'ZZ TEST CUSTOMER';
+function isTestCustomer(r: { customer_id?: string | null; cust?: string | null }): boolean {
+  return r.customer_id === TEST_CUSTOMER_ID || String(r.cust ?? '').trim().toUpperCase() === TEST_CUSTOMER_NAME;
+}
 
 function esc(s: any): string {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
