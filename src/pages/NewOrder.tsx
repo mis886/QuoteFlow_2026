@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppStore, manualDeliveredLogNote, SALES_EMAIL } from '../store';
 import { showDeliveredOption, canPickDelivered, confirmManualDelivered, canMarkDeliveredManually } from '../lib/manualDelivered';
-import { dispatchedByLine, generateId, customerOfDoc, findCustomerByName, mainOffice, MAIN_OFFICE_ID, leadForUnknownCompany, LEAD_SOURCES_AUTO, formatINR, parseQuoteTerms, localDateStr, resolveAdjustments, maxItemGstRate, PAY_OPTIONS, normalizePayTerms, getCurrentQuoteItems, isOrderStatusLocked, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, customerIdForSave, sameCompanyName, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, dispatchOrderView, DISPATCH_FORM_FIELDS, DispatchFormDetails, fmtIST, canActOnDispatchBoard } from '../lib/utils';
+import { dispatchedByLine, generateId, customerOfDoc, findCustomerByName, mainOffice, MAIN_OFFICE_ID, leadForUnknownCompany, LEAD_SOURCES_AUTO, formatINR, parseQuoteTerms, localDateStr, resolveAdjustments, maxItemGstRate, PAY_OPTIONS, normalizePayTerms, getCurrentQuoteItems, isOrderStatusLocked, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, customerIdForSave, sameCompanyName, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, dispatchOrderView, DISPATCH_FORM_FIELDS, DispatchFormDetails, fmtIST, canActOnDispatchBoard, loadingChargesFor } from '../lib/utils';
 import { normalizeIndianPhone } from '../lib/phone';
 import { OrderItem, Order, OrderStatus, OrderAdjustment, OrderAdjustmentKind, CustomerTier, DispatchFulfillmentType } from '../lib/types';
 import { Button } from '../components/ui';
@@ -1127,6 +1127,12 @@ export function NewOrder() {
                         <option value="">— Select —</option>
                         {DISPATCH_FULFILLMENT_TYPES.map(t => <option key={t} value={t}>{fulfillmentLabel(t)}</option>)}
                       </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]">Loading Charges</label>
+                      <input type="text" readOnly value={loadingChargesFor(fulfillmentType)} placeholder="Select Fulfillment Type"
+                        title="Set by Fulfillment Type"
+                        className="w-full font-sans text-[13px] text-blk bg-g100 border border-g300 rounded-[3px] p-[8px_10px] outline-none cursor-default" />
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]">Transporter</label>

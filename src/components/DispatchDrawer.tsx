@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, CircleDashed, Pencil, Undo2, X } from 'lucide-react';
-import { fmtIST, doerLabel, formatINR, resolveAdjustments, maxItemGstRate, remainingByLine, punchedAtClass, ORDER_VIEW_ONLY_MSG } from '../lib/utils';
+import { fmtIST, doerLabel, formatINR, resolveAdjustments, maxItemGstRate, remainingByLine, punchedAtClass, ORDER_VIEW_ONLY_MSG, loadingChargesFor } from '../lib/utils';
 import type { DispatchEntry, Order, TeamMember } from '../lib/types';
 import {
   BoardCard, BoardEntryCard, BoardOrderCard, DispatchStepRecord, EntryColumn, LastStepClick, LinkedDO, OrderStepHistory, StepAction, StepRecordStatus,
@@ -383,6 +383,7 @@ export function DispatchDrawer({
             <Field label="Payment terms">{order.pay || '—'}</Field>
             <Field label="Incoterms">{order.inco || '—'}</Field>
             <Field label="Fulfillment"><TypeDot type={fulfillment} /></Field>
+            <Field label="Loading Charges">{loadingChargesFor(fulfillment) || '—'}</Field>
             <Field label="Punched At">
               {punched ? <span className={punched.text} title={punched.title}>{fmtDate(order.created_at)}</span> : <span className="text-g600">--</span>}
             </Field>

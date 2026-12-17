@@ -230,7 +230,7 @@ import { StockLotOption, productMatches, dedupeLots, lotsContaining, groupLotsBy
 import { isImportedEntry, orderLinesWithoutDo, doBarrelsByLine, DIRECT_DELIVERY, DIRECT_DELIVERY_STEP7_REMARK, isDirectDeliveryRemark } from '../lib/dispatchFlow';
 import { Loader2, Plus, X, ImageIcon } from 'lucide-react';
 import { Order, OrderItem, DispatchEntry, OutwardDO, OutwardDoLine } from '../lib/types';
-import { fmtIST, canActOnDispatchBoard, dispatchOrderView, remainingByLine, outwardTransporterName, friendlyStockError, isNoStockWarehouse, DIRECT_TRANSPORTER, isDirectVehicle, PORTAL, WAREHOUSE_TRANSFER, OUTWARD_FULFILMENT_TYPES, TRANSFER_PARTIES, isTransferParty, isOutwardDeliveryType, fulfillmentLabel } from '../lib/utils';
+import { fmtIST, canActOnDispatchBoard, dispatchOrderView, remainingByLine, outwardTransporterName, friendlyStockError, isNoStockWarehouse, DIRECT_TRANSPORTER, isDirectVehicle, PORTAL, WAREHOUSE_TRANSFER, OUTWARD_FULFILMENT_TYPES, TRANSFER_PARTIES, isTransferParty, isOutwardDeliveryType, fulfillmentLabel, loadingChargesFor } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
 import { generateOutwardPDF } from '../lib/pdfGenerator';
 import { downloadOutwardJPEG } from '../lib/outwardJpeg';
@@ -2300,6 +2300,10 @@ function OutwardForm() {
                   )}
                 </select>
                 {fulfilmentError && <p className="text-red-mrt text-[11px] mt-1">Please select a Fulfilment Type.</p>}
+              </div>
+              <div>
+                <label className={labelCls}>Loading Charges</label>
+                <input className={`${inputCls} cursor-default`} readOnly value={loadingChargesFor(header.fulfilmentType)} placeholder="Select Fulfilment Type" title="Set by Fulfilment Type" />
               </div>
             </div>
             <div className="mt-3">

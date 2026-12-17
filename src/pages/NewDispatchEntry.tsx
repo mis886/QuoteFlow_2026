@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../store';
 import { Button } from '../components/ui';
-import { customerOfDoc, dispatchOrderView, DispatchFormDetails, mainOffice, formatINR, siteLabel, PAY_OPTIONS, canDeleteRecords, resolveAdjustments, maxItemGstRate, fmtDate, fmtIST, remainingByLine, totalRemaining, canActOnDispatchBoard, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel } from '../lib/utils';
+import { customerOfDoc, dispatchOrderView, DispatchFormDetails, mainOffice, formatINR, siteLabel, PAY_OPTIONS, canDeleteRecords, resolveAdjustments, maxItemGstRate, fmtDate, fmtIST, remainingByLine, totalRemaining, canActOnDispatchBoard, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, loadingChargesFor } from '../lib/utils';
 import { DispatchFulfillmentType, DispatchEntry, Order, OrderItem, CustomerTier } from '../lib/types';
 import { lineItemProblem } from '../components/ProductSelect';
 import { orderLineBillingName } from '../lib/lineItemProducts';
@@ -1267,6 +1267,10 @@ export function NewDispatchEntry() {
                         <option value="">Select...</option>
                         {DISPATCH_FULFILLMENT_TYPES.map(t => <option key={t} value={t}>{fulfillmentLabel(t)}</option>)}
                       </select>
+                    </div>
+                    <div>
+                      <label className={labelCls}>Loading Charges</label>
+                      <input className={`${inputCls} cursor-default`} readOnly value={loadingChargesFor(type)} placeholder="Select Fulfillment Type" title="Set by Fulfillment Type" />
                     </div>
                     <div>
                       <label className={labelCls}>Transporter</label>
