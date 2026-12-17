@@ -385,6 +385,7 @@ export interface Customer {
   reqDocEwayBill?: boolean;         // req_doc_eway_bill
   reqDocCoa?: boolean;              // req_doc_coa
   reqDocSupplierPortal?: boolean;   // req_doc_supplier_portal
+  reqDocTermCard?: boolean;         // req_doc_term_card (2026-12-17)
 }
 
 // What the merge_lead_into_customer DB function returns: documents moved to

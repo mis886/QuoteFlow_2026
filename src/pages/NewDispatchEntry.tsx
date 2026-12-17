@@ -37,15 +37,16 @@ type MultiDocKey = 'invoiceEwayBill' | 'lr';
 type SingleDocKey = 'supplierPortal' | 'termCardAttachment';
 // 2026-10-26: the Documents Attachment fields a customer can require with
 // every dispatch (customers.req_doc_*). Invoice and Eway Bill share the one
-// "Invoice / Eway Bill" upload; Term Card Attachment is never required.
-type RequiredDocKey = MultiDocKey | 'coa' | 'supplierPortal';
-const REQUIRED_DOC_LABELS: Record<RequiredDocKey, string> = { invoiceEwayBill: 'Invoice / Eway Bill', lr: 'LR', coa: 'COA', supplierPortal: 'Supplier Portal' };
+// "Invoice / Eway Bill" upload. 2026-12-17: Term Card Attachment can be
+// required too (customers.req_doc_term_card), attached at Step 8.
+type RequiredDocKey = MultiDocKey | 'coa' | 'supplierPortal' | 'termCardAttachment';
+const REQUIRED_DOC_LABELS: Record<RequiredDocKey, string> = { invoiceEwayBill: 'Invoice / Eway Bill', lr: 'LR', coa: 'COA', supplierPortal: 'Supplier Portal', termCardAttachment: 'Term Card Attachment' };
 // The Dispatch step from which each one blocks Save (that step or later,
 // incl. Done = 12). Before it the field only shows its red *. 2026-10-30:
 // LR / COA / Supplier Portal moved one step on with the new Step 9 (Bhiwandi).
 // 2026-12-17 (user): every required document except the LR is attached at
 // Step 8 (Step 11 is then just Email to Client) — COA / Supplier Portal → 8.
-const REQUIRED_DOC_STEP: Record<RequiredDocKey, number> = { invoiceEwayBill: 8, lr: 10, coa: 8, supplierPortal: 8 };
+const REQUIRED_DOC_STEP: Record<RequiredDocKey, number> = { invoiceEwayBill: 8, lr: 10, coa: 8, supplierPortal: 8, termCardAttachment: 8 };
 
 const DISPATCH_DOC_FIELDS: { key: DispatchDocKey; label: string; urlKey: keyof DispatchEntry; nameKey: keyof DispatchEntry; filesKey?: keyof DispatchEntry; slug: string; multi: boolean }[] = [
   { key: 'invoiceEwayBill', label: 'Invoice / Eway Bill', urlKey: 'invoiceEwayBillUrl', nameKey: 'invoiceEwayBillName', filesKey: 'invoiceEwayBillFiles', slug: 'invoice-eway-bill', multi: true },
@@ -710,12 +711,13 @@ export function NewDispatchEntry() {
     // product line on this entry is one (coaNotRequiredForItems).
     if (c.reqDocCoa && !coaNotRequiredForItems(items)) requiredDocs.push('coa');
     if (c.reqDocSupplierPortal) requiredDocs.push('supplierPortal');
+    if (c.reqDocTermCard) requiredDocs.push('termCardAttachment');
   }
   const enforcedDocs = requiredDocs.filter(canEditDoc);
   const isDocRequired = (key: RequiredDocKey) => enforcedDocs.includes(key);
   const hasDoc = (key: RequiredDocKey) =>
     key === 'coa' ? coaFiles.length > 0
-    : key === 'supplierPortal' ? !!docFiles.supplierPortal || !!existingDocUrls.supplierPortal
+    : key === 'supplierPortal' || key === 'termCardAttachment' ? !!docFiles[key] || !!existingDocUrls[key]
     : multiDocSlots[key].length > 0;
   // Red border only on fields a Save was blocked on, until a file is attached.
   const isDocMissing = (key: RequiredDocKey) => blockedDocs.has(key) && isDocRequired(key) && !hasDoc(key);
@@ -1411,10 +1413,11 @@ export function NewDispatchEntry() {
                   const existingName = existingDocNames[field.key];
                   const inputId = `dispatch-doc-${field.key}`;
                   const isFieldLocked = isReadOnlyUser;
-                  const docMissing = field.key === 'supplierPortal' && isDocMissing('supplierPortal');
+                  // Both single-file fields (Supplier Portal, Term Card Attachment) can be required per customer.
+                  const docMissing = isDocMissing(field.key);
                   return (
                     <div key={field.key}>
-                      <label className="block text-[10px] font-bold text-g500 uppercase tracking-[0.5px] mb-[3px]">{field.label}{field.key === 'supplierPortal' && isDocRequired('supplierPortal') && <> <span className="text-red-mrt">*</span></>}</label>
+                      <label className="block text-[10px] font-bold text-g500 uppercase tracking-[0.5px] mb-[3px]">{field.label}{isDocRequired(field.key) && <> <span className="text-red-mrt">*</span></>}</label>
                       <div className="flex items-center gap-1.5">
                         <input type="file" id={inputId} className="hidden" disabled={isFieldLocked}
                           onChange={e => { if (e.target.files?.length) handleDocFileChange(field.key, e.target.files[0]); }}

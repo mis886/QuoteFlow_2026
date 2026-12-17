@@ -507,11 +507,11 @@ export function openStepWrites<W extends { stepNo: number }>(writes: W[], saved:
  */
 export const entryHasInvoice = (e: Pick<DispatchEntry, 'invoiceNumber'>) => !!e.invoiceNumber?.trim();
 /** The customer's "required with every dispatch" flags (customers.req_doc_*). */
-export type ReqDocFlags = Pick<Customer, 'reqDocInvoice' | 'reqDocEwayBill' | 'reqDocLr' | 'reqDocCoa' | 'reqDocSupplierPortal'>;
+export type ReqDocFlags = Pick<Customer, 'reqDocInvoice' | 'reqDocEwayBill' | 'reqDocLr' | 'reqDocCoa' | 'reqDocSupplierPortal' | 'reqDocTermCard'>;
 /**
  * 2026-12-17 user rule: at Step 8 the user attaches EVERY document the
- * customer needs — Invoice / Eway Bill (always), plus COA and Supplier Portal
- * when the customer requires them. Only the LR comes later (Step 10, from the
+ * customer needs — Invoice / Eway Bill (always), plus COA, Supplier Portal and
+ * Term Card Attachment when the customer requires them. Only the LR comes later (Step 10, from the
  * transporter). Step 11 is then just Email to Client. Returns the labels
  * still missing on the entry (COA not for Tops / Residue entries).
  */
@@ -520,6 +520,7 @@ export function step8MissingDocs(e: DispatchEntry, customer?: ReqDocFlags): stri
   if (!entryHasInvoiceFile(e)) missing.push('Invoice / Eway Bill');
   if (customer?.reqDocCoa && !coaNotRequiredForItems(e.items) && !((e.coaFiles?.length ?? 0) > 0 || !!e.coaUrl)) missing.push('COA');
   if (customer?.reqDocSupplierPortal && !e.supplierPortalUrl) missing.push('Supplier Portal');
+  if (customer?.reqDocTermCard && !e.termCardAttachmentUrl) missing.push('Term Card Attachment');
   return missing;
 }
 // 2026-11-13: opts.lrOptional = a Direct Delivery entry — Step 10 may be
@@ -560,7 +561,7 @@ export const showStep11WhatsApp = (e: DispatchEntry, column: number) =>
   column === 11 && !e.emailSentAt && !isImportedEntry(e);
 // 2026-11-13: opts.directDelivery — the customer's "LR required" does not
 // apply to a Direct Delivery entry (every other required document still does).
-export function step11WhatsAppBlock(e: DispatchEntry, customer?: Pick<Customer, 'reqDocInvoice' | 'reqDocEwayBill' | 'reqDocLr' | 'reqDocCoa' | 'reqDocSupplierPortal'>, opts?: { directDelivery?: boolean }): string | undefined {
+export function step11WhatsAppBlock(e: DispatchEntry, customer?: ReqDocFlags, opts?: { directDelivery?: boolean }): string | undefined {
   if (!customer) return undefined;
   const missing: string[] = [];
   if ((customer.reqDocInvoice || customer.reqDocEwayBill) && !entryHasInvoiceFile(e)) missing.push('Invoice / Eway Bill');
@@ -568,6 +569,7 @@ export function step11WhatsAppBlock(e: DispatchEntry, customer?: Pick<Customer, 
   // 2026-11-13: not for Tops / Residue entries (coaNotRequiredForItems).
   if (customer.reqDocCoa && !coaNotRequiredForItems(e.items) && !((e.coaFiles?.length ?? 0) > 0 || !!e.coaUrl)) missing.push('COA');
   if (customer.reqDocSupplierPortal && !e.supplierPortalUrl) missing.push('Supplier Portal');
+  if (customer.reqDocTermCard && !e.termCardAttachmentUrl) missing.push('Term Card Attachment');
   return missing.length ? `This customer needs ${missing.join(', ')} with every dispatch — attach ${missing.length > 1 ? 'them' : 'it'} on the entry first` : undefined;
 }
 

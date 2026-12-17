@@ -1749,6 +1749,7 @@ const mapEnquiryToDB = (e: any) => {
       reqDocEwayBill: !!c.req_doc_eway_bill,
       reqDocCoa: !!c.req_doc_coa,
       reqDocSupplierPortal: !!c.req_doc_supplier_portal,
+      reqDocTermCard: !!c.req_doc_term_card,
       // Main Office (S1) only — the customers row itself. Each branch / plant
       // is its own customer record.
       sites: [primarySite],
@@ -1802,6 +1803,7 @@ const mapEnquiryToDB = (e: any) => {
     if ('reqDocEwayBill' in c)       obj.req_doc_eway_bill       = !!c.reqDocEwayBill;
     if ('reqDocCoa' in c)            obj.req_doc_coa             = !!c.reqDocCoa;
     if ('reqDocSupplierPortal' in c) obj.req_doc_supplier_portal = !!c.reqDocSupplierPortal;
+    if ('reqDocTermCard' in c)       obj.req_doc_term_card       = !!c.reqDocTermCard;
 
     // Primary site → flat address columns
     if (primarySite) {

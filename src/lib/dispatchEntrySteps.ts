@@ -70,7 +70,7 @@ export async function customerReqDocsInDb(orderId: string): Promise<ReqDocFlags 
   const { data: o, error } = await supabase.from('orders').select('customer_id, cust').eq('id', orderId).maybeSingle();
   if (error) throw error;
   if (!o) return undefined;
-  const cols = 'req_doc_invoice, req_doc_eway_bill, req_doc_lr, req_doc_coa, req_doc_supplier_portal';
+  const cols = 'req_doc_invoice, req_doc_eway_bill, req_doc_lr, req_doc_coa, req_doc_supplier_portal, req_doc_term_card';
   let row: any;
   if (o.customer_id) {
     const r = await supabase.from('customers').select(cols).eq('customer_id', o.customer_id).maybeSingle();
@@ -86,13 +86,14 @@ export async function customerReqDocsInDb(orderId: string): Promise<ReqDocFlags 
   return {
     reqDocInvoice: !!row.req_doc_invoice, reqDocEwayBill: !!row.req_doc_eway_bill, reqDocLr: !!row.req_doc_lr,
     reqDocCoa: !!row.req_doc_coa, reqDocSupplierPortal: !!row.req_doc_supplier_portal,
+    reqDocTermCard: !!row.req_doc_term_card,
   };
 }
 
 /** The entry as saved in the database right now — the fields the Step 8–11 rules read. */
 async function freshEntry(entry: DispatchEntry): Promise<DispatchEntry> {
   const { data: fresh, error } = await supabase.from('dispatch_entries')
-    .select('invoice_number, invoice_eway_bill_files, invoice_eway_bill_url, bhiwandi_email_sent_at, bhiwandi_invoice_yes_at, lr_files, lr_url, coa_files, coa_url, supplier_portal_url, email_sent_at, fulfillment_type, created_at').eq('id', entry.id).single();
+    .select('invoice_number, invoice_eway_bill_files, invoice_eway_bill_url, bhiwandi_email_sent_at, bhiwandi_invoice_yes_at, lr_files, lr_url, coa_files, coa_url, supplier_portal_url, term_card_attachment_url, email_sent_at, fulfillment_type, created_at').eq('id', entry.id).single();
   if (error) throw error;
   return {
     ...entry,
@@ -106,6 +107,7 @@ async function freshEntry(entry: DispatchEntry): Promise<DispatchEntry> {
     coaFiles: Array.isArray(fresh.coa_files) ? fresh.coa_files : undefined,
     coaUrl: fresh.coa_url || undefined,
     supplierPortalUrl: fresh.supplier_portal_url || undefined,
+    termCardAttachmentUrl: fresh.term_card_attachment_url || undefined,
     emailSentAt: fresh.email_sent_at || undefined,
     fulfillmentType: fresh.fulfillment_type || entry.fulfillmentType,
     created_at: entry.created_at || fresh.created_at || undefined,
@@ -259,7 +261,7 @@ export async function markEntryDocsSentWhatsApp({ entry, entries, customer, done
   const e = entry;
   const [{ data: fresh, error: freshErr }, records] = await Promise.all([
     supabase.from('dispatch_entries')
-      .select('email_sent_at, invoice_eway_bill_files, invoice_eway_bill_url, lr_files, lr_url, coa_files, coa_url, supplier_portal_url, fulfillment_type')
+      .select('email_sent_at, invoice_eway_bill_files, invoice_eway_bill_url, lr_files, lr_url, coa_files, coa_url, supplier_portal_url, term_card_attachment_url, fulfillment_type')
       .eq('id', e.id).single(),
     loadEntryStepRecords(e.id),
   ]);
@@ -274,6 +276,7 @@ export async function markEntryDocsSentWhatsApp({ entry, entries, customer, done
     coaFiles: Array.isArray(fresh.coa_files) ? fresh.coa_files : undefined,
     coaUrl: fresh.coa_url || undefined,
     supplierPortalUrl: fresh.supplier_portal_url || undefined,
+    termCardAttachmentUrl: fresh.term_card_attachment_url || undefined,
     fulfillmentType: fresh.fulfillment_type || e.fulfillmentType,
   };
   const stale = 'The documents for this entry were already sent.';
