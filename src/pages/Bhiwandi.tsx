@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, Search } from 'lucide-react';
 import { useAppStore } from '../store';
@@ -8,7 +8,7 @@ import {
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
   timeState, undoLastStep, uploadLr, S_LR,
 } from '../lib/bhiwandiFlow';
-import { linkBhiwandiLr } from '../lib/bhiwandiDispatchLink';
+import { linkBhiwandiLr, loadDoLinkInfo, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import { BhiwandiTiles, TileCount, TileKey } from '../components/BhiwandiTiles';
 import { BhiwandiItem, BhiwandiList } from '../components/BhiwandiList';
 import { BhiwandiDrawer } from '../components/BhiwandiDrawer';
@@ -51,6 +51,8 @@ export function Bhiwandi() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [linkInfo, setLinkInfo] = useState<Map<string, DoLinkInfo>>(new Map());
+  const linkSeq = useRef(0);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -59,6 +61,11 @@ export function Bhiwandi() {
       setDos(res.dos);
       setRows(res.rows);
       setLoadError('');
+      // 2026-12-19: SO no. / invoice / LR columns — batched, after the list itself
+      // (the list shows straight away; a failure here only leaves those columns "—").
+      const seq = ++linkSeq.current;
+      loadDoLinkInfo(res.dos.map(d => ({ key: d.key, orderId: d.orderId, dispatchRound: d.dispatchRound, selfPickup: isSelfPickupDO(d) })), res.rows)
+        .then(m => { if (seq === linkSeq.current) setLinkInfo(m); }, () => { /* keep the last values; columns show "—" */ });
     } catch (e: any) {
       setLoadError(e?.message || 'Could not load Bhiwandi data.');
     } finally {
@@ -74,16 +81,17 @@ export function Bhiwandi() {
     for (const r of rows) byKey.set(r.movement_key, [...(byKey.get(r.movement_key) || []), r]);
     return dos.filter(d => byKey.has(d.key)).map(d => {
       const flow = deriveFlow(byKey.get(d.key)!, isSelfPickupDO(d));
-      return { d, flow, time: timeState(flow, now) };
+      return { d, flow, time: timeState(flow, now), link: linkInfo.get(d.key) };
     });
-  }, [dos, rows, now]);
+  }, [dos, rows, now, linkInfo]);
 
   const doneCutoff = now - DONE_DAYS * 86_400_000;
   const inPill = (it: BhiwandiItem, p: Pill) => p === 'done'
     ? it.flow.state === 'done' && (!it.flow.doneAt || new Date(it.flow.doneAt).getTime() >= doneCutoff)
     : it.flow.state === p;
   const q = normalizeSearchText(search.trim());
-  const searchHit = items.filter(it => !q || [it.d.doNumber, it.d.party, it.d.transporter, it.d.fulfilmentType, ...it.d.lines.flatMap(l => [l.product, l.lot])]
+  const searchHit = items.filter(it => !q || [it.d.doNumber, it.d.party, it.d.transporter, it.d.fulfilmentType, ...it.d.lines.flatMap(l => [l.product, l.lot]),
+    it.link?.soNumber, it.link?.invoiceNumber, it.link && it.link.lr !== 'na' ? it.link.lr.lrNumber : undefined]
     .some(v => normalizeSearchText(v || '').includes(q)));
   // Type pill counts = DOs of that type in the current status pill (Open / On hold / Done).
   const typeCount = (t: BhiwandiTypeTab) => searchHit.filter(it => (t === 'all' || typeTabOf(it.d) === t) && inPill(it, pill)).length;

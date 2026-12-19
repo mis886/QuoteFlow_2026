@@ -5,7 +5,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { fetchInvoiceForDO, type DoInvoice } from '../lib/bhiwandiDispatchLink';
 import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_LR, S_LR_CHECK, StepNo, StepOutcome, StepView, checklistAllOk, checklistItemsFor, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
-import { BhiwandiItem, BhiwandiTimeBar, fmtWhen } from './BhiwandiList';
+import { BhiwandiItem, BhiwandiTimeBar, InvoiceValue, LrValue, SoValue, fmtWhen } from './BhiwandiList';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
 
@@ -298,6 +298,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                 {d.deleted && <span className="text-[10.5px] font-semibold text-g500 bg-g100 rounded px-1.5">DO deleted</span>}
               </div>
               <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 break-words">{d.party}</div>
+              {/* 2026-12-19: SO · Invoice · LR No on every step ("—" when missing). */}
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1 text-[11.5px] text-g700 max-md:text-[12.5px]">
+                <span>SO <SoValue link={item.link} /></span><span className="text-g400">·</span>
+                <span className="inline-flex items-center gap-1">Invoice <InvoiceValue link={item.link} /></span><span className="text-g400">·</span>
+                <span className="inline-flex items-center gap-1">LR No <LrValue link={item.link} /></span>
+              </div>
             </div>
             <button type="button" onClick={onClose} title="Close" className="p-1.5 -m-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:-mt-2 max-md:-mr-2 max-md:flex max-md:items-center max-md:justify-center max-md:text-g700" aria-label="Close"><X size={20} /></button>
           </div>

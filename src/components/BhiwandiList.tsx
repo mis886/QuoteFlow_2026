@@ -1,13 +1,49 @@
 import React from 'react';
-import { Pause } from 'lucide-react';
+import { FileText, Pause } from 'lucide-react';
 import { fmtIST } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import { BhiwandiDO, DoFlow, StepState, TimeState, stepLabel } from '../lib/bhiwandiFlow';
+import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 
 // Bhiwandi list: one row per DO (same look as the Dispatch Board list). On a
 // phone each row stacks into a small card; from md up it is a grid row.
 
-export interface BhiwandiItem { d: BhiwandiDO; flow: DoFlow; time: TimeState }
+// 2026-12-19: `link` = SO no. / invoice / LR (loadDoLinkInfo, loaded after the list; undefined until then).
+export interface BhiwandiItem { d: BhiwandiDO; flow: DoFlow; time: TimeState; link?: DoLinkInfo }
+
+// ── SO / Invoice / LR cells (list + drawer header) ──────────────────────────
+// A small file icon that opens the file in a new tab (never opens the drawer).
+export function FileIcon({ url, title }: { url: string; title: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" title={title} aria-label={title} onClick={e => e.stopPropagation()}
+      onKeyDown={e => e.stopPropagation()}
+      className="inline-flex items-center justify-center text-[#0A5CAD] hover:text-blk shrink-0 align-middle max-md:p-1">
+      <FileText size={13} />
+    </a>
+  );
+}
+const dash = <span className="text-g400">—</span>;
+export const SoValue = ({ link }: { link?: DoLinkInfo }) => link?.soNumber ? <span className="font-mono">{link.soNumber}</span> : dash;
+export const InvoiceValue = ({ link }: { link?: DoLinkInfo }) => {
+  if (!link?.invoiceNumber && !link?.invoiceFile) return dash;
+  return (
+    <span className="inline-flex items-center gap-1 min-w-0">
+      {link.invoiceNumber ? <span className="font-mono break-all">{link.invoiceNumber}</span> : dash}
+      {link.invoiceFile && <FileIcon url={link.invoiceFile.url} title={`Open invoice — ${link.invoiceFile.name}`} />}
+    </span>
+  );
+};
+export const LrValue = ({ link }: { link?: DoLinkInfo }) => {
+  if (link?.lr === 'na') return <span className="text-g500">N/A</span>;
+  const lr = link?.lr;
+  if (!lr || (!lr.lrNumber && !lr.fileUrl)) return dash;
+  return (
+    <span className="inline-flex items-center gap-1 min-w-0">
+      {lr.lrNumber && <span className="font-mono break-all">{lr.lrNumber}</span>}
+      {lr.fileUrl && <FileIcon url={lr.fileUrl} title="Open LR copy" />}
+    </span>
+  );
+};
 
 export const fmtWhen = (iso?: string | null) =>
   iso ? `${fmtIST(new Date(iso), 'dd MMM')}, ${fmtIST(new Date(iso), 'hh:mm a').replace(/^0/, '')}` : '—';
@@ -83,14 +119,16 @@ export function currentStepText(flow: DoFlow): { top: string; title: string } {
 // takes what is left. On a smaller laptop they shrink to their minimums (≈1020px with the 10px gaps),
 // so a 1366px screen with the sidebar open never scrolls sideways. Header and rows use this same
 // GRID + px-3, so every header sits exactly over its column. Long names wrap, never "…".
-const GRID = 'md:grid md:grid-cols-[minmax(40px,50px)_minmax(80px,90px)_minmax(76px,90px)_minmax(72px,90px)_minmax(130px,180px)_minmax(140px,200px)_minmax(110px,160px)_minmax(160px,1fr)_minmax(120px,130px)] md:gap-x-[10px] md:items-center';
+// 2026-12-19: + SO Number (after DO Number), Invoice No and LR (after Transporter); Product /
+// Party / Transporter / Current step minimums trimmed so it still fits a laptop screen.
+const GRID = 'md:grid md:grid-cols-[minmax(32px,50px)_minmax(72px,90px)_minmax(72px,100px)_minmax(68px,90px)_minmax(64px,90px)_minmax(110px,180px)_minmax(110px,200px)_minmax(90px,160px)_minmax(76px,110px)_minmax(64px,100px)_minmax(130px,1fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
 
 export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; now: number; onOpen: (key: string) => void }) {
   return (
     // Phones: no inner scroller — the list grows and the page scrolls (max-md:overflow-visible).
     <div className="thick-scroll flex-1 min-h-0 bg-white border border-g200 rounded-[6px] overflow-auto max-md:overflow-visible max-md:flex-none">
       <div className={`hidden ${GRID} sticky top-0 z-[1] px-3 py-[9px] bg-g100 border-b border-g200 font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase text-g500`}>
-        <div>Sr No</div><div>DO Number</div><div>DO Date</div><div>Lot No</div><div>Product Name</div><div>Party Name</div><div>Transporter Name</div><div>Current step</div><div>Time</div>
+        <div>Sr No</div><div>DO Number</div><div>SO Number</div><div>DO Date</div><div>Lot No</div><div>Product Name</div><div>Party Name</div><div>Transporter Name</div><div>Invoice No</div><div>LR</div><div>Current step</div><div>Time</div>
       </div>
       {items.length === 0 && <div className="text-center text-[12px] text-g400 py-12">No DOs here. Try another pill or tile, or clear the search.</div>}
       {items.map((it, i) => {
@@ -110,6 +148,7 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
               {d.deleted && <span className="md:block text-[10px] font-semibold text-g500">DO deleted</span>}
               <span className="md:hidden font-mono text-[12px] text-g500">{doDateOf(d)}</span>
             </div>
+            <div className="hidden md:block min-w-0 text-[11.5px] text-g700 break-words"><SoValue link={it.link} /></div>
             <div className="hidden md:block font-mono text-[11.5px] text-g700">{doDateOf(d)}</div>
             {/* Lot No + Product Name: one cell spanning both columns, on the row's own column lines
                 (subgrid), with one lot/product pair per DO line — so when a product name wraps, the
@@ -132,6 +171,14 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
             </div>
             <div className="min-w-0 text-[12px] text-g700 leading-snug break-words">
               <span className="md:hidden text-g500">Transporter: </span>{d.transporter || '—'}
+            </div>
+            <div className="hidden md:block min-w-0 text-[11.5px] text-g700"><InvoiceValue link={it.link} /></div>
+            <div className="hidden md:block min-w-0 text-[11.5px] text-g700"><LrValue link={it.link} /></div>
+            {/* Phone: SO No / Invoice No / LR as small lines in the card. */}
+            <div className="md:hidden flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-g700">
+              <span><span className="text-g500">SO No: </span><SoValue link={it.link} /></span>
+              <span className="inline-flex items-center gap-1"><span className="text-g500">Invoice No: </span><InvoiceValue link={it.link} /></span>
+              <span className="inline-flex items-center gap-1"><span className="text-g500">LR: </span><LrValue link={it.link} /></span>
             </div>
             <div className="min-w-0 flex md:flex-col items-center md:items-start gap-2 md:gap-1">
               <div className="min-w-0 flex items-baseline gap-1.5">

@@ -79,6 +79,74 @@ export async function fetchInvoiceForDO(d: Pick<BhiwandiDO, 'orderId' | 'dispatc
   return { status: 'ok', invoiceNumber: e.invoiceNumber, files, updatedBy: e.updatedBy, updatedAt: e.updated_at };
 }
 
+// ── List columns / drawer header (2026-12-19) ───────────────────────────────
+export interface DoLinkInfo {
+  soNumber?: string;                       // orders.so_number (the Dispatch "SO No")
+  invoiceNumber?: string;                  // linked dispatch entry's invoice_number
+  invoiceFile?: { url: string; name: string };
+  lr: 'na' | { lrNumber?: string; fileUrl?: string };   // 'na' = Self Pickup (no LR step)
+}
+const chunks = <T,>(xs: T[], n = 100) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+
+/**
+ * SO no., invoice and LR for every DO on the board, in a few batched queries
+ * (orders + dispatch entries by order id, in chunks of 100). The LR comes from
+ * the godown_steps rows the board already loaded: Step 13 (LR no. + file), or the
+ * old Step 12 file for DOs finished before fd05e8b.
+ */
+export async function loadDoLinkInfo(
+  dos: (Pick<BhiwandiDO, 'key' | 'orderId' | 'dispatchRound'> & { selfPickup: boolean })[],
+  rows: { movement_key: string; step_no: number; status: string; file_path: string | null; lr_number?: string | null }[],
+): Promise<Map<string, DoLinkInfo>> {
+  const orderIds = [...new Set(dos.map(d => d.orderId).filter((x): x is string => !!x))];
+  const soByOrder = new Map<string, string>();
+  const entriesByOrder = new Map<string, DispatchEntry[]>();
+  for (const ids of chunks(orderIds)) {
+    const [o, e] = await Promise.all([
+      supabase.from('orders').select('id, so_number').in('id', ids),
+      supabase.from('dispatch_entries').select('id, order_id, created_by, created_at, invoice_number, invoice_eway_bill_files, invoice_eway_bill_url, invoice_eway_bill_name').in('order_id', ids),
+    ]);
+    if (o.error) throw o.error;
+    if (e.error) throw e.error;
+    for (const r of o.data || []) if (r.so_number) soByOrder.set(r.id, r.so_number);
+    for (const r of e.data || []) {
+      const list = entriesByOrder.get(r.order_id) || [];
+      list.push({
+        id: r.id, orderId: r.order_id, createdBy: r.created_by || undefined, created_at: r.created_at || undefined,
+        invoiceNumber: r.invoice_number || undefined,
+        invoiceEwayBillFiles: Array.isArray(r.invoice_eway_bill_files) ? r.invoice_eway_bill_files : undefined,
+        invoiceEwayBillUrl: r.invoice_eway_bill_url || undefined, invoiceEwayBillName: r.invoice_eway_bill_name || undefined,
+      } as DispatchEntry);
+      entriesByOrder.set(r.order_id, list);
+    }
+  }
+  const rowsByKey = new Map<string, typeof rows>();
+  for (const r of rows) rowsByKey.set(r.movement_key, [...(rowsByKey.get(r.movement_key) || []), r]);
+  const out = new Map<string, DoLinkInfo>();
+  for (const d of dos) {
+    const info: DoLinkInfo = { lr: 'na' };
+    if (d.orderId) {
+      info.soNumber = soByOrder.get(d.orderId);
+      const e = entryForRound(entriesByOrder.get(d.orderId) || [], d.dispatchRound ?? 1);
+      if (e) {
+        info.invoiceNumber = e.invoiceNumber;
+        const f = e.invoiceEwayBillFiles?.find(x => x?.url);
+        info.invoiceFile = f ? { url: f.url, name: f.name } : e.invoiceEwayBillUrl ? { url: e.invoiceEwayBillUrl, name: e.invoiceEwayBillName || 'Invoice / Eway Bill' } : undefined;
+      }
+    }
+    if (!d.selfPickup) {
+      const rs = rowsByKey.get(d.key) || [];
+      const s13 = rs.find(r => r.step_no === S_LR && r.status === 'done');
+      const old12 = rs.find(r => r.step_no === S_LR_CHECK && r.status === 'done' && r.file_path);
+      info.lr = s13
+        ? { lrNumber: s13.lr_number || undefined, fileUrl: s13.file_path ? lrUrl(s13.file_path) : undefined }
+        : old12 ? { fileUrl: lrUrl(old12.file_path!) } : {};
+    }
+    out.set(d.key, info);
+  }
+  return out;
+}
+
 // ── Part 2: LR from Bhiwandi ─────────────────────────────────────────────────
 const extOf = (path: string) => (path.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
 export const bhiwandiLrItem = (doNumber: string, path: string, by: string | null | undefined, at: string | null | undefined, lrNumber?: string | null): DispatchLrFile => ({
