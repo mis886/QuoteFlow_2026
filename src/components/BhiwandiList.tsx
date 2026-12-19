@@ -83,7 +83,7 @@ export function FileLink({ label, files, mono = true }: { label: string; files: 
 
 /**
  * 2026-12-19: the red DO number opens the DO itself in a new tab: the Outward form
- * Stock Movements' Edit opens (same route + ?movementId=). bhiwandi@ (Bhiwandi-only,
+ * Stock Movements' Edit opens (same route + ?movementId=), read-only (&view=1). bhiwandi@ (Bhiwandi-only,
  * can't open that page) gets the DO's PDF instead, view-only. A deleted DO stays plain
  * text. The click never reaches the row, so it doesn't open the drawer.
  */
@@ -102,7 +102,7 @@ export function DoNumberLink({ d, className }: { d: BhiwandiDO; className: strin
     );
   }
   return (
-    <a href={`/stock-movements/new-outward?movementId=${encodeURIComponent(d.movementId)}`} target="_blank" rel="noreferrer"
+    <a href={`/stock-movements/new-outward?movementId=${encodeURIComponent(d.movementId)}&view=1`} target="_blank" rel="noreferrer"
       title={`Open DO ${d.doNumber}`} onClick={stop} onKeyDown={stop} className={cls}>{d.doNumber}</a>
   );
 }

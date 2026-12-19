@@ -823,7 +823,7 @@ export function NewStockOutward() {
   const fromDispatch = !movementId && searchParams.get('fromDispatch') === '1' && !!orderRef;
   // 2026-10-16: `saved` changes after every save from the Board, so the form
   // reloads the entry fresh (edit mode) instead of keeping stale state.
-  const formKey = movementId ? `edit:${movementId}:${searchParams.get('saved') || ''}`
+  const formKey = movementId ? `edit:${movementId}:${searchParams.get('saved') || ''}:${searchParams.get('view') === '1' ? 'view' : ''}`
     : fromDispatch ? `dispatch:${orderRef}:${Number(searchParams.get('round')) || 1}:${searchParams.get('lines') || ''}`
     : 'new';
   useEffect(() => { clearOldOutwardDrafts(); }, []);
@@ -836,6 +836,11 @@ function OutwardForm() {
   const [searchParams] = useSearchParams();
   const movementId = searchParams.get('movementId');
   const isEditing = !!movementId;
+  // 2026-12-19: ?view=1 (the DO number link on /bhiwandi) — the saved DO, read-only:
+  // every field locked (one disabled <fieldset>), no add / remove rows, and only
+  // PDF / JPEG / Back. Loading a saved DO writes nothing, so neither does this view.
+  // Stock Movements' Edit (no view=1) is unchanged.
+  const viewOnly = isEditing && searchParams.get('view') === '1';
 
   // 2026-10-06: opened from the Dispatch board's Step 6 "DO issued ✓".
   const orderRef = searchParams.get('orderRef') || '';
@@ -1188,7 +1193,7 @@ function OutwardForm() {
   // written to stock_movements / stock_lots. Same checks as a DO email: every
   // other DO of this round must be emailed first, and never a second row.
   const issueDirectDelivery = async () => {
-    if (!isDirectDelivery || saving) return;
+    if (viewOnly || !isDirectDelivery || saving) return;
     setSaving(true);
     setError('');
     const remark = [DIRECT_DELIVERY, dispatchRemark.trim()].filter(Boolean).join(' · ');
@@ -1796,6 +1801,7 @@ function OutwardForm() {
   // SAVED — checked against the database, and the form must not hold unsaved
   // Transporter / Fulfilment Type changes.
   const openEmailModal = async () => {
+    if (viewOnly) return;
     if (!movementId) { setError('Please save the outward entry first'); return; }
     setError('');
     const { data: saved, error: loadErr } = await supabase.from('stock_movements')
@@ -1820,7 +1826,7 @@ function OutwardForm() {
   // 2026-10-16: a DO linked to a Board order also completes Dispatch Step 6
   // here (once every DO of the round is emailed).
   const markOutwardEmailSent = async () => {
-    if (!movementId) return;
+    if (viewOnly || !movementId) return;
     const sentAt = new Date().toISOString();
     try {
       const ids = savedIds.length ? savedIds : [movementId];
@@ -1863,6 +1869,7 @@ function OutwardForm() {
   };
 
   const save = async () => {
+    if (viewOnly) return;
     if (!isValid) { setError('Please select a Warehouse (DO Number is generated from it).'); return; }
     if (saveBlock) { setError(''); showToast('err', saveBlock); return; }
     if (!FULFILMENT_TYPES.includes(header.fulfilmentType)) {
@@ -1952,8 +1959,8 @@ function OutwardForm() {
   // 2026-10-16: the order this DO belongs to (header line).
   const headerOrder = rowsOrder || (boardLink ? data.orders.find(o => o.id === orderRef) : undefined);
   // A saved DO linked to a Board order that isn't emailed yet.
-  const awaitingEmail = isEditing && !!linkedOrder && !emailSentAt && !emailResult;
-  const canNewDo = isEditing && boardLink && !!linkedOrder && linesWithoutDo.length > 0
+  const awaitingEmail = isEditing && !viewOnly && !!linkedOrder && !emailSentAt && !emailResult;
+  const canNewDo = isEditing && !viewOnly && boardLink && !!linkedOrder && linesWithoutDo.length > 0
     && canActOnDispatchBoard(user?.email) && !isReadOnlyUser;
   const cellInput = 'w-full font-sans text-[12.5px] text-blk bg-white border border-g300 rounded-[3px] px-[7px] py-[6px] outline-none focus:border-red-mrt focus:ring-[2px] focus:ring-red-lt';
   const cellLocked = `${cellInput} bg-g100 text-g600 cursor-not-allowed`;
@@ -1968,10 +1975,13 @@ function OutwardForm() {
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">{boardLink ? 'Dispatch · Step 06 · Issue DO' : 'Stock Movements Module'}</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">
-              {isEditing ? <>Edit <em className="italic text-red-mrt">Outward Entry</em></> : <>Log <em className="italic text-red-mrt">New Outward</em></>}
+              {viewOnly ? <>View <em className="italic text-red-mrt">Outward Entry</em></>
+                : isEditing ? <>Edit <em className="italic text-red-mrt">Outward Entry</em></> : <>Log <em className="italic text-red-mrt">New Outward</em></>}
+              {viewOnly && <span className="ml-2 align-middle font-sans not-italic text-[10.5px] font-semibold tracking-normal text-g600 bg-g100 border border-g200 rounded px-1.5 py-[2px]">View only</span>}
             </h1>
             <p className="text-xs text-g500 mt-1 font-light">
-              {isEditing ? 'Update a previously logged Delivery Order stock outward.' : 'Record a Delivery Order stock outward — one warehouse, one or more products.'}
+              {viewOnly ? 'A saved Delivery Order stock outward — nothing can be changed here.'
+                : isEditing ? 'Update a previously logged Delivery Order stock outward.' : 'Record a Delivery Order stock outward — one warehouse, one or more products.'}
             </p>
             {(boardLink || linkedOrder) && headerOrder && (
               <p className="text-[12px] text-blk mt-1 font-semibold">
@@ -1988,7 +1998,7 @@ function OutwardForm() {
           </div>
         )}
         {/* Opened from the Board after Step 6 was undone — the DO was already emailed once. */}
-        {boardLink && isEditing && !!linkedOrder && !!emailSentAt && !emailResult && (
+        {boardLink && isEditing && !viewOnly && !!linkedOrder && !!emailSentAt && !emailResult && (
           <div className="mt-3 border border-amber-300 bg-amber-50 text-amber-800 rounded-[4px] px-3 py-2 text-[12.5px] font-semibold">
             DO {header.doNumber || '—'} was emailed {fmtIST(new Date(emailSentAt), 'dd-MMM-yyyy hh:mm a')}. Click Email to Client again to complete Step 6.
           </div>
@@ -2015,6 +2025,7 @@ function OutwardForm() {
       </div>
 
       <div className="px-6 pb-7 pt-[14px] flex-1 overflow-y-auto">
+        <fieldset disabled={viewOnly} className="min-w-0 m-0 p-0 border-0">
         <div className="flex flex-col gap-[14px]">
           <div className={cardCls}>
             <div className={sectionHeaderCls}>DO Details</div>
@@ -2203,18 +2214,20 @@ function OutwardForm() {
                         </td>
                         <td className="px-[5px] py-[9px] w-[28px] whitespace-nowrap">
                           {/* 2026-11-21: another lot for the SAME order line, in a new row right under this one. */}
-                          {rowsOrder && l.orderLineSeq != null && rowsOrder.items.some(i => i.seq === l.orderLineSeq) && (
+                          {!viewOnly && rowsOrder && l.orderLineSeq != null && rowsOrder.items.some(i => i.seq === l.orderLineSeq) && (
                             <button type="button" onClick={() => addLotRowAfter(l)}
                               title={`Add another lot for ${orderLineLabel(rowsOrder, l.orderLineSeq)}`}
                               className="mr-1 px-1.5 py-[1px] rounded-[3px] border border-g200 text-[10.5px] font-semibold text-g600 hover:text-blk hover:border-g400">
                               + Lot
                             </button>
                           )}
+                          {!viewOnly && (
                           <button type="button" onClick={() => removeLine(l.key)} disabled={lines.length <= 1}
                             title={lines.length <= 1 ? 'A DO needs at least one product' : 'Remove this product'}
                             className="p-1 text-g400 hover:text-red-mrt disabled:opacity-30 disabled:cursor-not-allowed">
                             <X size={14} />
                           </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -2223,10 +2236,10 @@ function OutwardForm() {
               </table>
             </div>
             <div className="flex items-center gap-4 mt-3">
-              <Button size="sm" variant="secondary" onClick={addLine}><Plus size={12} className="mr-1 inline" /> Add product</Button>
+              {!viewOnly && <Button size="sm" variant="secondary" onClick={addLine}><Plus size={12} className="mr-1 inline" /> Add product</Button>}
               {/* 2026-11-03: which order line the new row is for — also one
                   already on the DO (same product from another lot). */}
-              {rowsOrder && (
+              {rowsOrder && !viewOnly && (
                 <label className="flex items-center gap-2 text-[11.5px] text-g600">
                   for
                   <select className="font-sans text-[12px] text-blk bg-white border border-g300 rounded-[3px] px-[6px] py-[4px] outline-none focus:border-red-mrt"
@@ -2313,9 +2326,26 @@ function OutwardForm() {
           </div>
           </>)}
         </div>
+        </fieldset>
       </div>
 
-      {isDirectDelivery ? (
+      {viewOnly ? (
+      // 2026-12-19: view=1 — only PDF, JPEG and Back.
+      <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0">
+        <button type="button" onClick={handleGeneratePDF}
+          className="bg-g700 text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-blk disabled:opacity-50 flex items-center gap-2">
+          <svg viewBox="0 0 16 16" width="12" height="12" className="fill-current"><path d="M4 2v12h8V6l-4-4H4zm1 1h2v3h2V3h1.172L11 3.828V13H5V3zm2 6v3h2v-3H7z" /></svg>
+          PDF
+        </button>
+        <button type="button" onClick={handleGenerateJPEG} disabled={jpegBusy}
+          className="bg-blue-600 text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2">
+          {jpegBusy ? <Loader2 size={12} className="animate-spin" /> : <ImageIcon size={12} />}
+          {jpegBusy ? 'JPEG…' : 'JPEG'}
+        </button>
+        <Button variant="secondary" onClick={goBack}>Back</Button>
+        {error && <div className="ml-4 text-red-mrt text-[11px] font-bold max-w-[420px]">{error}</div>}
+      </div>
+      ) : isDirectDelivery ? (
       // 2026-11-13: Direct Delivery — the one button.
       <div className="flex items-center gap-2 p-[14px_20px] bg-g100 border-t border-g200 sticky bottom-0">
         <Button variant="primary" onClick={issueDirectDelivery} disabled={saving}>
