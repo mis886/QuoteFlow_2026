@@ -159,7 +159,7 @@ export async function loadDoLinkInfo(
       const old12 = rs.find(r => r.step_no === S_LR_CHECK && r.status === 'done' && r.file_path);
       info.lr = s13
         ? { lrNumber: s13.lr_number || undefined, fileUrl: s13.file_path ? lrUrl(s13.file_path) : undefined }
-        : old12 ? { fileUrl: lrUrl(old12.file_path!) } : {};
+        : old12 ? { lrNumber: old12.lr_number || undefined, fileUrl: lrUrl(old12.file_path!) } : {};
     }
     out.set(d.key, info);
   }
@@ -213,6 +213,29 @@ export async function linkBhiwandiLr(d: BhiwandiDO, filePath: string, by: string
   if (!e) return 'no_entry';
   const added = await appendLrs(e, entries, [bhiwandiLrItem(d.doNumber, filePath, by, at, lrNumber)], by);
   return added.length ? 'added' : 'already';
+}
+
+/**
+ * 2026-12-19: after the LR No was added / fixed in Bhiwandi, sets lr_number on the
+ * matching Bhiwandi item (same url) in the DO's entry lr_files, so Dispatch shows
+ * "LR No …" too. Nothing there yet = nothing to do (the sync adds it later, with
+ * the number). updated_at / updated_by are left alone, as in append_dispatch_entry_lr.
+ */
+export async function setBhiwandiLrNumber(d: Pick<BhiwandiDO, 'orderId' | 'dispatchRound'>, filePath: string, lrNumber: string): Promise<boolean> {
+  if (!d.orderId) return false;
+  const entries = await orderEntries(d.orderId);
+  const e = entryForRound(entries, d.dispatchRound ?? 1);
+  if (!e?.lrFiles?.length) return false;
+  const url = lrUrl(filePath);
+  if (!e.lrFiles.some(f => isBhiwandiLr(f) && f.url === url && f.lr_number !== lrNumber)) return false;
+  // Re-read just before writing, so a file the office added a moment ago is not lost.
+  const { data: cur, error: rErr } = await supabase.from('dispatch_entries').select('lr_files').eq('id', e.id).maybeSingle();
+  if (rErr) throw rErr;
+  const files: DispatchLrFile[] = Array.isArray(cur?.lr_files) ? cur!.lr_files : [];
+  const next = files.map(f => (isBhiwandiLr(f) && f.url === url ? { ...f, lr_number: lrNumber } : f));
+  const { error } = await supabase.from('dispatch_entries').update({ lr_files: next }).eq('id', e.id);
+  if (error) throw error;
+  return true;
 }
 
 /**

@@ -6,9 +6,9 @@ import { normalizeSearchText } from '../lib/utils';
 import {
   BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf, isSelfPickupDO, stepsFor, type Checklist,
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
-  timeState, undoLastStep, uploadLr, S_LR,
+  timeState, undoLastStep, uploadLr, saveLrNumber, S_LR,
 } from '../lib/bhiwandiFlow';
-import { linkBhiwandiLr, loadDoLinkInfo, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
+import { linkBhiwandiLr, loadDoLinkInfo, setBhiwandiLrNumber, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import { BhiwandiTiles, TileCount, TileKey } from '../components/BhiwandiTiles';
 import { BhiwandiItem, BhiwandiList } from '../components/BhiwandiList';
 import { BhiwandiDrawer } from '../components/BhiwandiDrawer';
@@ -175,6 +175,19 @@ export function Bhiwandi() {
     if (!openItem || !canAct) return;
     await markStockAvailable(openItem.d, { by, remark });
   });
+  // 2026-12-19: add / fix the LR No on the LR step that holds the file (Step 13, or old Step 12).
+  // Then the same number onto the Dispatch entry's Bhiwandi LR item; a failure there only warns.
+  const onSaveLrNumber = async (stepNo: number, value: string) => {
+    let linkWarning = '';
+    const ok = await run(async () => {
+      if (!openItem || !canAct) return;
+      const res = await saveLrNumber(openItem.d, stepNo, value);
+      try { await setBhiwandiLrNumber(openItem.d, res.filePath, res.next); }
+      catch (e: any) { linkWarning = `LR No saved — but Dispatch was not updated (${e?.message || 'check your connection'}).`; }
+    });
+    if (ok && linkWarning) setActionError(linkWarning);
+    return ok;
+  };
   // The drawer asks "Undo Step X …?" first and passes that step, so a stale screen can't undo a different one.
   const onUndo = (stepNo: number) => run(async () => {
     if (!openItem || !canAct) return;
@@ -260,7 +273,7 @@ export function Bhiwandi() {
 
       {openItem && (
         <BhiwandiDrawer item={openItem} now={now} roster={data.roster} canAct={canAct} canDelete={canDelete} busy={busy} error={actionError}
-          onComplete={onComplete} onStockAvailable={onStockAvailable} onUndo={onUndo} onRemove={onRemove} onClose={closeDrawer} />
+          onComplete={onComplete} onStockAvailable={onStockAvailable} onUndo={onUndo} onRemove={onRemove} onSaveLrNumber={onSaveLrNumber} onClose={closeDrawer} />
       )}
     </div>
   );

@@ -574,6 +574,30 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
       ...(isChecklistStep ? { checklist: opts.checklist ?? {} } : {}) });
 }
 
+/**
+ * 2026-12-19: add / fix the LR number on the LR step that holds the LR file (new
+ * Step 13, or the old Step 12 of DOs finished before fd05e8b). Writes only
+ * lr_number on that row — status, done_at and done_by stay as they are.
+ * Returns the old and new number plus the file path (for the Dispatch side).
+ */
+export async function saveLrNumber(d: BhiwandiDO, stepNo: number, lrNumber: string): Promise<{ old: string | null; next: string; filePath: string }> {
+  const next = lrNumber.trim();
+  if (!next) throw new Error('Enter the LR number.');
+  if (stepNo !== S_LR && stepNo !== S_LR_CHECK) throw new Error('The LR number goes on the LR step.');
+  const rows = await freshRows(d.key);
+  const row = rows.find(r => r.step_no === stepNo && !!r.file_path);
+  if (!row) throw new Error(STALE_MSG);
+  const old = row.lr_number?.trim() || null;
+  if (old === next) return { old, next, filePath: row.file_path! };
+  const { data, error } = await supabase.from('godown_steps').update({ lr_number: next })
+    .eq('movement_key', d.key).eq('step_no', stepNo).not('file_path', 'is', null).is('removed_at', null).select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error(STALE_MSG);
+  void log(d, old ? `LR No changed: ${old} → ${next}` : `LR No added: — → ${next}`,
+    { lr_number: old }, { lr_number: next, step: stepNo });
+  return { old, next, filePath: row.file_path! };
+}
+
 /** On hold → stock is now available: Step 1 becomes Yes, Step 3 starts. */
 export async function markStockAvailable(d: BhiwandiDO, opts: { by: string; remark?: string }) {
   const rows = await freshRows(d.key);

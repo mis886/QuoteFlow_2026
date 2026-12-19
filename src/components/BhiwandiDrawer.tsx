@@ -105,7 +105,53 @@ function StepIcon({ s, late }: { s: StepView; late: boolean }) {
   return <span className="w-[18px] h-[18px] rounded-full border-2 border-g300 bg-white inline-block" />;
 }
 
-export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, error, onComplete, onStockAvailable, onUndo, onRemove, onClose }: {
+// 2026-12-19: LR No on the settled LR step that holds the LR file. Empty → input + Save;
+// set → the number with ✎ to change it. Saves only lr_number (never status / done_at / done_by).
+function LrNumberEdit({ value, disabled, tip, onSave }: { value: string | null | undefined; disabled: boolean; tip?: string; onSave: (v: string) => Promise<boolean> }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(value || '');
+  const [err, setErr] = useState('');
+  useEffect(() => { setText(value || ''); setEditing(false); setErr(''); }, [value]);
+  const save = async () => {
+    const v = text.trim();
+    if (!v) { setErr('Enter the LR number.'); return; }
+    if (v === (value || '').trim()) { setEditing(false); return; }
+    setErr('');
+    if (await onSave(v)) setEditing(false);
+  };
+  if (value && !editing) {
+    return (
+      <div className="text-[11px] text-blk mt-0.5 max-md:text-[12.5px] flex items-center gap-1.5">
+        LR No <span className="font-mono font-semibold">{value}</span>
+        {!disabled && (
+          <button type="button" title="Change LR number" aria-label="Change LR number" onClick={() => setEditing(true)}
+            className="text-g500 hover:text-blk text-[12px] leading-none px-1 max-md:p-2">✎</button>
+        )}
+      </div>
+    );
+  }
+  if (!value && disabled) return null;
+  return (
+    <div className="mt-1.5" title={tip}>
+      <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">LR No</span>
+      <div className="flex items-center gap-2">
+        <input type="text" value={text} placeholder="Enter LR number" disabled={disabled} autoFocus={editing}
+          onChange={e => { setText(e.target.value); setErr(''); }}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void save(); } if (e.key === 'Escape' && editing) { e.stopPropagation(); setEditing(false); setText(value || ''); } }}
+          className="flex-1 min-w-0 border border-g300 rounded-[5px] px-2 py-[6px] text-[12px] font-mono outline-none focus:border-red-mrt max-md:text-[16px] max-md:py-[9px]" />
+        <button type="button" disabled={disabled} onClick={() => void save()}
+          className="text-[12px] font-semibold rounded-[5px] px-3 py-[6px] bg-blk text-white hover:bg-dark disabled:opacity-50 max-md:py-[10px]">Save</button>
+        {editing && (
+          <button type="button" onClick={() => { setEditing(false); setText(value || ''); setErr(''); }}
+            className="text-[12px] text-g600 hover:text-blk px-1">Cancel</button>
+        )}
+      </div>
+      {err && <div className="text-[11px] text-[#9A0000] mt-1">{err}</div>}
+    </div>
+  );
+}
+
+export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, error, onComplete, onStockAvailable, onUndo, onRemove, onSaveLrNumber, onClose }: {
   item: BhiwandiItem;
   now: number;
   roster: TeamMember[];
@@ -118,6 +164,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   onStockAvailable: (remark: string) => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
   onRemove: (reason: string) => Promise<boolean>;
+  onSaveLrNumber: (stepNo: number, lrNumber: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const { d, flow } = item;
@@ -365,7 +412,9 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                         Not OK{s.row?.done_by ? ` by ${doerLabel(s.row.done_by, roster)}` : ''}, {fmtWhen(s.row?.done_at)}{s.row?.remark ? ` — “${s.row.remark}”` : ''}. Sort it out with the transporter, tick all 5 and press OK.
                       </div>
                     )}
-                    {settled && s.row?.lr_number && <div className="text-[11px] text-blk mt-0.5 max-md:text-[12.5px]">LR No <span className="font-mono font-semibold">{s.row.lr_number}</span></div>}
+                    {settled && s.row?.file_path && (s.def.no === S_LR || s.def.no === S_LR_CHECK)
+                      ? <LrNumberEdit value={s.row.lr_number} disabled={off} tip={tip} onSave={v => onSaveLrNumber(s.def.no, v)} />
+                      : settled && s.row?.lr_number && <div className="text-[11px] text-blk mt-0.5 max-md:text-[12.5px]">LR No <span className="font-mono font-semibold">{s.row.lr_number}</span></div>}
                     {settled && s.row?.file_path && (
                       <div className="mt-1.5"><SavedThumb path={s.row.file_path} label="LR copy" /></div>
                     )}
