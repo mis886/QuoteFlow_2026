@@ -5,7 +5,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { fetchInvoiceForDO, type DoInvoice } from '../lib/bhiwandiDispatchLink';
 import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_LR, S_LR_CHECK, StepNo, StepOutcome, StepView, checklistAllOk, checklistItemsFor, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
-import { BhiwandiItem, BhiwandiTimeBar, InvoiceValue, LrValue, SoValue, fmtWhen } from './BhiwandiList';
+import { BhiwandiItem, BhiwandiTimeBar, DoNumberLink, InvoiceValue, LrValue, SoValue, fmtWhen } from './BhiwandiList';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
 
@@ -340,7 +340,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-[14px] font-bold text-red-mrt">{d.doNumber}</span>
+                <DoNumberLink d={d} className="font-mono text-[14px] font-bold text-red-mrt" />
                 {d.warehouse && <span className="font-mono text-[10.5px] text-g500">{d.warehouse}</span>}
                 {d.deleted && <span className="text-[10.5px] font-semibold text-g500 bg-g100 rounded px-1.5">DO deleted</span>}
               </div>

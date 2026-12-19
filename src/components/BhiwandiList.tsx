@@ -5,6 +5,8 @@ import { fmtIST } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import { BhiwandiDO, DoFlow, StepState, TimeState, stepLabel } from '../lib/bhiwandiFlow';
 import { invoiceLinks, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
+import { openOutwardDoPdf } from '../lib/outwardDoView';
+import { useAppStore } from '../store';
 
 // Bhiwandi list: one row per DO (same look as the Dispatch Board list). On a
 // phone each row stacks into a small card; from md up it is a grid row.
@@ -76,6 +78,32 @@ export function FileLink({ label, files, mono = true }: { label: string; files: 
         document.body,
       )}
     </>
+  );
+}
+
+/**
+ * 2026-12-19: the red DO number opens the DO itself in a new tab: the Outward form
+ * Stock Movements' Edit opens (same route + ?movementId=). bhiwandi@ (Bhiwandi-only,
+ * can't open that page) gets the DO's PDF instead, view-only. A deleted DO stays plain
+ * text. The click never reaches the row, so it doesn't open the drawer.
+ */
+export function DoNumberLink({ d, className }: { d: BhiwandiDO; className: string }) {
+  const { isBhiwandiOnly, data } = useAppStore();
+  if (d.deleted || !d.movementId) return <span className={className} title="DO deleted">{d.doNumber}</span>;
+  const cls = `${className} underline-offset-2 hover:underline cursor-pointer`;
+  if (isBhiwandiOnly) {
+    return (
+      <a href="#" title={`Open DO ${d.doNumber} (PDF)`} onKeyDown={stop} className={cls}
+        onClick={e => {
+          e.preventDefault();
+          e.stopPropagation();
+          void openOutwardDoPdf(d.doNumber, { customers: data.customers, settings: data.settings, signatories: data.signatories, units: data.units });
+        }}>{d.doNumber}</a>
+    );
+  }
+  return (
+    <a href={`/stock-movements/new-outward?movementId=${encodeURIComponent(d.movementId)}`} target="_blank" rel="noreferrer"
+      title={`Open DO ${d.doNumber}`} onClick={stop} onKeyDown={stop} className={cls}>{d.doNumber}</a>
   );
 }
 
@@ -203,7 +231,7 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
             className={`${GRID} flex flex-col gap-1.5 px-3 py-[10px] border-b border-g200 last:border-b-0 hover:bg-g100 focus:bg-g100 focus:outline-none cursor-pointer transition-colors ${d.deleted ? 'opacity-50' : ''}`}>
             <div className="hidden md:block min-w-0 text-[11.5px] text-g700 break-words"><SoValue link={it.link} /></div>
             <div className="flex items-baseline justify-between gap-2 md:block min-w-0">
-              <span className="font-mono text-[12.5px] font-bold text-red-mrt">{d.doNumber}</span>
+              <DoNumberLink d={d} className="font-mono text-[12.5px] font-bold text-red-mrt" />
               {d.deleted && <span className="md:block text-[10px] font-semibold text-g500">DO deleted</span>}
               <span className="md:hidden font-mono text-[12px] text-g500">{doDateOf(d)}</span>
             </div>

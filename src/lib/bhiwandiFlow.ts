@@ -180,6 +180,9 @@ export interface BhiwandiDO {
   // undefined = an old / manual DO with no order.
   orderId?: string;
   dispatchRound?: number;
+  // 2026-12-19: id of the DO's line-1 stock_movements row — the row Stock Movements' Edit
+  // opens (/stock-movements/new-outward?movementId=…). undefined for a deleted DO.
+  movementId?: string;
 }
 
 // ── Self Pickup / Delivery split (2026-12-02) ──────────────────────────────
@@ -345,6 +348,7 @@ function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
       fulfilmentType: (r.fulfilment_type || '').trim(), deleted: false,
       orderId: r.order_id ? String(r.order_id) : undefined,
       dispatchRound: r.order_id ? (Number(r.dispatch_round) || 1) : undefined,
+      movementId: r.id != null ? String(r.id) : undefined,
     });
   }
   return out;
