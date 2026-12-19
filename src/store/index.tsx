@@ -5,7 +5,7 @@ import { fetchAllRows } from '../lib/fetchAll';
 import { uploadToS3 } from '../lib/s3';
 import { fetchLabelledEmails, fetchEmailAttachments } from '../lib/gmail';
 import { setDoerPasswordRpc } from '../lib/doerAuth';
-import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY } from '../lib/utils';
+import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, setIdFloors, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY } from '../lib/utils';
 
 // Minimal self-contained error toast for store-level refusals, so a blocked
 // write is visible even from a caller that doesn't surface the error.
@@ -263,6 +263,13 @@ async function allColumnValues(table: string, column: string): Promise<string[]>
   return data.map((r: any) => r[column]);
 }
 
+// 2026-12-19: id_counters → generateId's floors (numbers only go up, see utils.ts).
+// A failed read just leaves the old floors; the DB trigger still refuses a reused number.
+async function refreshIdFloors(): Promise<void> {
+  const { data, error } = await supabase.from('id_counters').select('series, last_no');
+  if (!error && data) setIdFloors(data as { series: string; last_no: number }[]);
+}
+
 // generateId() computes "next" as (max existing number + 1) from whatever's
 // in local React state — if two tabs/people insert within the same window,
 // before either's state has refreshed with the other's save, they compute
@@ -301,7 +308,9 @@ async function insertWithIdRetry<T extends { id: string }>(
     if (!isIdCollision || attempt === maxAttempts - 1) {
       return { error, finalRecord: current };
     }
-    const freshIds = await fetchExistingIds();
+    // 2026-12-19: the clash can also be the DB refusing a number that was already given
+    // out (deleted since) — re-read the counters too, so the next try is above them.
+    const [freshIds] = await Promise.all([fetchExistingIds(), refreshIdFloors()]);
     const newId = generateId(idPrefix, freshIds);
     current = { ...current, id: newId } as T;
   }
@@ -931,6 +940,8 @@ const mapEnquiryToDB = (e: any) => {
         fetchAllRows(() => supabase.from('team_roster').select('email, role, display_name, active, aliases, has_password').order('display_name').order('email').order('role')),
         fetchAllRows(() => supabase.from('dispatch_entries').select('*').order('created_at', { ascending: false }).order('id')),
         fetchAllRows(() => supabase.from('tickets').select('*').order('created_at', { ascending: false }).order('id')),
+        // 2026-12-19: before the lists are set, so the forms' first generateId() sees the counters.
+        refreshIdFloors(),
       ]);
 
       setData({

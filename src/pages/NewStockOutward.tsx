@@ -360,14 +360,20 @@ const DO_NUMBER_START: Record<string, number> = {
 async function generateNextDoNumber(warehouse: string): Promise<string> {
   const prefix = DO_NUMBER_PREFIX[warehouse];
   if (!prefix) return '';
-  const { data } = await fetchAllRows(() => supabase
-    .from('stock_movements')
-    .select('do_number')
-    .eq('type', 'outward')
-    .ilike('do_number', `${prefix}-%`)
-    .order('id'));
+  // 2026-12-19: numbers only go up — id_counters 'DO-<prefix>' is the last DO number handed
+  // out (a DB trigger refuses any new DO number not above it), so a deleted DO's number is
+  // never given out again. The saved DOs are still read in case the counter can't be.
+  const [{ data }, counter] = await Promise.all([
+    fetchAllRows(() => supabase
+      .from('stock_movements')
+      .select('do_number')
+      .eq('type', 'outward')
+      .ilike('do_number', `${prefix}-%`)
+      .order('id')),
+    supabase.from('id_counters').select('last_no').eq('series', `DO-${prefix}`).maybeSingle(),
+  ]);
   const pattern = new RegExp(`^${prefix}-(\\d{4})$`);
-  let max = 0;
+  let max = Number(counter.data?.last_no) || 0;
   for (const row of (data ?? []) as { do_number: string | null }[]) {
     const match = pattern.exec(row.do_number || '');
     if (match) {

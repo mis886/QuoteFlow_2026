@@ -1348,9 +1348,18 @@ export function doerLabel(value: string | null | undefined, roster: TeamMember[]
   return match?.display_name || value;
 }
 
+// 2026-12-19: numbers only go up. id_counters (DB) holds the last number handed out per
+// series (ORD, HTP, ENQ, DSP, TKT); a DB trigger refuses any number not above it, so a
+// deleted number is never given out again. The app keeps a copy here (loaded with the data
+// and re-read before a retry) so the number it shows and tries first is already right.
+const idFloors: Record<string, number> = {};
+export function setIdFloors(rows: { series: string; last_no: number }[]) {
+  for (const r of rows) idFloors[r.series] = Number(r.last_no) || 0;
+}
+
 export const generateId = (prefix: string, existingIds: (string | undefined | null)[]) => {
   const yr = new Date().getFullYear();
-  let maxNum = 0;
+  let maxNum = idFloors[prefix] ?? 0;
   for (const id of existingIds) {
     if (!id) continue;
     const match = id.match(new RegExp(`${prefix}-\\d+-(\\d+)`));
