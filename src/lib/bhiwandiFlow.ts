@@ -11,6 +11,7 @@
 import { supabase } from './supabase';
 import { fetchAllRows } from './fetchAll';
 import { logActivity } from './activityLog';
+import { findReplacedDOs } from './bhiwandiReplaced';
 
 // ── Settings ────────────────────────────────────────────────────────────────
 /** Only DOs emailed on/after this go into the module (start fresh, no import). */
@@ -159,6 +160,9 @@ export interface GodownStepRow {
   removed_at?: string | null;
   removed_by?: string | null;
   removed_reason?: string | null;
+  // 2026-12-19: stock_movements ids of the DO's lines when these rows were made (DB trigger
+  // fills it on insert). A DO whose current ids share none of them is a NEW DO with a reused number.
+  movement_ids?: string[];
 }
 const isSettled = (r?: GodownStepRow) => !!r && !!r.done_at && (r.status === 'done' || r.status === 'no' || r.status === 'not_ok');
 
@@ -183,6 +187,8 @@ export interface BhiwandiDO {
   // 2026-12-19: id of the DO's line-1 stock_movements row — the row Stock Movements' Edit
   // opens (/stock-movements/new-outward?movementId=…). undefined for a deleted DO.
   movementId?: string;
+  // 2026-12-19: ids of ALL the DO's stock_movements lines (empty for a deleted DO).
+  movementIds: string[];
 }
 
 // ── Self Pickup / Delivery split (2026-12-02) ──────────────────────────────
@@ -338,6 +344,7 @@ function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
     if (have) {
       have.lines.push(line);
       have.barrels += barrels;
+      if (r.id != null) have.movementIds.push(String(r.id));
       if (r.email_sent_at && (!have.emailSentAt || r.email_sent_at > have.emailSentAt)) have.emailSentAt = r.email_sent_at;
       continue;
     }
@@ -349,6 +356,7 @@ function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
       orderId: r.order_id ? String(r.order_id) : undefined,
       dispatchRound: r.order_id ? (Number(r.dispatch_round) || 1) : undefined,
       movementId: r.id != null ? String(r.id) : undefined,
+      movementIds: r.id != null ? [String(r.id)] : [],
     });
   }
   return out;
@@ -391,6 +399,26 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
   for (const [k, d] of dos) if (!isBhiwandiVisible(d.party, d.emailSentAt)) dos.delete(k);
 
   let rows = firstRows;
+
+  // 2026-12-19: a NEW DO that reuses an old DO number (see bhiwandiReplaced.ts): its old
+  // rows are archived (godown_steps_archive) and it starts fresh at Step 1 below.
+  // A removed DO NOT re-emailed stays hidden, as before.
+  const replaced = findReplacedDOs(dos.values(), rows);
+  if (replaced.length) {
+    for (const { d, ids, oldMovementIds, why } of replaced) {
+      // Archives exactly these rows (never a fresh Step 1 someone else just started).
+      const { data: n, error } = await supabase.rpc('archive_godown_steps', { p_ids: ids, p_reason: 'replaced by new DO', p_actor: null });
+      if (error) throw new Error(`Could not archive the old Bhiwandi rows of DO ${d.doNumber}: ${error.message}`);
+      if (Number(n) > 0) void logActivity({
+        module: 'godown_steps', recordId: d.doNumber,
+        recordLabel: `Bhiwandi · DO ${d.doNumber} is a new DO (old one removed/deleted) — started fresh`, action: 'update',
+        before: { old_rows: Number(n), old_movement_ids: oldMovementIds },
+        after: { started_fresh: true, movement_ids: d.movementIds, reason: why },
+      });
+    }
+    rows = await loadRows();
+  }
+
   // Every DO that already has rows — including removed ones — is never started again.
   const started = new Set(rows.map(r => r.movement_key));
   const toStart = [...dos.values()].filter(d => !started.has(d.key) && d.emailSentAt)
@@ -436,7 +464,7 @@ export async function loadBhiwandi(): Promise<{ dos: BhiwandiDO[]; rows: GodownS
   for (const k of missing) {
     if (dos.has(k)) continue;
     const r = rows.find(x => x.movement_key === k);
-    dos.set(k, { key: k, doNumber: r?.do_number || k, warehouse: '', party: '—', transporter: '', lines: [], barrels: 0, fulfilmentType: '', deleted: true });
+    dos.set(k, { key: k, doNumber: r?.do_number || k, warehouse: '', party: '—', transporter: '', lines: [], barrels: 0, fulfilmentType: '', deleted: true, movementIds: [] });
   }
 
   // 2026-12-16: Self Pickup DOs that reached the LR step (now Step 12) before the "no LR
