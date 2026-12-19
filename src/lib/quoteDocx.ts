@@ -4,7 +4,7 @@ import {
   convertInchesToTwip, HeadingLevel, UnderlineType,
 } from 'docx';
 import type { Quote, Order, Customer, AppSettings, CompanyUnit, BankAccount } from './types';
-import { formatINR, mainOffice, resolveAdjustments, maxItemGstRate, fmtDate as utilFmtDate, getNegotiationExportTables } from './utils';
+import { formatINR, mainOffice, resolveAdjustments, maxItemGstRate, fmtDate as utilFmtDate, getNegotiationExportTables, loadingChargesFor } from './utils';
 import { lineItemPrintName } from './lineItemProducts';
 
 // ── colour palette (mirrors PDF)
@@ -475,6 +475,8 @@ export async function downloadPIDOCX(
   const termsLines: string[] = [
     ...(order.terms ? order.terms.split('\n').filter(Boolean) : ['Payment: Balance before dispatch.', 'Delivery as per schedule.']),
     ...(order.inco ? [`Delivery: ${order.inco}`] : []),
+    // 2026-12-19: Loading Charges from the order's fulfilment type (same as the PI PDF).
+    ...(loadingChargesFor(order.fulfillmentType) ? [`Loading Charges: ${loadingChargesFor(order.fulfillmentType)}`] : []),
   ];
 
   const poDateShort = order.poDate ? fmtShort(order.poDate) : '—';

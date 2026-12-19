@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Customer, Quote, Order, AppSettings, CompanyUnit, BankAccount, OutwardDO } from './types';
-import { formatINR, mainOffice, resolveAdjustments, maxItemGstRate, fmtDate, getNegotiationExportTables, outwardDoLines, type ResolvedAdjustment } from './utils';
+import { formatINR, mainOffice, resolveAdjustments, maxItemGstRate, fmtDate, getNegotiationExportTables, outwardDoLines, loadingChargesFor, type ResolvedAdjustment } from './utils';
 import { lineItemPrintName, doLinePrintName } from './lineItemProducts';
 import { supabase } from './supabase';
 
@@ -858,6 +858,13 @@ export function generatePIPDF(
   if (order.inco) {
     doc.text('• Delivery: ' + order.inco, termsX, yTerms); yTerms += 4.5;
   }
+  // 2026-12-19: Loading Charges from the order's fulfilment type (left out when it is not set).
+  const piLoading = loadingChargesFor(order.fulfillmentType);
+  if (piLoading) {
+    (doc.splitTextToSize('• Loading Charges: ' + piLoading, halfW) as string[]).forEach((l) => {
+      doc.text(l, termsX, yTerms); yTerms += 4.5;
+    });
+  }
 
   // Draw a visible bordered rectangle around each side so banking/terms read as a structured box
   const boxTop = headingY - 4;
@@ -1193,6 +1200,8 @@ export async function generateOutwardPDF(
     const infoFields: [string, string][] = [
       ['Transporter: ', transporterDisplay],
       ['Fulfilment Type: ', fulfilmentTypeDisplay],
+      // 2026-12-19: Loading Charges from the fulfilment type (left out when it is not set).
+      ...(loadingChargesFor(movement.fulfilmentType) ? [['Loading Charges: ', loadingChargesFor(movement.fulfilmentType)] as [string, string]] : []),
     ];
     infoFields.forEach(([label, value]) => {
       doc.text(label, mx, y);
