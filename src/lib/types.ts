@@ -565,6 +565,16 @@ export interface DataStore {
 // is shown as "Direct Vehicle" (code unchanged).
 export type DispatchFulfillmentType = 'self_pickup' | 'delivery' | 'portal' | 'direct_transporter' | 'warehouse_transfer';
 
+/** One LR file on a dispatch entry (dispatch_entries.lr_files). The extra keys are only on LRs from Bhiwandi. */
+export interface DispatchLrFile {
+  url: string;
+  name: string;
+  source?: 'bhiwandi';
+  do_number?: string;   // the Bhiwandi DO it came from
+  by?: string;          // login that completed Bhiwandi Step 12
+  at?: string;          // when (ISO)
+}
+
 export interface DispatchEntry {
   id: string;
   orderId: string;
@@ -644,7 +654,10 @@ export interface DispatchEntry {
   lrUrl?: string;
   lrName?: string;
   // 2026-09-19: multi-document support for LR — see invoiceEwayBillFiles above.
-  lrFiles?: { url: string; name: string }[];
+  // 2026-12-19: an LR uploaded by Bhiwandi (Step 12) carries source 'bhiwandi'
+  // + do_number / by / at (src/lib/bhiwandiDispatchLink.ts); office uploads
+  // stay plain {url, name}.
+  lrFiles?: DispatchLrFile[];
   supplierPortalUrl?: string;
   supplierPortalName?: string;
   termCardAttachmentUrl?: string;

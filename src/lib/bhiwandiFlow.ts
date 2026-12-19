@@ -102,7 +102,8 @@ export type Checklist = Partial<Record<ChecklistKey, boolean>>;
 export const checklistAllOk = (c?: Checklist | null) => CHECKLIST_ITEMS.every(i => !!c?.[i.key]);
 /** Step numbers that matter to the flow (kept in one place). */
 export const S_VEHICLE_CHECK = 9;
-const S_PHOTOS = 5, S_CHECK = 6, S_RESOLVE = 7, S_DOCS = 10, S_DOCS_NA = 11, S_LR = 12;
+const S_PHOTOS = 5, S_CHECK = 6, S_RESOLVE = 7, S_DOCS = 10, S_DOCS_NA = 11;
+export const S_LR = 12;
 export const stepDef = (n: number) => BHIWANDI_STEPS[n - 1];
 export const stepLabel = (n: number) => `S${String(n).padStart(2, '0')}`;
 
@@ -149,6 +150,11 @@ export interface BhiwandiDO {
   emailSentAt?: string;
   fulfilmentType: string;   // stock_movements.fulfilment_type as saved on the DO ('' = not set)
   deleted: boolean;         // has godown_steps rows, but the DO is gone from stock_movements
+  // 2026-12-19: the order + dispatch round the DO was made for (stock_movements.order_id /
+  // dispatch_round) — links the DO to its Dispatch entry (bhiwandiDispatchLink.ts).
+  // undefined = an old / manual DO with no order.
+  orderId?: string;
+  dispatchRound?: number;
 }
 
 // ── Self Pickup / Delivery split (2026-12-02) ──────────────────────────────
@@ -278,7 +284,7 @@ export function timeState(flow: DoFlow, now: number): TimeState {
 }
 
 // ── Loading ─────────────────────────────────────────────────────────────────
-const SM_COLS = 'id, do_number, do_line_no, warehouse, do_date, party_name, other_party, transporter, other_transporter, product_name, billing_name, wh_lot_no, num_articles, email_sent_at, fulfilment_type';
+const SM_COLS = 'id, do_number, do_line_no, warehouse, do_date, party_name, other_party, transporter, other_transporter, product_name, billing_name, wh_lot_no, num_articles, email_sent_at, fulfilment_type, order_id, dispatch_round';
 export const isWada = (w?: string | null) => (w || '').trim().toLowerCase() === 'wada';
 const doKey = (r: any) => (r.do_number ? String(r.do_number) : `id:${r.id}`);
 
@@ -302,6 +308,8 @@ function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
       party: r.other_party || r.party_name || '—', transporter: r.other_transporter || r.transporter || '',
       lines: [line], barrels, emailSentAt: r.email_sent_at ?? undefined,
       fulfilmentType: (r.fulfilment_type || '').trim(), deleted: false,
+      orderId: r.order_id ? String(r.order_id) : undefined,
+      dispatchRound: r.order_id ? (Number(r.dispatch_round) || 1) : undefined,
     });
   }
   return out;

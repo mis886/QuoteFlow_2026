@@ -2,8 +2,9 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../store';
 import { Button } from '../components/ui';
-import { customerOfDoc, dispatchOrderView, DispatchFormDetails, mainOffice, formatINR, siteLabel, PAY_OPTIONS, canDeleteRecords, resolveAdjustments, maxItemGstRate, fmtDate, fmtIST, remainingByLine, totalRemaining, canActOnDispatchBoard, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, loadingChargesFor } from '../lib/utils';
-import { DispatchFulfillmentType, DispatchEntry, Order, OrderItem, CustomerTier } from '../lib/types';
+import { customerOfDoc, dispatchOrderView, DispatchFormDetails, mainOffice, formatINR, siteLabel, PAY_OPTIONS, canDeleteRecords, resolveAdjustments, maxItemGstRate, fmtDate, fmtIST, remainingByLine, totalRemaining, canActOnDispatchBoard, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, loadingChargesFor, doerLabel } from '../lib/utils';
+import { DispatchFulfillmentType, DispatchEntry, DispatchLrFile, Order, OrderItem, CustomerTier } from '../lib/types';
+import { BHIWANDI_LR_REMOVED_LABEL, canRemoveBhiwandiLr, isBhiwandiLr, syncBhiwandiLrsForEntry } from '../lib/bhiwandiDispatchLink';
 import { lineItemProblem } from '../components/ProductSelect';
 import { orderLineBillingName } from '../lib/lineItemProducts';
 import { PackingTypeSelect } from '../components/PackingTypeSelect';
@@ -11,6 +12,7 @@ import { usePackingTypes } from '../hooks/usePackingTypes';
 import { useLineItemProducts } from '../hooks/useLineItemProducts';
 import { Upload, ExternalLink, Loader2, Search, X, Mail, MessageCircle } from 'lucide-react';
 import { supabase, uploadPublicFile, resolveCoaStorageUrl } from '../lib/supabase';
+import { logActivity } from '../lib/activityLog';
 import { SendEmailModal, DispatchEmailAttachment } from '../components/SendEmailModal';
 import { DocFileActions } from '../components/DocFileActions';
 import { DispatchStepRecord, FINISH_STEPS_FIRST, entryPosition, isImportedEntry, needsBhiwandiEmail, orderFulfillmentFor, readyForNewEntry, STEP11_WHATSAPP_LABEL, showStep11WhatsApp, step11WhatsAppBlock, entryIsDirectDelivery, entryRoundOf, doBarrelsByLine } from '../lib/dispatchFlow';
@@ -65,18 +67,24 @@ const MULTI_DOC_FIELDS = DISPATCH_DOC_FIELDS.filter(f => f.multi) as (Omit<typeo
 // still empty) and the "+ Add" link (once it has files) open the same OS
 // file picker and append a filled 'new' slot the instant something is
 // picked. There's no empty/unfilled slot state to render.
+// 2026-12-19: `meta` = the extra keys of an LR that came from Bhiwandi
+// (source / do_number / by / at — DispatchLrFile); kept as they are on Save.
+type DocSlotMeta = Omit<DispatchLrFile, 'url' | 'name'>;
 type DocSlot =
-  | { id: string; kind: 'existing'; url: string; name: string }
+  | { id: string; kind: 'existing'; url: string; name: string; meta?: DocSlotMeta }
   | { id: string; kind: 'new'; file: File; localUrl: string };
 
 let docSlotSeq = 0;
 const newDocSlotId = () => `slot-${Date.now()}-${++docSlotSeq}`;
+const existingSlot = ({ url, name, ...meta }: DispatchLrFile): DocSlot =>
+  ({ id: newDocSlotId(), kind: 'existing', url, name, ...(Object.keys(meta).length ? { meta } : {}) });
+const slotIsBhiwandi = (s: DocSlot) => s.kind === 'existing' && isBhiwandiLr(s.meta);
 
 // Builds a multi-doc field's initial slot list from its saved files array,
 // falling back to the legacy single url/name columns for any entry that
 // predates this feature (or the migration backfill, as a safety net).
-const buildDocSlots = (files: { url: string; name: string }[] | undefined, legacyUrl?: string, legacyName?: string): DocSlot[] => {
-  if (files && files.length) return files.map(f => ({ id: newDocSlotId(), kind: 'existing' as const, url: f.url, name: f.name }));
+const buildDocSlots = (files: DispatchLrFile[] | undefined, legacyUrl?: string, legacyName?: string): DocSlot[] => {
+  if (files && files.length) return files.map(existingSlot);
   if (legacyUrl) return [{ id: newDocSlotId(), kind: 'existing' as const, url: legacyUrl, name: legacyName || 'Document' }];
   return [];
 };
@@ -149,7 +157,7 @@ export function NewDispatchEntry() {
   // return to that pill.
   const boardPill = searchParams.get('pill');
   const dispatchHome = `/dispatch${boardPill && /^[a-z]+$/.test(boardPill) ? `?pill=${boardPill}` : ''}`;
-  const { data, user, loading, addDispatchEntry, updateDispatchEntry, saveDispatchFormDetails, isReadOnlyUser, isAdmin, markDispatchEmailSent, markDispatchBhiwandiEmailSent, markDispatchDocsSentWhatsApp, clearDispatchDocsSentWhatsApp, autoMarkOrderDeliveredFromDispatch, revertOrderDeliveredIfPendingAgain, canSeeEnqQuote } = useAppStore();
+  const { data, user, loading, addDispatchEntry, updateDispatchEntry, saveDispatchFormDetails, isReadOnlyUser, isAdmin, markDispatchEmailSent, markDispatchBhiwandiEmailSent, markDispatchDocsSentWhatsApp, clearDispatchDocsSentWhatsApp, autoMarkOrderDeliveredFromDispatch, revertOrderDeliveredIfPendingAgain, canSeeEnqQuote, refreshData } = useAppStore();
   // Dispatch never reads the live order: see dispatchOrderView.
   const dispatchOrders = useMemo(() => data.orders.map(dispatchOrderView), [data.orders]);
   const canEditTier = canDeleteRecords(user?.email);
@@ -286,7 +294,38 @@ export function NewDispatchEntry() {
     if (key === 'lr') setLrError('');
   };
 
+  // 2026-12-19: LRs from Bhiwandi removed in this session (only mis@ / shishir@
+  // can) — logged after Save, so they're never added back (syncBhiwandiLrsForEntry).
+  const removedBhiwandiLrs = useRef<DispatchLrFile[]>([]);
+  // LRs syncBhiwandiLrsForEntry just saved on the entry → shown as saved files
+  // (the field is not marked changed: they're already in the database).
+  const addSyncedLrSlots = (added: DispatchLrFile[]) =>
+    setMultiDocSlots(prev => {
+      const have = new Set(prev.lr.map(s => (s.kind === 'existing' ? s.url : '')));
+      return { ...prev, lr: [...prev.lr, ...added.filter(f => !have.has(f.url)).map(existingSlot)] };
+    });
+  // Entry page opened: pick up Bhiwandi LRs of this order + round not on the entry yet.
+  const syncedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!existingEntryId || syncedForRef.current === existingEntryId) return;
+    syncedForRef.current = existingEntryId;
+    let live = true;
+    syncBhiwandiLrsForEntry(existingEntryId, user?.email ?? null).then(async added => {
+      if (!live || !added.length) return;
+      addSyncedLrSlots(added);
+      setLrError('');
+      loadEntryStepRecords(existingEntryId).then(rows => { if (live) setEntrySteps(rows); }, () => {});
+      void refreshData();
+    }, err => { if (live) setStepWarning(`The LR from Bhiwandi could not be added to this entry (${err?.message || 'check your connection'}).`); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [existingEntryId]);
   const removeMultiDocSlot = (key: MultiDocKey, slotId: string) => {
+    const slot = multiDocSlots[key].find(s => s.id === slotId);
+    if (slot && slotIsBhiwandi(slot)) {
+      if (!canRemoveBhiwandiLr(user?.email)) return;
+      if (slot.kind === 'existing') removedBhiwandiLrs.current.push({ url: slot.url, name: slot.name, ...slot.meta });
+    }
     setMultiDocSlots(prev => ({ ...prev, [key]: prev[key].filter(s => s.id !== slotId) }));
     setMultiDocTouched(prev => new Set(prev).add(key));
   };
@@ -1041,16 +1080,27 @@ export function NewDispatchEntry() {
       // other.
       for (const field of MULTI_DOC_FIELDS) {
         if (!multiDocTouched.has(field.key)) continue;
-        const files: { url: string; name: string }[] = [];
+        const files: DispatchLrFile[] = [];
         for (const slot of multiDocSlots[field.key]) {
           if (slot.kind === 'existing') {
-            files.push({ url: slot.url, name: slot.name });
+            files.push({ url: slot.url, name: slot.name, ...slot.meta });
           } else {
             const safeName = slot.file.name.replace(/[^a-zA-Z0-9.-]/g, '_');
             const pathPrefix = uploadPrefix;
             const { data: publicUrl, error: uploadError } = await uploadPublicFile('dispatch-documents', `${pathPrefix}/${field.slug}/${slot.id}-${safeName}`, slot.file);
             if (uploadError || !publicUrl) throw uploadError || new Error(`Could not upload ${field.label}`);
             files.push({ url: publicUrl, name: slot.file.name });
+          }
+        }
+        // 2026-12-19: an LR Bhiwandi added while this page was open is in the
+        // database but not in this list — keep it (unless removed here on purpose).
+        if (field.key === 'lr' && existingEntryId) {
+          const { data: cur, error: curErr } = await supabase.from('dispatch_entries').select('lr_files').eq('id', existingEntryId).single();
+          if (curErr) throw curErr;
+          const removed = new Set(removedBhiwandiLrs.current.map(f => f.url));
+          const have = new Set(files.map(f => f.url));
+          for (const f of (Array.isArray(cur?.lr_files) ? cur.lr_files : []) as DispatchLrFile[]) {
+            if (isBhiwandiLr(f) && f.url && !have.has(f.url) && !removed.has(f.url)) files.push(f);
           }
         }
         (docUpdates as any)[field.filesKey] = files;
@@ -1085,9 +1135,30 @@ export function NewDispatchEntry() {
       } else {
         saved = await addDispatchEntry(selectedOrderId, type as DispatchFulfillmentType, extra);
       }
+      // 2026-12-19: Bhiwandi LRs removed by mis@ / shishir@ — logged, so they're never re-added.
+      if (multiDocTouched.has('lr')) {
+        const orderLabel = selectedOrder?.soNumber || saved.orderId;
+        for (const f of removedBhiwandiLrs.current) {
+          await logActivity({
+            module: 'dispatch_entries', recordId: saved.id,
+            recordLabel: `${orderLabel} · ${BHIWANDI_LR_REMOVED_LABEL} DO ${f.do_number || '—'}`,
+            action: 'update', before: { bhiwandi_lr_url: f.url }, after: { bhiwandi_lr_url: null },
+          });
+        }
+      }
+      removedBhiwandiLrs.current = [];
+      // 2026-12-19: any Bhiwandi Step 12 LR of this order + round not on the entry yet
+      // (e.g. uploaded before the entry existed). Runs Step 10 itself when it adds one.
+      let syncWarning = '';
+      try {
+        const added = await syncBhiwandiLrsForEntry(saved.id, user?.email ?? null);
+        if (added.length) { addSyncedLrSlots(added); await refreshData(); }
+      } catch (err: any) {
+        syncWarning = `Saved — but the LR from Bhiwandi could not be added (${err?.message || 'check your connection'}).`;
+      }
       // 2026-10-23: saved with an invoice no. + file / LR → complete Step 8 / 10 (edit
       // or new entry).
-      const warning = await completeEntrySteps(saved, 'Saved', step10WithoutLr);
+      const warning = [syncWarning, await completeEntrySteps(saved, 'Saved', step10WithoutLr)].filter(Boolean).join(' ');
       if (warning) {
         // Stay on the saved entry so the warning can be read; a new entry
         // switches to edit mode so a second Save never creates another one.
@@ -1378,7 +1449,8 @@ export function NewDispatchEntry() {
                         ) : (
                           <>
                             {slots.map(slot => (
-                              <div key={slot.id} className="flex items-center gap-1.5">
+                              <div key={slot.id}>
+                              <div className="flex items-center gap-1.5">
                                 <div className="font-sans text-[11px] font-medium rounded-[3px] p-[7px_10px] flex items-center gap-2 h-[36px] flex-1 min-w-0 border text-blk bg-white border-g300">
                                   <Upload size={13} className="text-g500 shrink-0" />
                                   <span className={`truncate ${slot.kind === 'new' ? '' : 'text-emerald-600'}`}>{slot.kind === 'new' ? slot.file.name : slot.name}</span>
@@ -1395,9 +1467,16 @@ export function NewDispatchEntry() {
                                     <ExternalLink size={14} />
                                   </a>
                                 )}
-                                {!isFieldLocked && (
+                                {/* 2026-12-19: an LR from Bhiwandi can only be removed by mis@ / shishir@. */}
+                                {!isFieldLocked && (!slotIsBhiwandi(slot) || canRemoveBhiwandiLr(user?.email)) && (
                                   <button type="button" title="Remove" onClick={() => removeMultiDocSlot(field.key, slot.id)} className="text-g400 hover:text-red-mrt text-[16px] shrink-0">×</button>
                                 )}
+                              </div>
+                              {slot.kind === 'existing' && isBhiwandiLr(slot.meta) && (
+                                <div className="text-[10.5px] text-blue-600 mt-0.5 pl-0.5">
+                                  {['From Bhiwandi', slot.meta?.do_number, slot.meta?.by ? doerLabel(slot.meta.by, data.roster) : '', slot.meta?.at ? fmtIST(new Date(slot.meta.at), 'dd MMM yyyy, hh:mm a') : ''].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
                               </div>
                             ))}
                             {!isFieldLocked && (

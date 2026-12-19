@@ -3,7 +3,8 @@ import { Camera, Check, CircleDashed, Paperclip, Undo2, X } from 'lucide-react';
 import { doerLabel } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
-import { BHIWANDI_LOCKED_TIP, CHECKLIST_ITEMS, type Checklist, StepNo, StepOutcome, StepView, checklistAllOk, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
+import { fetchInvoiceForDO, type DoInvoice } from '../lib/bhiwandiDispatchLink';
+import { BHIWANDI_LOCKED_TIP, CHECKLIST_ITEMS, type BhiwandiDO, type Checklist, StepNo, StepOutcome, StepView, checklistAllOk, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
 import { BhiwandiItem, BhiwandiTimeBar, fmtWhen } from './BhiwandiList';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
@@ -55,6 +56,44 @@ const LocalThumb = ({ file, label, onRemove }: { file: File; label?: string; onR
   <Thumb href={blobUrl(file)} pdf={isPdf(file.name, file.type)} label={label ?? file.name} onRemove={onRemove} />;
 const SavedThumb = ({ path, label }: { path: string; label: string }) =>
   <Thumb href={lrUrl(path)} pdf={isPdf(path)} label={label} />;
+
+// 2026-12-19: Step 10 — the invoice the office entered in Dispatch for this DO's
+// order + round (read live every time the drawer opens; read-only for everyone).
+function OfficeInvoice({ d, roster }: { d: BhiwandiDO; roster: TeamMember[] }) {
+  const [inv, setInv] = useState<DoInvoice | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    setInv(null); setErr('');
+    fetchInvoiceForDO(d).then(r => { if (live) setInv(r); }, e => { if (live) setErr(e?.message || 'check your connection'); });
+    return () => { live = false; };
+  }, [d.key, d.orderId, d.dispatchRound]);
+  const box = 'rounded-[5px] border border-[#BFD7F0] bg-[#F2F7FD] px-3 py-2 text-[12px] max-md:text-[13px]';
+  const title = <div className="font-mono text-[9px] font-bold uppercase tracking-[1.5px] text-[#0A5CAD] mb-1 max-md:text-[10.5px]">Invoice from office</div>;
+  if (err) return <div className={box}>{title}<div className="text-[#9A0000]">Could not read the invoice ({err}).</div></div>;
+  if (!inv) return <div className={box}>{title}<div className="text-g500">Loading…</div></div>;
+  if (inv.status === 'no_order') return <div className={box}>{title}<div className="text-g600">This DO is not linked to an order</div></div>;
+  if (inv.status === 'no_entry') return <div className={box}>{title}<div className="text-g600">Invoice not entered yet in Dispatch</div></div>;
+  return (
+    <div className={box}>
+      {title}
+      <div className="text-blk">Invoice No. <span className="font-mono font-semibold">{inv.invoiceNumber || '—'}</span></div>
+      {inv.files.length === 0
+        ? <div className="text-g600 mt-0.5">No invoice file attached yet</div>
+        : inv.files.map((f, i) => (
+          <div key={`${f.url}-${i}`} className="flex items-center justify-between gap-3 mt-1">
+            <span className="truncate min-w-0" title={f.name}>{f.name || `File ${i + 1}`}</span>
+            <a href={f.url} target="_blank" rel="noreferrer" className="shrink-0 font-semibold text-[#0A5CAD] hover:underline max-md:py-1">Open</a>
+          </div>
+        ))}
+      {(inv.updatedBy || inv.updatedAt) && (
+        <div className="text-[10.5px] text-g500 mt-1 max-md:text-[12px]">
+          Last saved in Dispatch{inv.updatedBy ? ` by ${doerLabel(inv.updatedBy, roster)}` : ''}{inv.updatedAt ? `, ${fmtWhen(inv.updatedAt)}` : ''}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function StepIcon({ s, late }: { s: StepView; late: boolean }) {
   if (s.state === 'done' || s.state === 'no' || s.state === 'not_ok') {
@@ -350,6 +389,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             ))}
                           </div>
                         )}
+                        {s.def.no === 10 && s.state === 'current' && <OfficeInvoice d={d} roster={roster} />}
                         {s.def.no === 3 || s.def.no === 9 ? (
                           <label className="block">
                             <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">
