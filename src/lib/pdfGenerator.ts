@@ -861,9 +861,12 @@ export function generatePIPDF(
   // 2026-12-19: Loading Charges from the order's fulfilment type (left out when it is not set).
   const piLoading = loadingChargesFor(order.fulfillmentType);
   if (piLoading) {
+    // Whole line bold, solid black (user, 2026-12-19); back to the terms style after.
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(0, 0, 0);
     (doc.splitTextToSize('• Loading Charges: ' + piLoading, halfW) as string[]).forEach((l) => {
       doc.text(l, termsX, yTerms); yTerms += 4.5;
     });
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(30, 30, 30);
   }
 
   // Draw a visible bordered rectangle around each side so banking/terms read as a structured box
@@ -1197,15 +1200,18 @@ export async function generateOutwardPDF(
     // on the DO (PDF, JPEG, emailed JPEG). It is still saved on the DO and
     // shown in the app, and the DO email subject still includes it.
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(30, 30, 30);
-    const infoFields: [string, string][] = [
+    const infoFields: [string, string, boolean?][] = [
       ['Transporter: ', transporterDisplay],
       ['Fulfilment Type: ', fulfilmentTypeDisplay],
       // 2026-12-19: Loading Charges from the fulfilment type (left out when it is not set).
-      ...(loadingChargesFor(movement.fulfilmentType) ? [['Loading Charges: ', loadingChargesFor(movement.fulfilmentType)] as [string, string]] : []),
+      // Whole line (label + value) bold, solid black (user, 2026-12-19).
+      ...(loadingChargesFor(movement.fulfilmentType) ? [['Loading Charges: ', loadingChargesFor(movement.fulfilmentType), true] as [string, string, boolean]] : []),
     ];
-    infoFields.forEach(([label, value]) => {
+    infoFields.forEach(([label, value, bold]) => {
+      if (bold) { doc.setFont('helvetica', 'bold'); doc.setTextColor(0, 0, 0); }
       doc.text(label, mx, y);
       doc.text(value, mx + doc.getTextWidth(label), y);
+      if (bold) { doc.setFont('helvetica', 'normal'); doc.setTextColor(30, 30, 30); }
       y += 5;
     });
     y += 7;

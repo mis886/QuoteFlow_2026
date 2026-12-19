@@ -475,9 +475,10 @@ export async function downloadPIDOCX(
   const termsLines: string[] = [
     ...(order.terms ? order.terms.split('\n').filter(Boolean) : ['Payment: Balance before dispatch.', 'Delivery as per schedule.']),
     ...(order.inco ? [`Delivery: ${order.inco}`] : []),
-    // 2026-12-19: Loading Charges from the order's fulfilment type (same as the PI PDF).
-    ...(loadingChargesFor(order.fulfillmentType) ? [`Loading Charges: ${loadingChargesFor(order.fulfillmentType)}`] : []),
   ];
+  // 2026-12-19: Loading Charges from the order's fulfilment type (same as the PI PDF);
+  // printed as its own bold paragraph after the terms lines.
+  const docxLoading = loadingChargesFor(order.fulfillmentType);
 
   const poDateShort = order.poDate ? fmtShort(order.poDate) : '—';
   const dlvDateShort = order.dlvDate ? fmtShort(order.dlvDate) : '—';
@@ -505,6 +506,8 @@ export async function downloadPIDOCX(
             children: [
               para([r('Terms & Conditions:', { bold: true, size: 17 })], AlignmentType.LEFT, 60),
               ...termsLines.map(l => para([r('• ' + l.replace(/^•\s*/, ''), { size: 16 })], AlignmentType.LEFT, 30)),
+              // 2026-12-19: Loading Charges — whole line bold, solid black (user).
+              ...(docxLoading ? [para([r(`• Loading Charges: ${docxLoading}`, { size: 16, bold: true, color: '000000' })], AlignmentType.LEFT, 30)] : []),
             ],
           }),
         ],
