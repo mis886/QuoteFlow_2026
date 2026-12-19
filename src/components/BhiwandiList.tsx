@@ -121,17 +121,19 @@ export function currentStepText(flow: DoFlow): { top: string; title: string } {
 // GRID + px-3, so every header sits exactly over its column. Long names wrap, never "…".
 // 2026-12-19: + SO Number (after DO Number), Invoice No and LR (after Transporter); Product /
 // Party / Transporter / Current step minimums trimmed so it still fits a laptop screen.
-const GRID = 'md:grid md:grid-cols-[minmax(32px,50px)_minmax(72px,90px)_minmax(72px,100px)_minmax(68px,90px)_minmax(64px,90px)_minmax(110px,180px)_minmax(110px,200px)_minmax(90px,160px)_minmax(76px,110px)_minmax(64px,100px)_minmax(130px,1fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
+// 2026-12-19: Sr No column removed, SO Number moved first. Its width went to Current step (min 160px,
+// enough for the 13 progress dots), and the step title now cuts off with "…" inside its own column.
+const GRID = 'md:grid md:grid-cols-[minmax(72px,100px)_minmax(72px,90px)_minmax(68px,90px)_minmax(64px,90px)_minmax(110px,180px)_minmax(110px,200px)_minmax(90px,160px)_minmax(76px,110px)_minmax(64px,100px)_minmax(160px,1fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
 
 export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; now: number; onOpen: (key: string) => void }) {
   return (
     // Phones: no inner scroller — the list grows and the page scrolls (max-md:overflow-visible).
     <div className="thick-scroll flex-1 min-h-0 bg-white border border-g200 rounded-[6px] overflow-auto max-md:overflow-visible max-md:flex-none">
       <div className={`hidden ${GRID} sticky top-0 z-[1] px-3 py-[9px] bg-g100 border-b border-g200 font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase text-g500`}>
-        <div>Sr No</div><div>DO Number</div><div>SO Number</div><div>DO Date</div><div>Lot No</div><div>Product Name</div><div>Party Name</div><div>Transporter Name</div><div>Invoice No</div><div>LR</div><div>Current step</div><div>Time</div>
+        <div>SO Number</div><div>DO Number</div><div>DO Date</div><div>Lot No</div><div>Product Name</div><div>Party Name</div><div>Transporter Name</div><div>Invoice No</div><div>LR</div><div>Current step</div><div>Time</div>
       </div>
       {items.length === 0 && <div className="text-center text-[12px] text-g400 py-12">No DOs here. Try another pill or tile, or clear the search.</div>}
-      {items.map((it, i) => {
+      {items.map(it => {
         const { d, flow } = it;
         const cur = currentStepText(flow);
         // One entry per DO line, in DO line order — Lot No and Product Name line up row for row.
@@ -141,14 +143,12 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
           <div key={d.key} role="button" tabIndex={0} onClick={() => onOpen(d.key)}
             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(d.key); } }}
             className={`${GRID} flex flex-col gap-1.5 px-3 py-[10px] border-b border-g200 last:border-b-0 hover:bg-g100 focus:bg-g100 focus:outline-none cursor-pointer transition-colors ${d.deleted ? 'opacity-50' : ''}`}>
-            {/* Sr No — on-screen count of the rows shown (restarts at 1 with every pill / filter / search). */}
-            <div className="hidden md:block font-mono text-[11.5px] text-g500">{i + 1}</div>
+            <div className="hidden md:block min-w-0 text-[11.5px] text-g700 break-words"><SoValue link={it.link} /></div>
             <div className="flex items-baseline justify-between gap-2 md:block min-w-0">
-              <span className="font-mono text-[12.5px] font-bold text-red-mrt"><span className="md:hidden text-g500 font-normal">{i + 1}. </span>{d.doNumber}</span>
+              <span className="font-mono text-[12.5px] font-bold text-red-mrt">{d.doNumber}</span>
               {d.deleted && <span className="md:block text-[10px] font-semibold text-g500">DO deleted</span>}
               <span className="md:hidden font-mono text-[12px] text-g500">{doDateOf(d)}</span>
             </div>
-            <div className="hidden md:block min-w-0 text-[11.5px] text-g700 break-words"><SoValue link={it.link} /></div>
             <div className="hidden md:block font-mono text-[11.5px] text-g700">{doDateOf(d)}</div>
             {/* Lot No + Product Name: one cell spanning both columns, on the row's own column lines
                 (subgrid), with one lot/product pair per DO line — so when a product name wraps, the
@@ -180,8 +180,8 @@ export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; no
               <span className="inline-flex items-center gap-1"><span className="text-g500">Invoice No: </span><InvoiceValue link={it.link} /></span>
               <span className="inline-flex items-center gap-1"><span className="text-g500">LR: </span><LrValue link={it.link} /></span>
             </div>
-            <div className="min-w-0 flex md:flex-col items-center md:items-start gap-2 md:gap-1">
-              <div className="min-w-0 flex items-baseline gap-1.5">
+            <div className="min-w-0 md:overflow-hidden flex md:flex-col items-center md:items-start gap-2 md:gap-1">
+              <div className="min-w-0 md:w-full flex items-baseline gap-1.5">
                 <span className="font-mono text-[9.5px] font-bold tracking-[1px] text-g500 shrink-0">{cur.top}</span>
                 <span className="text-[12px] text-blk truncate" title={cur.title}>{cur.title}</span>
               </div>
