@@ -112,7 +112,20 @@ export const LR_CHECKLIST_ITEMS = [
   { key: 'qty', label: 'Qty' },
 ] as const;
 export type ChecklistKey = typeof CHECKLIST_ITEMS[number]['key'] | typeof LR_CHECKLIST_ITEMS[number]['key'];
-export type Checklist = Partial<Record<ChecklistKey, boolean>>;
+/** 2026-12-19: Step 6 barrel weight per DO line (kg), saved in the Step 6 checklist as `weights`. */
+export interface StepWeight { line: number; lot: string; product: string; kg: number }
+export type Checklist = Partial<Record<ChecklistKey, boolean>> & { weights?: StepWeight[] };
+/** A Step 6 weight: a number > 0 with at most 2 decimals. */
+export const isValidWeight = (kg: unknown) => typeof kg === 'number' && Number.isFinite(kg) && kg > 0 && Math.abs(Math.round(kg * 100) - kg * 100) < 1e-6;
+/** Every line of the DO has a valid Step 6 weight. */
+export const weightsComplete = (lines: { lineNo: number }[], weights?: StepWeight[] | null) =>
+  lines.length > 0 && lines.every(l => (weights ?? []).some(w => w.line === l.lineNo && isValidWeight(w.kg)));
+export const fmtKg = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+/** True when a DO line's MOU is kg, so the weight can be compared with the DO qty. */
+export const isKgUnit = (u?: string) => /^kgs?$/i.test((u || '').trim());
+/** "weight 4,985 kg" (one line) or "weight Lot 121212 4,985 kg, Lot 9 1,200 kg" (several) — History Log. */
+export const weightsText = (weights?: StepWeight[] | null, lineCount = 1) =>
+  weights?.length ? `weight ${weights.map(w => `${lineCount > 1 ? `Lot ${w.lot} ` : ''}${fmtKg(w.kg)} kg`).join(', ')}` : '';
 /** The tick list of a checklist step (6 or 12). */
 export const checklistItemsFor = (stepNo: number): readonly { key: ChecklistKey; label: string }[] =>
   stepNo === 12 ? LR_CHECKLIST_ITEMS : CHECKLIST_ITEMS;
@@ -166,7 +179,8 @@ export interface GodownStepRow {
 }
 const isSettled = (r?: GodownStepRow) => !!r && !!r.done_at && (r.status === 'done' || r.status === 'no' || r.status === 'not_ok');
 
-export interface BhiwandiLine { product: string; lot: string; barrels: number }
+// 2026-12-19: lineNo (do_line_no), qty (total_qty) + unit (mou / weight_type) for the Step 6 weight boxes.
+export interface BhiwandiLine { product: string; lot: string; barrels: number; lineNo: number; qty?: number; unit?: string }
 export interface BhiwandiDO {
   key: string;              // godown_steps.movement_key (the DO number)
   doNumber: string;
@@ -328,7 +342,7 @@ export function timeState(flow: DoFlow, now: number): TimeState {
 }
 
 // ── Loading ─────────────────────────────────────────────────────────────────
-const SM_COLS = 'id, do_number, do_line_no, warehouse, do_date, party_name, other_party, transporter, other_transporter, product_name, billing_name, wh_lot_no, num_articles, email_sent_at, fulfilment_type, order_id, dispatch_round';
+const SM_COLS = 'id, do_number, do_line_no, warehouse, do_date, party_name, other_party, transporter, other_transporter, product_name, billing_name, wh_lot_no, num_articles, email_sent_at, fulfilment_type, order_id, dispatch_round, total_qty, mou, weight_type';
 export const isWada = (w?: string | null) => (w || '').trim().toLowerCase() === 'wada';
 const doKey = (r: any) => (r.do_number ? String(r.do_number) : `id:${r.id}`);
 
@@ -339,7 +353,12 @@ function groupDOs(rows: any[]): Map<string, BhiwandiDO> {
   for (const r of sorted) {
     const k = doKey(r);
     const barrels = Number(r.num_articles) || 0;
-    const line: BhiwandiLine = { product: r.billing_name || r.product_name || '—', lot: r.wh_lot_no || '—', barrels };
+    const qty = r.total_qty != null && r.total_qty !== '' ? Number(r.total_qty) : undefined;
+    const line: BhiwandiLine = {
+      product: r.billing_name || r.product_name || '—', lot: r.wh_lot_no || '—', barrels,
+      lineNo: Number(r.do_line_no) || 1, qty: Number.isFinite(qty) ? qty : undefined,
+      unit: (r.mou || r.weight_type || '').trim() || undefined,
+    };
     const have = out.get(k);
     if (have) {
       have.lines.push(line);
@@ -549,6 +568,12 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
   // Same rules as the drawer (so a stale/odd screen can't save a bad step).
   if (stepNo === S_PHOTOS && (!opts.stickerPhotoPath || !opts.barrelPhotoPath)) throw new Error('Upload the barrel sticker photo and the full barrel photo first.');
   if (stepNo === S_CHECK && outcome === 'ok' && !checklistAllOk(opts.checklist)) throw new Error('Tick all 4 checks for OK.');
+  // 2026-12-19: Step 6 weights — the weight tick (and so OK) needs a weight for every DO line;
+  // any weight saved must be a number > 0 with at most 2 decimals. Not OK: weights optional.
+  if (stepNo === S_CHECK) {
+    if ((opts.checklist?.weights ?? []).some(w => !isValidWeight(w.kg))) throw new Error('A weight must be a number above 0 with at most 2 decimals.');
+    if (opts.checklist?.weight && !weightsComplete(d.lines, opts.checklist.weights)) throw new Error('Enter the weight first.');
+  }
   if (stepNo === S_VEHICLE_CHECK && outcome === 'no' && !opts.remark?.trim()) throw new Error('Enter the new vehicle number.');
   if (stepNo === S_LR_CHECK && outcome === 'ok' && !checklistAllOk(opts.checklist, S_LR_CHECK)) throw new Error('Tick all 5 LR checks for OK.');
   if (stepNo === S_LR_CHECK && outcome === 'not_ok' && !opts.remark?.trim()) throw new Error('Enter a remark: what is wrong on the LR.');
@@ -603,7 +628,8 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
       ...(stepNo === S_LR && opts.lrNumber?.trim() ? { lr_number: `LR No ${opts.lrNumber.trim()}` } : {}), ...(opts.filePath ? { lr_file: opts.filePath } : {}),
       ...(opts.stickerPhotoPath ? { sticker_photo: opts.stickerPhotoPath } : {}), ...(opts.barrelPhotoPath ? { barrel_photo: opts.barrelPhotoPath } : {}),
       ...(opts.stickerPhotoExtra?.length ? { sticker_photo_extra: opts.stickerPhotoExtra } : {}), ...(opts.barrelPhotoExtra?.length ? { barrel_photo_extra: opts.barrelPhotoExtra } : {}),
-      ...(isChecklistStep ? { checklist: opts.checklist ?? {} } : {}) });
+      ...(isChecklistStep ? { checklist: opts.checklist ?? {} } : {}),
+      ...(stepNo === S_CHECK && opts.checklist?.weights?.length ? { weight: weightsText(opts.checklist.weights, d.lines.length) } : {}) });
 }
 
 /**

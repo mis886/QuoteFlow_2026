@@ -4,7 +4,7 @@ import { doerLabel } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { fetchInvoiceForDO, type DoInvoice } from '../lib/bhiwandiDispatchLink';
-import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_LR, S_LR_CHECK, StepNo, StepOutcome, StepView, checklistAllOk, checklistItemsFor, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
+import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_LR, S_LR_CHECK, StepNo, StepOutcome, StepView, checklistAllOk, checklistItemsFor, fmtKg, isKgUnit, isValidWeight, lastUndoStep, lrUrl, stepLabel, type StepWeight, weightsComplete } from '../lib/bhiwandiFlow';
 import { BhiwandiItem, BhiwandiTimeBar, DoNumberLink, InvoiceValue, LrValue, SoValue, fmtWhen } from './BhiwandiList';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
@@ -178,6 +178,8 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const [barrelExtra, setBarrelExtra] = useState<File[]>([]);
   // 2026-12-16: Step 6 checklist ticks.
   const [checks, setChecks] = useState<Checklist>({});
+  // 2026-12-19: Step 6 weight per DO line (typed text, keyed by do_line_no). Starts empty on every round.
+  const [weights, setWeights] = useState<Record<number, string>>({});
   // 2026-12-19: Step 13 LR number.
   const [lrNumber, setLrNumber] = useState('');
   const [localErr, setLocalErr] = useState('');
@@ -186,7 +188,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const [removeReason, setRemoveReason] = useState('');
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setStickerExtra([]); setBarrelExtra([]); setChecks({}); setLrNumber(''); setLocalErr(''); }, [d.key, flow.current, flow.state]);
+  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setStickerExtra([]); setBarrelExtra([]); setChecks({}); setWeights({}); setLrNumber(''); setLocalErr(''); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
     // While a confirm dialog is open, Escape closes only that dialog.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove) onClose(); };
@@ -200,6 +202,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const doRemove = async () => { if (await onRemove(removeReason)) { setConfirmRemove(false); setRemoveReason(''); } };
   const off = busy || !canAct || d.deleted;
   const tip = canAct ? undefined : BHIWANDI_LOCKED_TIP;
+
+  // Step 6: the weights typed so far (empty boxes left out), one per DO line.
+  const enteredWeights = (): StepWeight[] => d.lines
+    .filter(l => (weights[l.lineNo] ?? '').trim() !== '')
+    .map(l => ({ line: l.lineNo, lot: l.lot, product: l.product, kg: Number(weights[l.lineNo]) }));
+  const weightsReady = () => weightsComplete(d.lines, enteredWeights());
 
   const click = async (stepNo: StepNo, outcome: StepOutcome) => {
     setLocalErr('');
@@ -249,7 +257,15 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       if (outcome === 'ok' && !allOk) { setLocalErr(`Tick all ${n} checks for OK — or press Not OK if something is not fine.`); return; }
       if (outcome === 'not_ok' && allOk) { setLocalErr(`All ${n} are ticked — press OK, or untick the check that is not fine.`); return; }
       if (stepNo === S_LR_CHECK && outcome === 'not_ok' && !remark.trim()) { setLocalErr('Enter a remark for Not OK: what is wrong on the LR.'); return; }
-      // Step 12 saves all 5 keys (true / false); Step 6 is saved exactly as before.
+      // 2026-12-19: Step 6 weights — the weight tick needs every weight (also for OK); Not OK saves whatever was typed.
+      if (stepNo === 6) {
+        const typed = enteredWeights();
+        if (typed.some(w => !isValidWeight(w.kg))) { setLocalErr('Weight must be a number above 0, up to 2 decimals.'); return; }
+        if (checks.weight && !weightsComplete(d.lines, typed)) { setLocalErr('Enter the weight first.'); return; }
+        await onComplete(stepNo, outcome, remark, undefined, undefined, { ...checks, ...(typed.length ? { weights: typed } : {}) });
+        return;
+      }
+      // Step 12 saves all 5 keys (true / false).
       const ticks = stepNo === S_LR_CHECK ? Object.fromEntries(checklistItemsFor(stepNo).map(i => [i.key, !!checks[i.key]])) as Checklist : checks;
       await onComplete(stepNo, outcome, remark, undefined, undefined, ticks);
       return;
@@ -433,6 +449,17 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                         })}
                       </div>
                     )}
+                    {/* 2026-12-19: Step 6 weights (one line per DO line). */}
+                    {settled && s.def.no === 6 && !!s.row?.checklist?.weights?.length && (
+                      <div className="mt-0.5 text-[11px] text-blk max-md:text-[12.5px]">
+                        {s.row.checklist.weights.map(w => (
+                          <div key={w.line}>
+                            {s.row!.checklist!.weights!.length > 1 || d.lines.length > 1 ? <span className="text-g500">{w.product} · Lot {w.lot} · </span> : null}
+                            Weight: <span className="font-mono font-semibold">{fmtKg(w.kg)} kg</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {isNow && !d.deleted && (
                       <div className="mt-2 space-y-2">
                         {s.state === 'hold' && <div className="text-[11px] text-g700">Office was told stock is not available. When the stock is ready, mark Step 1 as Yes.</div>}
@@ -466,14 +493,52 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                         )}
                         {s.def.kind === 'checklist' && s.state === 'current' && (
                           <div className="space-y-1.5">
-                            {checklistItemsFor(s.def.no).map(i => (
-                              <label key={i.key} className={`flex items-center gap-2.5 text-[12.5px] text-blk cursor-pointer select-none max-md:text-[14px] max-md:py-1 ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
-                                <input type="checkbox" checked={!!checks[i.key]} disabled={off}
-                                  onChange={e => { setChecks(c => ({ ...c, [i.key]: e.target.checked })); setLocalErr(''); }}
-                                  className="w-4 h-4 accent-[#107E3E] max-md:w-5 max-md:h-5" />
-                                {i.label}
-                              </label>
-                            ))}
+                            {checklistItemsFor(s.def.no).map(i => {
+                              const tick = (
+                                <label key={i.key} className={`flex items-center gap-2.5 text-[12.5px] text-blk cursor-pointer select-none max-md:text-[14px] max-md:py-1 ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
+                                  <input type="checkbox" checked={!!checks[i.key]} disabled={off}
+                                    onChange={e => {
+                                      // 2026-12-19: Step 6 weight tick only once every weight box is filled.
+                                      if (s.def.no === 6 && i.key === 'weight' && e.target.checked && !weightsReady()) { setLocalErr('Enter the weight first'); return; }
+                                      setChecks(c => ({ ...c, [i.key]: e.target.checked })); setLocalErr('');
+                                    }}
+                                    className="w-4 h-4 accent-[#107E3E] max-md:w-5 max-md:h-5" />
+                                  {i.label}
+                                </label>
+                              );
+                              if (s.def.no !== 6 || i.key !== 'weight') return tick;
+                              return (
+                                <div key={i.key} className="space-y-1.5">
+                                  {tick}
+                                  <div className="pl-[26px] space-y-2 max-md:pl-[30px]">
+                                    {d.lines.map(l => {
+                                      const v = weights[l.lineNo] ?? '';
+                                      const kg = Number(v);
+                                      const diff = v.trim() !== '' && kg > 0 && l.qty != null && isKgUnit(l.unit) ? Math.round((kg - l.qty) * 100) / 100 : 0;
+                                      return (
+                                        <label key={l.lineNo} className="block">
+                                          <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">
+                                            {d.lines.length > 1 ? <span className="normal-case tracking-normal font-sans text-[11px] text-g700">{l.product} · Lot {l.lot} · {l.barrels} barrel{l.barrels === 1 ? '' : 's'}</span> : <>Weight (kg)</>} <span className="text-red-mrt">*</span>
+                                          </span>
+                                          <input type="text" inputMode="decimal" value={v} disabled={off} autoComplete="off" placeholder="Weight (kg)"
+                                            onChange={e => {
+                                              const t = e.target.value.replace(/,/g, '').trim();
+                                              if (!/^\d*(\.\d{0,2})?$/.test(t)) return;
+                                              setWeights(w => ({ ...w, [l.lineNo]: t }));
+                                              // A cleared box takes the weight tick back off.
+                                              if (t === '') setChecks(c => ({ ...c, weight: false }));
+                                              setLocalErr('');
+                                            }}
+                                            className="w-[160px] font-mono text-[13px] text-blk border border-g300 rounded-[4px] h-[34px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:w-full max-md:h-11 max-md:text-[16px]" />
+                                          <span className="block text-[10.5px] text-g400 mt-0.5 max-md:text-[12px]">DO qty: {l.qty != null ? `${fmtKg(l.qty)} ${(l.unit || '').toUpperCase()}`.trim() : '—'}</span>
+                                          {diff !== 0 && <span className="block text-[10.5px] font-semibold text-[#B45309] max-md:text-[12px]">Differs from DO qty by {fmtKg(Math.abs(diff))} kg</span>}
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                         {s.def.no === 10 && s.state === 'current' && <OfficeInvoice d={d} roster={roster} />}
