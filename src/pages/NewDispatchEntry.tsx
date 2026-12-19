@@ -1474,7 +1474,7 @@ export function NewDispatchEntry() {
                               </div>
                               {slot.kind === 'existing' && isBhiwandiLr(slot.meta) && (
                                 <div className="text-[10.5px] text-blue-600 mt-0.5 pl-0.5">
-                                  {['From Bhiwandi', slot.meta?.do_number, slot.meta?.by ? doerLabel(slot.meta.by, data.roster) : '', slot.meta?.at ? fmtIST(new Date(slot.meta.at), 'dd MMM yyyy, hh:mm a') : ''].filter(Boolean).join(' · ')}
+                                  {['From Bhiwandi', slot.meta?.do_number, slot.meta?.lr_number ? `LR No ${slot.meta.lr_number}` : '', slot.meta?.by ? doerLabel(slot.meta.by, data.roster) : '', slot.meta?.at ? fmtIST(new Date(slot.meta.at), 'dd MMM yyyy, hh:mm a') : ''].filter(Boolean).join(' · ')}
                                 </div>
                               )}
                               </div>

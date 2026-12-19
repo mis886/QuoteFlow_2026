@@ -571,6 +571,7 @@ export interface DispatchLrFile {
   name: string;
   source?: 'bhiwandi';
   do_number?: string;   // the Bhiwandi DO it came from
+  lr_number?: string;   // LR number Kiran entered at Bhiwandi Step 13 (2026-12-19)
   by?: string;          // login that completed Bhiwandi Step 12
   at?: string;          // when (ISO)
 }

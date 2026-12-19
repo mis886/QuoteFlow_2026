@@ -131,11 +131,14 @@ export function Bhiwandi() {
   };
   const by = email || 'unknown';
   const onComplete = async (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File,
-    photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }, checklist?: Checklist) => {
+    photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }, checklist?: Checklist, lrNumber?: string) => {
     let linkWarning = '';
     const ok = await run(async () => {
       if (!openItem || !canAct) return;
       const doNo = openItem.d.doNumber;
+      // Step 13: both the LR file and the LR number — checked before uploading anything.
+      if (stepNo === S_LR && !file) throw new Error('Upload the LR copy first.');
+      if (stepNo === S_LR && !lrNumber?.trim()) throw new Error('Enter the LR number.');
       const filePath = file ? await uploadLr(doNo, file) : undefined;
       // Step 5 photos (optional). Any failed upload throws → error shown, step not saved.
       const stickerPhotoPath = photos?.sticker ? await uploadLr(doNo, photos.sticker, 'S05-sticker') : undefined;
@@ -148,12 +151,12 @@ export function Bhiwandi() {
       };
       const stickerPhotoExtra = await uploadAll(photos?.stickerExtra, 'S05-sticker-extra');
       const barrelPhotoExtra = await uploadAll(photos?.barrelExtra, 'S05-barrel-extra');
-      await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath, stickerPhotoPath, barrelPhotoPath, stickerPhotoExtra, barrelPhotoExtra, checklist });
-      // 2026-12-19: Step 12 LR → also onto the DO's Dispatch entry (Dispatch Step 10 then
-      // auto-completes). The Bhiwandi step stands even if this fails; no entry yet = picked
-      // up when the entry page opens / saves.
+      await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath, lrNumber, stickerPhotoPath, barrelPhotoPath, stickerPhotoExtra, barrelPhotoExtra, checklist });
+      // 2026-12-19: Step 13 LR (+ LR number) → also onto the DO's Dispatch entry (Dispatch
+      // Step 10 then auto-completes). The Bhiwandi step stands even if this fails; no entry
+      // yet = picked up when the entry page opens / saves.
       if (stepNo === S_LR && filePath) {
-        try { await linkBhiwandiLr(openItem.d, filePath, by, new Date().toISOString()); }
+        try { await linkBhiwandiLr(openItem.d, filePath, by, new Date().toISOString(), lrNumber); }
         catch (e: any) { linkWarning = `Step ${S_LR} saved — but Dispatch was not fully updated (${e?.message || 'check your connection'}). It is finished when the office opens or saves the Dispatch entry.`; }
       }
     });

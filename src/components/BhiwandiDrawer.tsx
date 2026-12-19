@@ -4,7 +4,7 @@ import { doerLabel } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { fetchInvoiceForDO, type DoInvoice } from '../lib/bhiwandiDispatchLink';
-import { BHIWANDI_LOCKED_TIP, CHECKLIST_ITEMS, type BhiwandiDO, type Checklist, StepNo, StepOutcome, StepView, checklistAllOk, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
+import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_LR, S_LR_CHECK, StepNo, StepOutcome, StepView, checklistAllOk, checklistItemsFor, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
 import { BhiwandiItem, BhiwandiTimeBar, fmtWhen } from './BhiwandiList';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
@@ -114,7 +114,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   busy: boolean;
   error: string;
   onComplete: (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File,
-    photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }, checklist?: Checklist) => Promise<boolean>;
+    photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }, checklist?: Checklist, lrNumber?: string) => Promise<boolean>;
   onStockAvailable: (remark: string) => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
   onRemove: (reason: string) => Promise<boolean>;
@@ -131,13 +131,15 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const [barrelExtra, setBarrelExtra] = useState<File[]>([]);
   // 2026-12-16: Step 6 checklist ticks.
   const [checks, setChecks] = useState<Checklist>({});
+  // 2026-12-19: Step 13 LR number.
+  const [lrNumber, setLrNumber] = useState('');
   const [localErr, setLocalErr] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeReason, setRemoveReason] = useState('');
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setStickerExtra([]); setBarrelExtra([]); setChecks({}); setLocalErr(''); }, [d.key, flow.current, flow.state]);
+  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setStickerExtra([]); setBarrelExtra([]); setChecks({}); setLrNumber(''); setLocalErr(''); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
     // While a confirm dialog is open, Escape closes only that dialog.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove) onClose(); };
@@ -155,7 +157,15 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const click = async (stepNo: StepNo, outcome: StepOutcome) => {
     setLocalErr('');
     // 2026-12-03 user rule: remark is optional everywhere, also for Step 4 Not OK.
-    if (stepNo === 12 && !file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
+    if (stepNo === S_LR) {
+      // 2026-12-19 user rule: Step 13 = LR copy file + LR number, both required.
+      const no = lrNumber.trim();
+      if (!file && !no) { setLocalErr('Upload the LR copy and enter the LR number first.'); return; }
+      if (!file) { setLocalErr('Take a photo or choose the LR file first.'); return; }
+      if (!no) { setLocalErr('Enter the LR number first.'); return; }
+      await onComplete(stepNo, 'done', remark, file, undefined, undefined, no);
+      return;
+    }
     if (stepNo === 9) {
       // 2026-12-16 user rule: "Is the same vehicle coming?" No (cancelled) → new vehicle no. required.
       const vehicle = remark.trim().toUpperCase();
@@ -184,11 +194,17 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       await onComplete(stepNo, 'done', remark, undefined, { sticker: stickerPhoto, barrel: barrelPhoto, stickerExtra, barrelExtra });
       return;
     }
-    if (stepNo === 6) {
+    if (stepNo === 6 || stepNo === S_LR_CHECK) {
       // 2026-12-16 user rule: 4-tick checklist. OK needs all 4 ticked; Not OK when any is not fine → Step 7.
-      if (outcome === 'ok' && !checklistAllOk(checks)) { setLocalErr('Tick all 4 checks for OK — or press Not OK if something is not fine.'); return; }
-      if (outcome === 'not_ok' && checklistAllOk(checks)) { setLocalErr('All 4 are ticked — press OK, or untick the check that is not fine.'); return; }
-      await onComplete(stepNo, outcome, remark, undefined, undefined, checks);
+      // 2026-12-19: Step 12 the same with its own 5 ticks; Not OK needs a remark and stays at Step 12.
+      const n = checklistItemsFor(stepNo).length;
+      const allOk = checklistAllOk(checks, stepNo);
+      if (outcome === 'ok' && !allOk) { setLocalErr(`Tick all ${n} checks for OK — or press Not OK if something is not fine.`); return; }
+      if (outcome === 'not_ok' && allOk) { setLocalErr(`All ${n} are ticked — press OK, or untick the check that is not fine.`); return; }
+      if (stepNo === S_LR_CHECK && outcome === 'not_ok' && !remark.trim()) { setLocalErr('Enter a remark for Not OK: what is wrong on the LR.'); return; }
+      // Step 12 saves all 5 keys (true / false); Step 6 is saved exactly as before.
+      const ticks = stepNo === S_LR_CHECK ? Object.fromEntries(checklistItemsFor(stepNo).map(i => [i.key, !!checks[i.key]])) as Checklist : checks;
+      await onComplete(stepNo, outcome, remark, undefined, undefined, ticks);
       return;
     }
     await onComplete(stepNo, outcome, remark, file ?? undefined);
@@ -262,7 +278,8 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
         <button type="button" disabled={off} title={tip} onClick={() => click(n, 'ok')} className={primary}>OK</button>
         <button type="button" disabled={off} title={tip} onClick={() => click(n, 'not_ok')} className={second}>Not OK</button>
       </>;
-      case 'upload': return <button type="button" disabled={off || !file} title={tip} onClick={() => click(n, 'done')} className={primary}>Upload LR &amp; Done</button>;
+      // 2026-12-19: not greyed out without a file — the click says what is missing (file / LR number).
+      case 'upload': return <button type="button" disabled={off} title={tip} onClick={() => click(n, 'done')} className={primary}>Upload LR &amp; Done</button>;
       default: return <button type="button" disabled={off} title={tip} onClick={() => click(n, 'done')} className={primary}>{n === 2 || n === 8 || n === 11 ? 'Office informed — Done' : 'Done'}</button>;
     }
   };
@@ -311,7 +328,9 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
               const settled = !!doneAt && (s.state === 'done' || s.state === 'no' || s.state === 'not_ok' || s.state === 'hold');
               const lateBy = settled ? ms(doneAt) - ms(s.plannedAt) : s.state === 'current' ? now - ms(s.plannedAt) : NaN;
               const isLate = !Number.isNaN(lateBy) && lateBy > 0;
-              const word = STATE_WORD[s.state];
+              // 2026-12-19: Step 12 marked Not OK stays the current step (shown "Not OK" until OK).
+              const recheck = s.state === 'current' && s.row?.status === 'not_ok' && !!s.row.done_at;
+              const word = recheck ? 'Not OK' : STATE_WORD[s.state];
               return (
                 <div key={s.def.no} className={`grid grid-cols-[22px_1fr] gap-2.5 py-2.5 border-b border-g100 last:border-b-0 ${isNow ? 'bg-red-lt -mx-4 px-4' : ''} ${s.state === 'skipped' ? 'opacity-70' : ''}`}>
                   <div className="pt-[2px]"><StepIcon s={s} late={isLate} /></div>
@@ -335,6 +354,12 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                     )}
                     {settled && s.row?.done_by && <div className="text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">by {doerLabel(s.row.done_by, roster)}</div>}
                     {settled && s.row?.remark && <div className="text-[11px] text-g700 mt-0.5 max-md:text-[12.5px]">“{s.row.remark}”</div>}
+                    {recheck && (
+                      <div className="text-[11px] text-[#B45309] mt-0.5 max-md:text-[12.5px]">
+                        Not OK{s.row?.done_by ? ` by ${doerLabel(s.row.done_by, roster)}` : ''}, {fmtWhen(s.row?.done_at)}{s.row?.remark ? ` — “${s.row.remark}”` : ''}. Sort it out with the transporter, tick all 5 and press OK.
+                      </div>
+                    )}
+                    {settled && s.row?.lr_number && <div className="text-[11px] text-blk mt-0.5 max-md:text-[12.5px]">LR No <span className="font-mono font-semibold">{s.row.lr_number}</span></div>}
                     {settled && s.row?.file_path && (
                       <div className="mt-1.5"><SavedThumb path={s.row.file_path} label="LR copy" /></div>
                     )}
@@ -345,9 +370,9 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                       </div>
                     )}
 
-                    {settled && s.def.kind === 'checklist' && s.row?.checklist && (
+                    {(settled || recheck) && s.def.kind === 'checklist' && s.row?.checklist && (
                       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] max-md:text-[12.5px]">
-                        {CHECKLIST_ITEMS.map(i => {
+                        {checklistItemsFor(s.def.no).map(i => {
                           const ok = !!s.row?.checklist?.[i.key];
                           return <span key={i.key} className={ok ? 'text-[#0B5C2A]' : 'text-[#9A0000] font-semibold'}>{ok ? '✓' : '✗'} {i.label.replace('Check barrel ', '')}</span>;
                         })}
@@ -363,6 +388,13 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             <button type="button" disabled={off} title={tip} onClick={() => cameraRef.current?.click()} className={`${second} !flex-none inline-flex items-center gap-1.5`}><Camera size={13} /> Take photo</button>
                             <button type="button" disabled={off} title={tip} onClick={() => fileRef.current?.click()} className={`${second} !flex-none inline-flex items-center gap-1.5`}><Paperclip size={13} /> Choose file</button>
                             {file && <div className="basis-full"><LocalThumb file={file} label={`LR · ${file.name}`} onRemove={off ? undefined : () => setFile(null)} /></div>}
+                            {/* 2026-12-19: Step 13 LR number (required). */}
+                            <label className="block basis-full">
+                              <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">LR No. <span className="text-red-mrt">*</span></span>
+                              <input type="text" value={lrNumber} onChange={e => { setLrNumber(e.target.value); setLocalErr(''); }} disabled={off}
+                                maxLength={40} autoComplete="off" spellCheck={false} placeholder="LR number"
+                                className="w-full font-mono text-[13px] tracking-[0.5px] text-blk border border-g300 rounded-[4px] h-[36px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:h-11 max-md:text-[16px]" />
+                            </label>
                           </div>
                         )}
                         {s.def.no === 5 && s.state === 'current' && (
@@ -379,7 +411,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                         )}
                         {s.def.kind === 'checklist' && s.state === 'current' && (
                           <div className="space-y-1.5">
-                            {CHECKLIST_ITEMS.map(i => (
+                            {checklistItemsFor(s.def.no).map(i => (
                               <label key={i.key} className={`flex items-center gap-2.5 text-[12.5px] text-blk cursor-pointer select-none max-md:text-[14px] max-md:py-1 ${off ? 'opacity-50 pointer-events-none' : ''}`} title={tip}>
                                 <input type="checkbox" checked={!!checks[i.key]} disabled={off}
                                   onChange={e => { setChecks(c => ({ ...c, [i.key]: e.target.checked })); setLocalErr(''); }}
@@ -401,7 +433,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                           </label>
                         ) : (
                           <textarea value={remark} onChange={e => setRemark(e.target.value)} rows={2} disabled={off}
-                            placeholder="Remark (optional)"
+                            placeholder={s.def.no === S_LR_CHECK ? 'Remark (required for Not OK)' : 'Remark (optional)'}
                             className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:text-[16px]" />
                         )}
                         <div className={`flex gap-2 ${canAct ? '' : 'cursor-not-allowed'}`} title={tip}>{actions(s)}</div>
