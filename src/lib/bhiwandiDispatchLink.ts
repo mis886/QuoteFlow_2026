@@ -83,8 +83,27 @@ export async function fetchInvoiceForDO(d: Pick<BhiwandiDO, 'orderId' | 'dispatc
 export interface DoLinkInfo {
   soNumber?: string;                       // orders.so_number (the Dispatch "SO No")
   invoiceNumber?: string;                  // linked dispatch entry's invoice_number
-  invoiceFile?: { url: string; name: string };
+  invoiceFiles: { url: string; name: string }[];   // the entry's Invoice / Eway Bill files
   lr: 'na' | { lrNumber?: string; fileUrl?: string };   // 'na' = Self Pickup (no LR step)
+}
+
+/**
+ * One link per invoice number in the entry's invoice_number. Office types several
+ * invoices into one entry as "0941, W1751", and each file name starts with its own
+ * number ("0941 MAHARASHTRA LUBE INV & EWAY BILL.pdf"), so a number gets the files
+ * whose name holds it as a whole word. A single number (or a number that matches
+ * no file name) gets all of the entry's files.
+ */
+export function invoiceLinks(invoiceNumber: string | undefined, files: { url: string; name: string }[]): { label: string; files: { url: string; name: string }[] }[] {
+  const parts = (invoiceNumber || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (parts.length <= 1) return parts.map(label => ({ label, files }));
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return parts.map(label => {
+    const key = label.split('/').pop()!.trim();
+    const re = new RegExp(`(^|[^A-Z0-9])${esc(key)}([^A-Z0-9]|$)`, 'i');
+    const own = key ? files.filter(f => re.test(f.name || '')) : [];
+    return { label, files: own.length ? own : files };
+  });
 }
 const chunks = <T,>(xs: T[], n = 100) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
@@ -124,14 +143,14 @@ export async function loadDoLinkInfo(
   for (const r of rows) rowsByKey.set(r.movement_key, [...(rowsByKey.get(r.movement_key) || []), r]);
   const out = new Map<string, DoLinkInfo>();
   for (const d of dos) {
-    const info: DoLinkInfo = { lr: 'na' };
+    const info: DoLinkInfo = { lr: 'na', invoiceFiles: [] };
     if (d.orderId) {
       info.soNumber = soByOrder.get(d.orderId);
       const e = entryForRound(entriesByOrder.get(d.orderId) || [], d.dispatchRound ?? 1);
       if (e) {
         info.invoiceNumber = e.invoiceNumber;
-        const f = e.invoiceEwayBillFiles?.find(x => x?.url);
-        info.invoiceFile = f ? { url: f.url, name: f.name } : e.invoiceEwayBillUrl ? { url: e.invoiceEwayBillUrl, name: e.invoiceEwayBillName || 'Invoice / Eway Bill' } : undefined;
+        const fs = (e.invoiceEwayBillFiles || []).filter(x => x?.url).map(x => ({ url: x.url, name: x.name || 'Invoice / Eway Bill' }));
+        info.invoiceFiles = fs.length ? fs : e.invoiceEwayBillUrl ? [{ url: e.invoiceEwayBillUrl, name: e.invoiceEwayBillName || 'Invoice / Eway Bill' }] : [];
       }
     }
     if (!d.selfPickup) {

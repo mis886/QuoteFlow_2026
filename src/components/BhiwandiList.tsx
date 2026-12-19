@@ -1,9 +1,10 @@
 import React from 'react';
-import { FileText, Pause } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Pause } from 'lucide-react';
 import { fmtIST } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import { BhiwandiDO, DoFlow, StepState, TimeState, stepLabel } from '../lib/bhiwandiFlow';
-import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
+import { invoiceLinks, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 
 // Bhiwandi list: one row per DO (same look as the Dispatch Board list). On a
 // phone each row stacks into a small card; from md up it is a grid row.
@@ -12,24 +13,84 @@ import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 export interface BhiwandiItem { d: BhiwandiDO; flow: DoFlow; time: TimeState; link?: DoLinkInfo }
 
 // ── SO / Invoice / LR cells (list + drawer header) ──────────────────────────
-// A small file icon that opens the file in a new tab (never opens the drawer).
-export function FileIcon({ url, title }: { url: string; title: string }) {
+// 2026-12-19: no file icons — the number itself is the link (opens in a new tab).
+// Every click / key here stops at the link, so the row never opens the drawer.
+type LinkFile = { url: string; name: string };
+const LINK_CLS = 'font-mono break-all underline underline-offset-2 text-[#0A5CAD] hover:text-blk cursor-pointer';
+const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+
+/** One number: plain text (no file), a link (one file) or a link with a small file menu (2+ files). */
+export function FileLink({ label, files, mono = true }: { label: string; files: LinkFile[]; mono?: boolean }) {
+  const [menu, setMenu] = React.useState<{ top: number; left: number } | null>(null);
+  const btnRef = React.useRef<HTMLButtonElement>(null);
+  const menuRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => {
+      if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') return;
+      if (e.type === 'mousedown' && (menuRef.current?.contains(e.target as Node) || btnRef.current?.contains(e.target as Node))) return;
+      setMenu(null);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [menu]);
+
+  const cls = mono ? LINK_CLS : LINK_CLS.replace('font-mono ', '');
+  if (!files.length) return <span className={mono ? 'font-mono break-all' : ''}>{label}</span>;
+  if (files.length === 1) {
+    return (
+      <a href={files[0].url} target="_blank" rel="noreferrer" title={`Open ${files[0].name}`}
+        onClick={stop} onKeyDown={stop} className={cls}>{label}</a>
+    );
+  }
   return (
-    <a href={url} target="_blank" rel="noreferrer" title={title} aria-label={title} onClick={e => e.stopPropagation()}
-      onKeyDown={e => e.stopPropagation()}
-      className="inline-flex items-center justify-center text-[#0A5CAD] hover:text-blk shrink-0 align-middle max-md:p-1">
-      <FileText size={13} />
-    </a>
+    <>
+      <button ref={btnRef} type="button" title={`${files.length} files`} aria-haspopup="menu" aria-expanded={!!menu}
+        onClick={e => {
+          e.stopPropagation();
+          if (menu) { setMenu(null); return; }
+          const r = e.currentTarget.getBoundingClientRect();
+          const width = 260;
+          setMenu({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)) });
+        }}
+        onKeyDown={stop} className={`${cls} text-left`}>{label}</button>
+      {menu && createPortal(
+        <div ref={menuRef} role="menu" onClick={stop} onMouseDown={stop}
+          style={{ position: 'fixed', top: menu.top, left: menu.left, width: 260 }}
+          className="z-[1000] bg-white border border-g200 rounded-[6px] shadow-[0_6px_20px_rgba(0,0,0,0.12)] py-1">
+          {files.map((f, k) => (
+            <a key={k} role="menuitem" href={f.url} target="_blank" rel="noreferrer" onClick={() => setTimeout(() => setMenu(null), 0)}
+              className="block px-3 py-2 text-[12px] text-[#0A5CAD] hover:bg-g100 hover:text-blk underline underline-offset-2 break-words">
+              {f.name}
+            </a>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
+
 const dash = <span className="text-g400">—</span>;
 export const SoValue = ({ link }: { link?: DoLinkInfo }) => link?.soNumber ? <span className="font-mono">{link.soNumber}</span> : dash;
+/** "0941, W1751" → two links, each opening its own file (invoiceLinks). */
 export const InvoiceValue = ({ link }: { link?: DoLinkInfo }) => {
-  if (!link?.invoiceNumber && !link?.invoiceFile) return dash;
+  const files = link?.invoiceFiles || [];
+  const parts = invoiceLinks(link?.invoiceNumber, files);
+  if (!parts.length) return files.length ? <FileLink label="View invoice" files={files} mono={false} /> : dash;
   return (
-    <span className="inline-flex items-center gap-1 min-w-0">
-      {link.invoiceNumber ? <span className="font-mono break-all">{link.invoiceNumber}</span> : dash}
-      {link.invoiceFile && <FileIcon url={link.invoiceFile.url} title={`Open invoice — ${link.invoiceFile.name}`} />}
+    <span className="inline-flex flex-wrap items-baseline gap-x-1 min-w-0">
+      {parts.map((p, k) => (
+        <span key={k}><FileLink label={p.label} files={p.files} />{k < parts.length - 1 && ','}</span>
+      ))}
     </span>
   );
 };
@@ -37,12 +98,9 @@ export const LrValue = ({ link }: { link?: DoLinkInfo }) => {
   if (link?.lr === 'na') return <span className="text-g500">N/A</span>;
   const lr = link?.lr;
   if (!lr || (!lr.lrNumber && !lr.fileUrl)) return dash;
-  return (
-    <span className="inline-flex items-center gap-1 min-w-0">
-      {lr.lrNumber && <span className="font-mono break-all">{lr.lrNumber}</span>}
-      {lr.fileUrl && <FileIcon url={lr.fileUrl} title="Open LR copy" />}
-    </span>
-  );
+  const files = lr.fileUrl ? [{ url: lr.fileUrl, name: 'LR copy' }] : [];
+  // Old DOs (before fd05e8b) have an LR file but no LR number.
+  return lr.lrNumber ? <FileLink label={lr.lrNumber} files={files} /> : <FileLink label="View LR" files={files} mono={false} />;
 };
 
 export const fmtWhen = (iso?: string | null) =>
