@@ -1204,8 +1204,8 @@ export async function generateOutwardPDF(
       ['Transporter: ', transporterDisplay],
       ['Fulfilment Type: ', fulfilmentTypeDisplay],
       // 2026-12-19: Loading Charges from the fulfilment type (left out when it is not set).
-      // Whole line (label + value) bold, solid black (user, 2026-12-19).
-      ...(loadingChargesFor(movement.fulfilmentType) ? [['Loading Charges: ', loadingChargesFor(movement.fulfilmentType), true] as [string, string, boolean]] : []),
+      // Whole line (label + value) bold, solid black, in CAPITALS on the DO PDF/JPEG only (user, 2026-12-19).
+      ...(loadingChargesFor(movement.fulfilmentType) ? [['LOADING CHARGES: ', loadingChargesFor(movement.fulfilmentType).toUpperCase(), true] as [string, string, boolean]] : []),
     ];
     infoFields.forEach(([label, value, bold]) => {
       if (bold) { doc.setFont('helvetica', 'bold'); doc.setTextColor(0, 0, 0); }
