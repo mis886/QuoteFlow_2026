@@ -16,9 +16,9 @@ import { Eye, Download } from 'lucide-react';
 //   (b) any other URL → fetch it, and save the blob under the original name.
 //       If even that fails, open it in a new tab so the user still gets it.
 
-const isSupabaseStorageUrl = (url: string) => /\/storage\/v1\/object\//.test(url);
+export const isSupabaseStorageUrl = (url: string) => /\/storage\/v1\/object\//.test(url);
 
-function withDownloadParam(url: string, name: string): string {
+export function withDownloadParam(url: string, name: string): string {
   try {
     const u = new URL(url, window.location.href);
     u.searchParams.set('download', name);
@@ -28,7 +28,7 @@ function withDownloadParam(url: string, name: string): string {
   }
 }
 
-async function downloadViaBlob(url: string, name: string) {
+export async function downloadViaBlob(url: string, name: string) {
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

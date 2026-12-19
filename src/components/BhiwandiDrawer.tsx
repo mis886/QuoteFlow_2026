@@ -8,6 +8,7 @@ import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_LR, S_LR_CHECK,
 import { BhiwandiItem, BhiwandiTimeBar, DoNumberLink, InvoiceValue, LrValue, SoValue, fmtWhen } from './BhiwandiList';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
+import { downloadViaBlob, isSupabaseStorageUrl, withDownloadParam } from './DocFileActions';
 
 // Side drawer for one Bhiwandi DO (same look as DispatchDrawer). Full-screen
 // on phones. Buttons sit on the current step; logins outside
@@ -54,8 +55,31 @@ function Thumb({ href, pdf, label, onRemove }: { href: string; pdf: boolean; lab
 }
 const LocalThumb = ({ file, label, onRemove }: { file: File; label?: string; onRemove?: () => void }) =>
   <Thumb href={blobUrl(file)} pdf={isPdf(file.name, file.type)} label={label ?? file.name} onRemove={onRemove} />;
-const SavedThumb = ({ path, label }: { path: string; label: string }) =>
-  <Thumb href={lrUrl(path)} pdf={isPdf(path)} label={label} />;
+
+// 2026-12-19: "Open" (new tab) + "Download" (saves under `name`) for a saved file.
+// A plain <a download> is ignored for another domain, so a Supabase Storage URL gets
+// ?download=<name> (Storage sends it as an attachment); any other URL is fetched and
+// saved as a blob (same logic as DocFileActions). Links, not buttons — never greyed out.
+function FileActions({ url, name, small }: { url: string; name: string; small?: boolean }) {
+  const viaParam = isSupabaseStorageUrl(url);
+  const cls = `font-semibold text-[#0A5CAD] hover:underline max-md:py-1.5 ${small ? 'text-[10px] max-md:text-[11.5px]' : ''}`;
+  return (
+    <span className={`inline-flex items-center shrink-0 ${small ? 'gap-1.5' : 'gap-3 max-md:gap-4'}`}>
+      <a href={url} target="_blank" rel="noreferrer" className={cls} aria-label={`Open ${name}`}>Open</a>
+      <a href={viaParam ? withDownloadParam(url, name) : url} download={name} className={cls} aria-label={`Download ${name}`}
+        onClick={e => { if (!viaParam) { e.preventDefault(); void downloadViaBlob(url, name); } }}>Download</a>
+    </span>
+  );
+}
+// Download name for a Bhiwandi file: "<DO no> <label>.<ext>" (the stored name is only "LR-<time>.jpg").
+const savedFileName = (doNumber: string, label: string, path: string) =>
+  `${doNumber} ${label}.${(path.split('.').pop() || 'jpg').toLowerCase()}`;
+const SavedThumb = ({ path, label, doNumber }: { path: string; label: string; doNumber: string }) => (
+  <div>
+    <Thumb href={lrUrl(path)} pdf={isPdf(path)} label={label} />
+    <FileActions url={lrUrl(path)} name={savedFileName(doNumber, label, path)} small />
+  </div>
+);
 
 // 2026-12-19: Step 10 — the invoice the office entered in Dispatch for this DO's
 // order + round (read live every time the drawer opens; read-only for everyone).
@@ -83,7 +107,7 @@ function OfficeInvoice({ d, roster }: { d: BhiwandiDO; roster: TeamMember[] }) {
         : inv.files.map((f, i) => (
           <div key={`${f.url}-${i}`} className="flex items-center justify-between gap-3 mt-1">
             <span className="truncate min-w-0" title={f.name}>{f.name || `File ${i + 1}`}</span>
-            <a href={f.url} target="_blank" rel="noreferrer" className="shrink-0 font-semibold text-[#0A5CAD] hover:underline max-md:py-1">Open</a>
+            <FileActions url={f.url} name={f.name || `Invoice ${i + 1}`} />
           </div>
         ))}
       {(inv.updatedBy || inv.updatedAt) && (
@@ -319,7 +343,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   // Thumbnails in the settled view: first photo, then the extras. One photo → plain label; more → "<label> 1, 2, …".
   const photoLinks = (label: string, first?: string | null, extra?: string[] | null) => {
     const paths = [first, ...(extra ?? [])].filter((p): p is string => !!p);
-    return paths.map((p, i) => <SavedThumb key={p} path={p} label={paths.length > 1 ? `${label} ${i + 1}` : label} />);
+    return paths.map((p, i) => <SavedThumb key={p} path={p} doNumber={d.doNumber} label={paths.length > 1 ? `${label} ${i + 1}` : label} />);
   };
 
   // max-md: 46px-tall, full-width step buttons on phones (they already share the row with flex-1).
@@ -432,7 +456,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                       ? <LrNumberEdit value={s.row.lr_number} disabled={off} tip={tip} onSave={v => onSaveLrNumber(s.def.no, v)} />
                       : settled && s.row?.lr_number && <div className="text-[11px] text-blk mt-0.5 max-md:text-[12.5px]">LR No <span className="font-mono font-semibold">{s.row.lr_number}</span></div>}
                     {settled && s.row?.file_path && (
-                      <div className="mt-1.5"><SavedThumb path={s.row.file_path} label="LR copy" /></div>
+                      <div className="mt-1.5"><SavedThumb path={s.row.file_path} label="LR copy" doNumber={d.doNumber} /></div>
                     )}
                     {settled && !!(s.row?.sticker_photo_path || s.row?.barrel_photo_path || s.row?.sticker_photo_extra?.length || s.row?.barrel_photo_extra?.length) && (
                       <div className="mt-1.5 flex flex-wrap gap-2.5">
