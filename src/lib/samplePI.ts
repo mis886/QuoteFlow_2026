@@ -56,16 +56,17 @@ export interface SamplePISample {
   pi_validity?: string | null;
   gst_type?: string | null;
   gst_rate?: number | null;
-  created_from_board?: boolean | null;   // Board samples: rate = line amount (see sampleLineAmount)
+  created_from_board?: boolean | null;   // no longer used for the amount (see rateIsLineAmount)
 }
 
-// ── Line amount (user decision 2026-12-11, option A "Board only") ─────────────
-// Samples created from the Sampling Board (created_from_board = true): the rate
-// typed IS the line's final amount — never × the sample quantity (500 KG,
-// 100 ML…). Sample Cost = the sum of the rates (automatic). All other samples
-// (List's full form): Amount = quantity × rate, exactly as before.
-export const rateIsLineAmount = (s: { created_from_board?: boolean | null } | null | undefined) => s?.created_from_board === true;
-export const sampleLineAmount = (qty: number, rate: number, rateIsAmount: boolean) => (rateIsAmount ? rate : qty * rate);
+// ── Line amount ──────────────────────────────────────────────────────────────
+// 2026-12-19 (user): for EVERY sample the rate typed IS the line's final amount —
+// never × the sample quantity (500 KG, 100 ML…), wherever the sample was made.
+// (Was Board-only since 2026-12-11.) created_from_board stays in the DB and still
+// decides Board visibility and the automatic Sample Cost (Board samples only),
+// but no longer the amount. Orders / quotations keep qty × rate (not this module).
+export const rateIsLineAmount = (_s?: { created_from_board?: boolean | null } | null) => true;
+export const sampleLineAmount = (qty: number, rate: number, rateIsAmount = true) => (rateIsAmount ? rate : qty * rate);
 
 /** A saved PI No. in the old internal-id style ("SAMP-1733212345678-PI"). */
 function isOldStylePINo(piNo: string): boolean {
@@ -210,8 +211,8 @@ export function buildSamplePIData(
       return {
         noOfPkg: (p.no_of_pkg || 'ONE').trim(),
         description: (p.product_name || '').trim(),
-        // Board samples: the rate is for the whole line, so "PER" is left
-        // empty (a unit there would read as "400 per KG").
+        // The rate is for the whole line, so "PER" is left empty (a unit
+        // there would read as "590 per ML") — every sample since 2026-12-19.
         qty, unit, rate, per: rateIsAmount ? '' : unit, amount,
         qtyText: `${fmt2(qty)}${unit ? ' ' + unit : ''}`,
         rateText: fmt2(rate),

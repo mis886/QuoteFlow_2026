@@ -246,12 +246,12 @@ export function SamplingDrawer({ sample, card, customers, roster, userEmail, bus
   const [rates, setRates] = useState<string[]>(() => products.map(p => rateText(p.rate)));
   const [pi, setPi] = useState(savedPi);
   useEffect(() => { setPi(savedPi); }, [savedPiKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Board samples: the typed rate IS the line amount (never × quantity) and
-  // Sample Cost = the sum of the rates, automatic + read-only (samplePI.ts).
+  // Every sample (2026-12-19): the typed rate IS the line amount (never × quantity).
+  // Board samples only: Sample Cost = the sum of the rates, automatic + read-only (samplePI.ts).
   const rateIsAmount = rateIsLineAmount(sample);
   const lineAmt = (p: DrawerProduct, i: number) => sampleLineAmount(p.qty, parseFloat(rates[i] ?? '') || 0, rateIsAmount);
   const piSubtotal = Math.round(products.reduce((s, p, i) => s + lineAmt(p, i), 0) * 100) / 100;
-  const autoCost = rateIsAmount ? String(piSubtotal) : null;   // what Sample Cost must be
+  const autoCost = sample.created_from_board === true ? String(piSubtotal) : null;   // what Sample Cost must be
   const piChanged = JSON.stringify(pi) !== savedPiKey || products.some((p, i) => (rates[i] ?? '').trim() !== rateText(p.rate))
     || (autoCost !== null && (Number(sample.cost) || 0) !== piSubtotal);
   const piGstPct = pi.gstRate.trim() === '' ? 18 : (parseFloat(pi.gstRate) || 0);

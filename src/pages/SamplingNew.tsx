@@ -39,7 +39,7 @@ function gstTypeForCustomer(c: Customer | null | undefined): GstType {
   return state.toLowerCase().replace(/[^a-z]/g, '') === 'maharashtra' ? 'CGST_SGST' : 'IGST';
 }
 const fmtINR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-// Board samples (created_from_board): the rate IS the line amount; others: qty × rate (samplePI.ts).
+// The rate IS the line amount for every sample (2026-12-19, samplePI.ts).
 const lineAmount = (p: { quantity: string; rate: string }, rateIsAmount: boolean) =>
   sampleLineAmount(parseFloat(p.quantity) || 0, parseFloat(p.rate) || 0, rateIsAmount);
 
@@ -77,7 +77,7 @@ type SampleProduct = {
   existingCoaFileName: string | null;  // sample_products.coa_file_name — original name of the saved COA
   quantity: string;
   unit: string;
-  rate: string;     // ₹ per unit — sample_products.rate
+  rate: string;     // ₹ for the whole line (= the line amount, 2026-12-19) — sample_products.rate
   noOfPkg: string;  // sample_products.no_of_pkg
 };
 
@@ -256,10 +256,11 @@ export function SamplingNew() {
     setGstType(gstTypeForCustomer(c));
   }, [editId, data.customers]);
 
-  // Board sample opened in Edit (created_from_board): rate = line amount and
-  // Sample Cost = sum of the rates (automatic, read-only). Everything else
-  // (List samples, new samples): qty × rate and a typed Sample Cost, as before.
-  const rateIsAmount = !!editId && rateIsLineAmount(originalRow);
+  // 2026-12-19: rate = line amount for EVERY sample (samplePI.ts). Board sample opened
+  // in Edit (created_from_board): Sample Cost = sum of the rates (automatic, read-only);
+  // everything else keeps a typed Sample Cost, as before.
+  const rateIsAmount = rateIsLineAmount(originalRow);
+  const costIsAuto = !!editId && originalRow?.created_from_board === true;
   // Live PI summary from every product's line amount.
   const piSubtotal = Math.round(products.reduce((s, p) => s + lineAmount(p, rateIsAmount), 0) * 100) / 100;
   const piGst      = piSubtotal * ((parseFloat(gstRate) || 0) / 100);
@@ -379,7 +380,7 @@ export function SamplingNew() {
       courier_details: courier.trim() || null,
       tracking_number: trackingNumber.trim() || null,
       pod_file:        podUrl,
-      cost:            rateIsAmount ? piSubtotal : (parseFloat(cost) || 0),
+      cost:            costIsAuto ? piSubtotal : (parseFloat(cost) || 0),
       sent_by:         sentBy.trim() || null,
       notes:           notes.trim() || null,
       pi_date:         piDate || null,
@@ -576,7 +577,7 @@ export function SamplingNew() {
       pi_validity: piValidity.trim() || '3 DAYS',
       gst_type: gstType,
       gst_rate: gstRate.trim() === '' ? 18 : (parseFloat(gstRate) || 0),
-      created_from_board: rateIsAmount,
+      created_from_board: costIsAuto,
     },
     products.map(p => ({
       product_name: p.name.trim() || null,
@@ -717,8 +718,8 @@ export function SamplingNew() {
                   </div>
                 </div>
                 <div>
-                  <label className={labelCls}>Sample Cost ₹{rateIsAmount ? ' (auto — sum of rates)' : ''}</label>
-                  {rateIsAmount ? (
+                  <label className={labelCls}>Sample Cost ₹{costIsAuto ? ' (auto — sum of rates)' : ''}</label>
+                  {costIsAuto ? (
                     <input type="number" value={String(piSubtotal)} readOnly tabIndex={-1} title="Sum of the rates (automatic)"
                       className={`${inputCls} bg-g50 text-g700 cursor-default`} />
                   ) : (
