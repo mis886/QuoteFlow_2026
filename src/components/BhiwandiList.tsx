@@ -133,6 +133,19 @@ export const LrValue = ({ link }: { link?: DoLinkInfo }) => {
 
 export const fmtWhen = (iso?: string | null) =>
   iso ? `${fmtIST(new Date(iso), 'dd MMM')}, ${fmtIST(new Date(iso), 'hh:mm a').replace(/^0/, '')}` : '—';
+/**
+ * "Done by Kiran More · 21 Dec, 4:05 pm" (+ " · reason") under a step in the Outward and
+ * Documentation drawers. `who` = whoName() / logWhoName() (src/lib/bhiwandiWho.ts); without
+ * a saved name it reads "Done · <time>".
+ */
+export function WhoLine({ word, who, at, reason, tone = 'muted' }: { word: string; who?: string; at?: string | null; reason?: string | null; tone?: 'muted' | 'warn' }) {
+  return (
+    <div className={`text-[10.5px] mt-0.5 max-md:text-[12px] break-words ${tone === 'warn' ? 'text-[#B45309]' : 'text-g500'}`}>
+      {word}{who ? <> by <span className="font-semibold text-g700">{who}</span></> : null} · {fmtWhen(at)}
+      {reason ? <> · <span className="text-g700">“{reason}”</span></> : null}
+    </div>
+  );
+}
 const fmtDate = (d?: string) => (d ? fmtIST(new Date(d), 'dd MMM yy') : '—');
 // Some DOs are saved without a DO date (stock_movements.do_date empty, e.g. S-0013) → show the email date instead.
 const doDateOf = (d: BhiwandiDO) => fmtDate(d.doDate || d.emailSentAt);
