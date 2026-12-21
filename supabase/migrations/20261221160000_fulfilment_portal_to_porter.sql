@@ -32,6 +32,8 @@ update public.dispatch_entries set fulfillment_type = 'porter' where fulfillment
 
 -- ── Part B (applied AFTER Cloudflare deployed the code) ─────────────────────
 -- Catch anything the old app saved in between, then drop 'portal'.
+-- APPLIED 2026-12-21 ~12:30 IST after the ae37c37 build (06:59 UTC): nothing new
+-- was saved as Portal in between; CHECKs now allow 'porter' only. Do not re-run.
 -- update public.stock_movements set fulfilment_type = 'Porter' where fulfilment_type = 'Portal';
 -- update public.orders set fulfillment_type = 'porter' where fulfillment_type = 'portal';
 -- update public.dispatch_entries set fulfillment_type = 'porter' where fulfillment_type = 'portal';
