@@ -436,7 +436,8 @@ export async function removeFromDocumentation(d: BhiwandiDO, opts: { by: string;
 }
 
 /**
- * Restore (admins, "Removed" pill): puts a removed DO back in Documentation. Only the
+ * Restore (admins): puts a removed DO back in Documentation. Not on screen since the
+ * "Removed" pill was dropped (2026-12-21) — kept so it can be brought back. Only the
  * removed_* marks are cleared — its steps were never changed, so it comes back at the
  * step it was on.
  */
