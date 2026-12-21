@@ -3,7 +3,7 @@ import { RefreshCw, Search, X } from 'lucide-react';
 import { doerLabel, normalizeSearchText } from '../lib/utils';
 import { DONE_DAYS, stepLabel, type BhiwandiDO, type BhiwandiStepDef, type GodownStepRow } from '../lib/bhiwandiFlow';
 import {
-  DOC_STEPS, bulkCompleteDocStep, buildDocItems, canRemoveFromDocs, docStepDef, docStepError, removeFromDocumentation, restoreToDocumentation, canActDocStep, completeDocStep, undoLastDocStep,
+  DOC_STEPS, bulkCompleteDocStep, buildDocItems, canRemoveFromDocs, docStepDef, docStepError, removeFromDocumentation, restoreToDocumentation, holdDoc, resumeDoc, canActDocStep, completeDocStep, undoLastDocStep,
   type DocStepInput, type DocStepNo, type DocStepRow,
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
@@ -17,7 +17,8 @@ import { BhiwandiDocDrawer, DocStepForm, DocTimeBar, blankDocForm, type DocItem 
 // Flow + step config: src/lib/bhiwandiDocFlow.ts (DOC_STEPS).
 
 // 'removed' = admins only: DOs removed from Documentation (Delete), with Restore.
-type Pill = 'all' | DocStepNo | 'done' | 'removed';
+// 2026-12-21 (user): All (in process, not on hold) | On hold | Done; a step filter = the tiles.
+type Pill = 'all' | 'hold' | 'done' | 'removed';
 const TIME_RANK = { late: 0, due_soon: 1, on_time: 2, none: 3, hold: 4, done: 5 } as const;
 const pillCls = (on: boolean) =>
   `px-3 py-[5px] rounded-[3px] text-[11.5px] cursor-pointer whitespace-nowrap transition-colors max-md:py-[9px] max-md:text-[13px] ${on ? 'bg-white text-blk font-semibold shadow-sm' : 'text-g500 hover:text-blk'}`;
@@ -42,6 +43,8 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
   onReload: () => Promise<void>;
 }) {
   const [pill, setPill] = useState<Pill>('all');
+  // S01–S03 tile = filter All by that step (DONE tile = the Done pill). null = no step filter.
+  const [tile, setTile] = useState<TileKey | null>(null);
   const [search, setSearch] = useState('');
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,7 +65,10 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
   const doneCutoff = now - DONE_DAYS * 86_400_000;
   const inPill = (it: DocItem, p: Pill) => p === 'done'
     ? it.flow.state === 'done' && (!it.flow.doneAt || Date.parse(it.flow.doneAt) >= doneCutoff)
-    : it.flow.state === 'open' && (p === 'all' || it.flow.current === p);
+    : p === 'hold' ? it.flow.state === 'hold'
+    : p === 'all' && it.flow.state === 'open';
+  const pickPill = (p: Pill) => { setPill(p); setTile(null); };
+  const pickTile = (k: TileKey | null) => { setTile(k === 'done' ? null : k); setPill(k === 'done' ? 'done' : 'all'); };
   const q = normalizeSearchText(search.trim());
   const hit = (it: DocItem) => !q || [it.d.doNumber, it.d.party, it.link?.soNumber, it.lr.lrNumber, it.link?.invoiceNumber,
     it.done[2]?.courier_name, it.done[2]?.docket_no, it.done[2]?.porter_name, it.done[2]?.hand_person, it.done[2]?.other_details, it.done[3]?.received_by,
@@ -83,7 +89,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
     tileCounts.set(k, c);
   }
 
-  const shown = searched.filter(it => inPill(it, pill)).sort((a, b) => pill === 'done'
+  const shown = searched.filter(it => inPill(it, pill) && (tile === null || pill !== 'all' || it.flow.current === tile)).sort((a, b) => pill === 'done'
     ? (b.flow.doneAt || '').localeCompare(a.flow.doneAt || '')
     : Number(a.d.deleted) - Number(b.d.deleted) || TIME_RANK[a.time] - TIME_RANK[b.time] || (a.flow.plannedAt || '').localeCompare(b.flow.plannedAt || ''));
 
@@ -131,6 +137,9 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
     if (ok) { setOpenKey(null); setPicked(p => { const n = new Set(p); n.delete(d.key); return n; }); }
     return ok;
   };
+  // On hold / Resume (same logins as the steps).
+  const onHold = (reason: string) => run(async () => { if (openItem) await holdDoc(openItem.d, { by, reason }); });
+  const onResume = () => run(async () => { if (openItem) await resumeDoc(openItem.d, { by }); });
   // Restore (admins, "Removed" pill): back in Documentation at the step it was on.
   const [restoreErr, setRestoreErr] = useState('');
   const onRestore = async (it: DocItem) => {
@@ -165,7 +174,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
   };
 
   const pills: { key: Pill; label: string }[] = [
-    { key: 'all', label: 'All' }, ...DOC_STEPS.map(s => ({ key: s.no as Pill, label: `Step ${s.no} ${s.short}` })), { key: 'done', label: 'Done' },
+    { key: 'all', label: 'All' }, { key: 'hold', label: 'On hold' }, { key: 'done', label: 'Done' },
     ...(isAdmin ? [{ key: 'removed' as Pill, label: 'Removed' }] : []),
   ];
 
@@ -174,8 +183,8 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
       <div className="flex items-center gap-2 px-4 md:px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap">
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:basis-full max-md:w-fit max-md:overflow-x-auto">
           {pills.map(p => (
-            <div key={String(p.key)} onClick={() => setPill(p.key)} className={pillCls(pill === p.key)}
-              title={typeof p.key === 'number' ? DOC_STEPS[p.key - 1].title : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : p.key === 'removed' ? 'Removed from Documentation (admins only)' : 'All open DOs'}>
+            <div key={String(p.key)} onClick={() => pickPill(p.key)} className={pillCls(pill === p.key)}
+              title={p.key === 'hold' ? 'DOs put on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : p.key === 'removed' ? 'Removed from Documentation (admins only)' : 'All DOs in process (Steps 1–3), not on hold'}>
               {p.label} ({pillCount(p.key)})
             </div>
           ))}
@@ -200,8 +209,8 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
       <div className="flex-1 min-h-0 flex flex-col px-4 md:px-6 pb-5 pt-[14px] gap-3 max-md:flex-none">
         {docError && <div className="text-[12px] font-semibold text-[#9A0000] bg-[#FFEBEE] border border-[#FFCDD2] rounded px-3 py-2">{docError}</div>}
         <BhiwandiTiles counts={tileCounts} steps={TILE_STEPS}
-          selected={pill === 'all' || pill === 'removed' ? null : pill}
-          onSelect={k => setPill(k === null ? 'all' : (k as Pill))} />
+          selected={pill === 'done' ? 'done' : pill === 'all' ? tile : null}
+          onSelect={pickTile} />
         {pickedItems.length > 0 && (
           <div className="flex items-center gap-2 flex-wrap bg-[#F2F7FD] border border-[#BFD7F0] rounded-[6px] px-3 py-2 text-[12px] text-blk">
             <b>{pickedItems.length}</b> DO{pickedItems.length === 1 ? '' : 's'} ticked
@@ -295,7 +304,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
 
       {openItem && (
         <BhiwandiDocDrawer item={openItem} now={now} roster={roster} email={email} busy={busy} error={actionError}
-          canRemove={canRemoveFromDocs(email)} onComplete={onComplete} onUndo={onUndo} onRemove={onRemove} onClose={closeDrawer} />
+          canRemove={canRemoveFromDocs(email)} onComplete={onComplete} onUndo={onUndo} onRemove={onRemove} onHold={onHold} onResume={onResume} onClose={closeDrawer} />
       )}
 
       {bulkStep && (

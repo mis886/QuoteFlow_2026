@@ -105,6 +105,13 @@ export interface DocStepRow {
   removed_at?: string | null;
   removed_by?: string | null;
   removed_reason?: string | null;
+  // 2026-12-21: On hold — on the DO's current step row while held (cleared on Resume).
+  hold_at?: string | null;
+  hold_by?: string | null;
+  hold_reason?: string | null;
+  // TAT pause: minutes this step spent on hold (added on Resume) + when that was.
+  paused_min?: number;
+  paused_at?: string | null;
   created_at?: string;
 }
 
@@ -137,9 +144,27 @@ export function removalOf(rows: DocStepRow[], lrAt: string, movementIds: string[
     && (!movementIds.length || !r.stock_movement_id || movementIds.includes(r.stock_movement_id)));
 }
 
+const sameDO = (r: DocStepRow, movementIds: string[]) => !movementIds.length || !r.stock_movement_id || movementIds.includes(r.stock_movement_id);
+/** On hold in THIS cycle → the row holding it (the current step's row), else undefined. */
+export function holdOf(rows: DocStepRow[], lrAt: string, movementIds: string[]): DocStepRow | undefined {
+  const from = Date.parse(lrAt);
+  return rows.find(r => !!r.hold_at && Date.parse(r.hold_at) >= from && sameDO(r, movementIds));
+}
+/** Minutes each step spent on hold in THIS cycle (its TAT is pushed back by them). */
+export function pausedMinOf(rows: DocStepRow[], lrAt: string, movementIds: string[]): Partial<Record<number, number>> {
+  const from = Date.parse(lrAt);
+  const out: Partial<Record<number, number>> = {};
+  for (const r of rows) if ((r.paused_min || 0) > 0 && !!r.paused_at && Date.parse(r.paused_at) >= from && sameDO(r, movementIds)) out[r.step_no] = r.paused_min!;
+  return out;
+}
+/** Hold + paused minutes of one DO's rows in this cycle (deriveDocFlow's 3rd argument). */
+export const docMetaOf = (rows: DocStepRow[], lrAt: string, movementIds: string[]) =>
+  ({ hold: holdOf(rows, lrAt, movementIds), pausedMin: pausedMinOf(rows, lrAt, movementIds) });
+
 export type DocStepState = 'done' | 'current' | 'upcoming';
 export interface DocStepView { def: DocStepDef; state: DocStepState; row?: DocStepRow; plannedAt?: string }
-export interface DocFlow { state: 'open' | 'done'; current: DocStepNo | null; steps: DocStepView[]; plannedAt?: string; doneAt?: string }
+/** state 'hold' = on hold at `current` (no TAT running, never late). */
+export interface DocFlow { state: 'open' | 'hold' | 'done'; current: DocStepNo | null; steps: DocStepView[]; plannedAt?: string; doneAt?: string; hold?: DocStepRow }
 const addHours = (iso: string, h: number) => new Date(Date.parse(iso) + h * 3_600_000).toISOString();
 
 /**
@@ -155,14 +180,15 @@ export const docClockStart = (lrAt: string) =>
   Date.parse(lrAt) < Date.parse(DOC_GO_LIVE) ? new Date(DOC_GO_LIVE).toISOString() : lrAt;
 
 /** Steps in order: done ones, then the first not-done step = current, the rest waiting. */
-export function deriveDocFlow(lrAt: string, valid: DocStepRow[]): DocFlow {
+export function deriveDocFlow(lrAt: string, valid: DocStepRow[], meta: { hold?: DocStepRow; pausedMin?: Partial<Record<number, number>> } = {}): DocFlow {
   const by = new Map(valid.map(r => [r.step_no, r]));
   const steps: DocStepView[] = [];
   let prevDone = docClockStart(lrAt);
   let current: DocStepNo | null = null;
   let plannedAt: string | undefined;
   for (const def of DOC_STEPS) {
-    const planned = addHours(prevDone, def.tatHours);
+    // TAT + the minutes this step spent on hold (the timer is paused while on hold).
+    const planned = addHours(prevDone, def.tatHours + (meta.pausedMin?.[def.no] ?? 0) / 60);
     if (current !== null) { steps.push({ def, state: 'upcoming' }); continue; }
     const r = by.get(def.no);
     if (r) { steps.push({ def, state: 'done', row: r, plannedAt: planned }); prevDone = r.done_at!; continue; }
@@ -171,11 +197,13 @@ export function deriveDocFlow(lrAt: string, valid: DocStepRow[]): DocFlow {
     steps.push({ def, state: 'current', plannedAt });
   }
   if (current === null) return { state: 'done', current: null, steps, doneAt: prevDone };
+  if (meta.hold) return { state: 'hold', current, steps, plannedAt, hold: meta.hold };
   return { state: 'open', current, steps, plannedAt };
 }
 
 export function docTimeState(flow: DocFlow, now: number): TimeState {
   if (flow.state === 'done') return 'done';
+  if (flow.state === 'hold') return 'hold';
   if (!flow.plannedAt) return 'none';
   const left = Date.parse(flow.plannedAt) - now;
   return left < 0 ? 'late' : left <= DUE_SOON_MS ? 'due_soon' : 'on_time';
@@ -216,7 +244,7 @@ export function buildDocItems(dos: BhiwandiDO[], godownRows: GodownStepRow[], do
     // Removed from Documentation (Delete) in this cycle → tagged; only the admin "Removed" pill shows it.
     const removed = removalOf(dBy.get(d.key) || [], lr.at, d.movementIds);
     const valid = validDocRows(dBy.get(d.key) || [], lr.at, d.movementIds);
-    const flow = deriveDocFlow(lr.at, valid);
+    const flow = deriveDocFlow(lr.at, valid, docMetaOf(dBy.get(d.key) || [], lr.at, d.movementIds));
     const done: DocItemBase['done'] = {};
     for (const s of flow.steps) if (s.state === 'done' && s.row) done[s.def.no] = s.row;
     out.push({ d, lr, flow, time: docTimeState(flow, now), done, removed });
@@ -226,6 +254,7 @@ export function buildDocItems(dos: BhiwandiDO[], godownRows: GodownStepRow[], do
 
 // ── Writing ─────────────────────────────────────────────────────────────────
 const STALE_MSG = 'Someone else just updated this DO. The list has been refreshed — please check and try again.';
+const HOLD_MSG = (d: BhiwandiDO) => `DO ${d.doNumber} is on hold — press Resume first.`;
 export interface DocStepInput {
   sentDate?: string;                                   // Step 1
   medium?: DocMedium; courierName?: string; docketNo?: string; porterName?: string; otherDetails?: string; handPerson?: string;   // Step 2
@@ -259,7 +288,7 @@ export function docStepError(stepNo: number, i: DocStepInput, sentDate?: string 
 }
 
 /** Fresh state of one DO from the DB (LR upload + its valid doc rows). */
-async function fresh(d: BhiwandiDO, allowRemoved = false): Promise<{ lr: LrStart; flow: DocFlow; removed?: DocStepRow }> {
+async function fresh(d: BhiwandiDO, allowRemoved = false): Promise<{ lr: LrStart; flow: DocFlow; removed?: DocStepRow; all: DocStepRow[] }> {
   const [g, r] = await Promise.all([
     supabase.from('godown_steps').select('step_no, status, done_at, file_path, lr_number, removed_at').eq('movement_key', d.key),
     supabase.from('bhiwandi_doc_steps').select('*').eq('movement_key', d.key),
@@ -273,7 +302,7 @@ async function fresh(d: BhiwandiDO, allowRemoved = false): Promise<{ lr: LrStart
   const removed = removalOf(all, lr.at, d.movementIds);
   if (removed && !allowRemoved) throw new Error(`DO ${d.doNumber} was removed from Documentation. The list has been refreshed.`);
   const valid = validDocRows(all, lr.at, d.movementIds);
-  return { lr, flow: deriveDocFlow(lr.at, valid), removed };
+  return { lr, flow: deriveDocFlow(lr.at, valid, docMetaOf(all, lr.at, d.movementIds)), removed, all };
 }
 
 const log = (d: BhiwandiDO, label: string, before: Record<string, any>, after: Record<string, any>) =>
@@ -321,6 +350,7 @@ export async function completeDocStep(d: BhiwandiDO, stepNo: DocStepNo, input: D
   const pre = docStepError(stepNo, input);
   if (pre) throw new Error(pre);
   const { flow } = await fresh(d);
+  if (flow.state === 'hold') throw new Error(HOLD_MSG(d));
   if (flow.current !== stepNo) throw new Error(STALE_MSG);
   if (stepNo === 3) { const e = docStepError(3, input, flow.steps[0].row?.sent_date); if (e) throw new Error(e); }
   const data = stepData(stepNo, input);
@@ -352,6 +382,7 @@ const RESET = { status: 'pending' as const, done_at: null, done_by: null, ...EMP
 /** Takes back the DO's last done Documentation step (it goes back to pending). */
 export async function undoLastDocStep(d: BhiwandiDO, expectedStep: number, by: string) {
   const { flow } = await fresh(d);
+  if (flow.state === 'hold') throw new Error(HOLD_MSG(d));
   const target = lastDocUndoStep(flow);
   if (!target?.row?.id) throw new Error('Nothing to undo on this DO.');
   if (target.def.no !== expectedStep) throw new Error(STALE_MSG);
@@ -359,6 +390,8 @@ export async function undoLastDocStep(d: BhiwandiDO, expectedStep: number, by: s
   const { data, error } = await supabase.from('bhiwandi_doc_steps').update(RESET).eq('id', target.row.id).eq('status', 'done').select('id');
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error(STALE_MSG);
+  // The step that was current before this undo starts afresh when reached again: no old pause.
+  await supabase.from('bhiwandi_doc_steps').update({ paused_min: 0, paused_at: null }).eq('movement_key', d.key).gt('step_no', target.def.no).gt('paused_min', 0);
   void log(d, `Documentation Undo Step ${target.def.no} — ${target.def.title} back to pending for DO ${d.doNumber}`,
     { [`doc_step_${target.def.no}`]: 'done', ...logFields(target.row) },
     { [`doc_step_${target.def.no}`]: 'pending' });
@@ -374,6 +407,8 @@ export async function clearDocSteps(d: Pick<BhiwandiDO, 'key' | 'doNumber'>, why
     .eq('movement_key', d.key).eq('status', 'done').select('step_no');
   if (error) throw new Error(error.message);
   const steps = (data || []).map((r: any) => Number(r.step_no)).sort();
+  // A new LR upload starts a fresh cycle: no hold, no paused time (also ignored by cycle time anyway).
+  await supabase.from('bhiwandi_doc_steps').update({ hold_at: null, hold_by: null, hold_reason: null, paused_min: 0, paused_at: null }).eq('movement_key', d.key);
   void log(d as BhiwandiDO, `Documentation cleared for DO ${d.doNumber} — ${why}`,
     { in_documentation: true, ...(steps.length ? { doc_steps_done: steps.join(', ') } : {}) },
     { in_documentation: false, ...(steps.length ? { doc_steps_done: 'none' } : {}) });
@@ -418,4 +453,48 @@ export async function restoreToDocumentation(d: BhiwandiDO, opts: { by: string }
   void log(d, `Documentation — DO ${d.doNumber} restored by ${opts.by} (back at ${at})`,
     { in_documentation: false, removed_by: removed.removed_by, removed_at: removed.removed_at, ...(removed.removed_reason ? { reason: removed.removed_reason } : {}) },
     { in_documentation: true, back_at: at });
+}
+
+const fmtHeld = (ms: number) => { const m = Math.max(0, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`; };
+
+/**
+ * Put on hold (same logins as the step): the DO waits at its current step, its TAT timer is
+ * paused and it is never late. Saved on the current step's row (inserted 'pending' if new).
+ */
+export async function holdDoc(d: BhiwandiDO, opts: { by: string; reason: string }) {
+  const reason = opts.reason?.trim();
+  if (!reason) throw new Error('Enter the reason for the hold.');
+  if (d.deleted) throw new Error('This DO was deleted from Stock Movements.');
+  const { flow } = await fresh(d);
+  if (flow.state === 'hold') throw new Error(`DO ${d.doNumber} is already on hold. The list has been refreshed.`);
+  if (flow.state !== 'open' || !flow.current) throw new Error(`DO ${d.doNumber} is done — nothing to hold.`);
+  if (!canActDocStep(opts.by, flow.current)) throw new Error(DOC_LOCKED_TIP);
+  const { error } = await supabase.from('bhiwandi_doc_steps').upsert({
+    movement_key: d.key, stock_movement_id: d.movementId ?? null, do_number: d.doNumber, step_no: flow.current,
+    hold_at: new Date().toISOString(), hold_by: opts.by, hold_reason: reason,
+  }, { onConflict: 'movement_key,step_no' });
+  if (error) throw new Error(error.message);
+  void log(d, `Documentation — DO ${d.doNumber} put on hold at Step ${flow.current} ${docStepDef(flow.current).title} (${reason})`,
+    { on_hold: false }, { on_hold: true, step: flow.current, reason });
+}
+
+/** Resume: back at the same step; the time on hold is added to that step's TAT (paused). */
+export async function resumeDoc(d: BhiwandiDO, opts: { by: string }) {
+  const { lr, flow, all } = await fresh(d);
+  const h = flow.hold;
+  if (flow.state !== 'hold' || !h?.hold_at || !flow.current) throw new Error(`DO ${d.doNumber} is not on hold any more. The list has been refreshed.`);
+  if (!canActDocStep(opts.by, flow.current)) throw new Error(DOC_LOCKED_TIP);
+  const now = new Date();
+  const heldMs = now.getTime() - Date.parse(h.hold_at);
+  const row = all.find(r => r.id === h.id) ?? h;
+  // Earlier pauses of this step in this cycle are kept; this one is added on top.
+  const prev = pausedMinOf([row], lr.at, d.movementIds)[row.step_no] ?? 0;
+  const { data, error } = await supabase.from('bhiwandi_doc_steps').update({
+    hold_at: null, hold_by: null, hold_reason: null,
+    paused_min: prev + Math.round(heldMs / 60_000), paused_at: now.toISOString(),
+  }).eq('id', h.id!).not('hold_at', 'is', null).select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error(`DO ${d.doNumber} is not on hold any more. The list has been refreshed.`);
+  void log(d, `Documentation — DO ${d.doNumber} resumed at Step ${flow.current} ${docStepDef(flow.current).title} (on hold ${fmtHeld(heldMs)})`,
+    { on_hold: true, reason: h.hold_reason, held_by: h.hold_by }, { on_hold: false, step: flow.current, held: fmtHeld(heldMs) });
 }

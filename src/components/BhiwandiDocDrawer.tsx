@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Undo2, X } from 'lucide-react';
+import { Check, Pause, Play, Undo2, X } from 'lucide-react';
 import { doerLabel } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
@@ -25,8 +25,15 @@ const LABEL = 'block font-mono text-[9.5px] font-bold tracking-[1px] uppercase t
 const Req = () => <span className="text-red-mrt">*</span>;
 
 /** BhiwandiTimeBar reads only d / time / flow.plannedAt / flow.doneAt, which a DocFlow has too. */
-export const DocTimeBar = ({ item, now }: { item: DocItemBase; now: number }) =>
-  <BhiwandiTimeBar item={{ d: item.d, time: item.time, flow: item.flow as unknown as DoFlow }} now={now} />;
+// On hold: its own tag with the reason (Outward's says "stock not available").
+export const DocTimeBar = ({ item, now }: { item: DocItemBase; now: number }) => item.flow.state === 'hold' && !item.d.deleted
+  ? (
+    <div className="inline-flex items-start gap-1.5 rounded-[4px] px-2 py-[4px] text-[11px] font-medium max-md:text-[12px] bg-[#EFEDEA] text-[#333]" title={item.flow.hold?.hold_reason || ''}>
+      <Pause size={10} className="shrink-0 mt-[2px]" />
+      <span className="leading-snug break-words">On hold{item.flow.hold?.hold_reason ? ` · ${item.flow.hold.hold_reason}` : ''}</span>
+    </div>
+  )
+  : <BhiwandiTimeBar item={{ d: item.d, time: item.time, flow: item.flow as unknown as DoFlow }} now={now} />;
 
 /** The DO's LR number (or "View LR"), opening the LR file. */
 export const DocLrValue = ({ item }: { item: DocItemBase }) => {
@@ -141,7 +148,7 @@ function StepIcon({ s, late }: { s: DocStepView; late: boolean }) {
   return <span className="w-[18px] h-[18px] rounded-full border-2 border-g300 bg-white inline-block" />;
 }
 
-export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRemove, onComplete, onUndo, onRemove, onClose }: {
+export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRemove, onComplete, onUndo, onRemove, onHold, onResume, onClose }: {
   item: DocItem;
   now: number;
   roster: TeamMember[];
@@ -153,6 +160,9 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
   canRemove: boolean;
   onUndo: (stepNo: number) => Promise<boolean>;
   onRemove: (reason: string) => Promise<boolean>;
+  /** Put on hold (reason required) / Resume — same logins as the steps. */
+  onHold: (reason: string) => Promise<boolean>;
+  onResume: () => Promise<boolean>;
   onClose: () => void;
 }) {
   const { d, flow } = item;
@@ -162,19 +172,34 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeReason, setRemoveReason] = useState('');
   const [footerMsg, setFooterMsg] = useState('');
+  const [confirmHold, setConfirmHold] = useState(false);
+  const [holdReason, setHoldReason] = useState('');
+  const [holdErr, setHoldErr] = useState('');
   useEffect(() => { setForm(blankDocForm(flow.current)); setLocalErr(''); setFooterMsg(''); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove) onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove && !confirmHold) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, confirmUndo, confirmRemove]);
+  }, [onClose, confirmUndo, confirmRemove, confirmHold]);
 
   const undoStep = lastDocUndoStep(flow);
   // 2026-12-21 (user): Undo is always shown to the logins that can do the steps; with no
   // done step it only says so (no confirm).
   const canUndo = canActDocStep(email, undoStep?.def.no ?? 1);
   const doUndo = async () => { if (!undoStep) return; await onUndo(undoStep.def.no); setConfirmUndo(false); };
-  const askUndo = () => { setFooterMsg(''); if (!undoStep) { setFooterMsg('Nothing to undo for this DO'); return; } setConfirmUndo(true); };
+  const onHoldNow = flow.state === 'hold';
+  const askUndo = () => {
+    setFooterMsg('');
+    if (onHoldNow) { setFooterMsg('This DO is on hold — press Resume first.'); return; }
+    if (!undoStep) { setFooterMsg('Nothing to undo for this DO'); return; }
+    setConfirmUndo(true);
+  };
+  // Hold / Resume: the logins that can do the current step.
+  const canHold = !!flow.current && canActDocStep(email, flow.current) && !d.deleted;
+  const doHold = async () => {
+    if (!holdReason.trim()) { setHoldErr('Enter the reason for the hold.'); return; }
+    if (await onHold(holdReason)) { setConfirmHold(false); setHoldReason(''); }
+  };
   const doRemove = async () => { if (await onRemove(removeReason)) { setConfirmRemove(false); setRemoveReason(''); } };
   const sentDate = item.done[1]?.sent_date;
 
@@ -219,14 +244,21 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
           </div>
 
           <div className="px-4 py-3">
+            {onHoldNow && flow.hold && (
+              <div className="mb-2 rounded-[5px] border border-[#E9730C]/40 bg-[#FFF4E5] px-3 py-2 text-[12px] text-blk max-md:text-[13px]">
+                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {flow.current} — TAT paused</div>
+                <div className="mt-0.5">“{flow.hold.hold_reason}”</div>
+                <div className="text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">since {fmtWhen(flow.hold.hold_at)}{flow.hold.hold_by ? ` by ${doerLabel(flow.hold.hold_by, roster)}` : ''} · Resume to carry on at the same step</div>
+              </div>
+            )}
             <div className="font-mono text-[8.5px] font-bold uppercase tracking-[2px] text-red-mrt mb-1">LR hard copy to office</div>
             {flow.steps.map(s => {
               const isNow = s.state === 'current';
               const doneAt = s.row?.done_at;
-              const lateBy = s.state === 'done' ? ms(doneAt) - ms(s.plannedAt) : isNow ? now - ms(s.plannedAt) : NaN;
+              const lateBy = s.state === 'done' ? ms(doneAt) - ms(s.plannedAt) : isNow && !onHoldNow ? now - ms(s.plannedAt) : NaN;
               const isLate = !Number.isNaN(lateBy) && lateBy > 0;
               const can = canActDocStep(email, s.def.no);
-              const off = busy || !can || d.deleted;
+              const off = busy || !can || d.deleted || onHoldNow;
               const tip = can ? undefined : DOC_LOCKED_TIP;
               const entered = s.state === 'done' ? docDoneText(s.def.no, s.row) : '';
               return (
@@ -270,7 +302,7 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
           </div>
         </div>
 
-        {(canUndo || canRemove) && (
+        {(canUndo || canRemove || canHold) && (
           <div className="px-4 py-2.5 border-t border-g200 bg-g100/40 shrink-0">
             <div className="flex items-center gap-2">
               {canUndo && (
@@ -280,6 +312,19 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
                   <Undo2 size={11} /> Undo last step
                 </button>
               )}
+              {canHold && flow.state !== 'done' && (onHoldNow ? (
+                <button type="button" onClick={() => { setFooterMsg(''); void onResume(); }} disabled={busy}
+                  title={`Carry on at Step ${flow.current} (the time on hold is added to its TAT)`}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B5C2A] border border-[#107E3E]/50 rounded-[4px] px-2 py-[3px] hover:bg-[#E8F5E9] transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
+                  <Play size={11} /> Resume
+                </button>
+              ) : (
+                <button type="button" onClick={() => { setFooterMsg(''); setHoldReason(''); setHoldErr(''); setConfirmHold(true); }} disabled={busy}
+                  title="Put this DO on hold at its current step (TAT paused)"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B45309] border border-[#E9730C]/50 rounded-[4px] px-2 py-[3px] hover:bg-[#FFF4E5] transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
+                  <Pause size={11} /> Put on hold
+                </button>
+              ))}
               {canRemove && (
                 <Button size="sm" variant="ghost" className="h-[24px] ml-auto text-red-500 hover:text-red-700 hover:bg-red-50 max-md:h-10 max-md:px-4" disabled={busy}
                   onClick={() => { setRemoveReason(''); setFooterMsg(''); setConfirmRemove(true); }} title="Remove this DO from the Documentation tab only">
@@ -296,6 +341,15 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
         <ConfirmDialog title={`Undo Step ${undoStep.def.no} — ${undoStep.def.title} for DO ${d.doNumber}?`} confirmLabel="Yes, undo" busy={busy}
           onConfirm={doUndo} onCancel={() => setConfirmUndo(false)}>
           This Documentation step goes back to pending on DO {d.doNumber}{undoStep.row?.done_by ? ` (done by ${doerLabel(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
+        </ConfirmDialog>
+      )}
+      {confirmHold && flow.current && (
+        <ConfirmDialog title={`Put DO ${d.doNumber} on hold at Step ${flow.current}?`} confirmLabel="Put on hold" busy={busy}
+          onConfirm={() => void doHold()} onCancel={() => setConfirmHold(false)}>
+          <p>The TAT timer stops until Resume; it then carries on at the same step.</p>
+          <textarea value={holdReason} onChange={e => { setHoldReason(e.target.value); setHoldErr(''); }} rows={2} placeholder="Reason (required)" autoFocus
+            className="mt-2 w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
+          {(holdErr || error) && <p className="mt-1 text-[12px] font-semibold text-[#9A0000]">{holdErr || error}</p>}
         </ConfirmDialog>
       )}
       {confirmRemove && (
