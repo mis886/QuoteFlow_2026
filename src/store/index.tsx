@@ -5,7 +5,7 @@ import { fetchAllRows } from '../lib/fetchAll';
 import { uploadToS3 } from '../lib/s3';
 import { fetchLabelledEmails, fetchEmailAttachments } from '../lib/gmail';
 import { setDoerPasswordRpc } from '../lib/doerAuth';
-import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, setIdFloors, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY, dispatchOrderView, hasClosedQty, DISPATCH_ONLY_STATUSES, DISPATCH_ONLY_STATUS_MSG, CANCEL_CLOSE_FIELDS, ORDER_CANCELLED, SHORT_CLOSED, canCancelCloseOrder, canReopenOrder, DO_EXISTS_CANCEL_MSG, DO_EXISTS_CLOSE_MSG } from '../lib/utils';
+import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, setIdFloors, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY, dispatchOrderView, hasClosedQty, DISPATCH_ONLY_STATUSES, DISPATCH_ONLY_STATUS_MSG, CANCEL_CLOSE_FIELDS, ORDER_CANCELLED, SHORT_CLOSED, canCancelCloseOrder, canReopenOrder, DO_EXISTS_CANCEL_MSG, DO_EXISTS_CLOSE_MSG, BALANCE_CLOSED_QTY_MSG, orderBalanceClosed, lowersEntryQty } from '../lib/utils';
 
 // Minimal self-contained error toast for store-level refusals, so a blocked
 // write is visible even from a caller that doesn't surface the error.
@@ -1529,6 +1529,13 @@ const mapEnquiryToDB = (e: any) => {
 
   const updateDispatchEntry = async (id: string, updates: Partial<DispatchEntry>) => {
     const before = data.dispatchEntries.find(d => d.id === id);
+    // 2026-12-21: no lowering an entry's qty once its order's balance is
+    // closed / Short Closed (BALANCE_CLOSED_QTY_MSG) — Reopen first.
+    if (before && updates.items && orderBalanceClosed(data.orders.find(o => o.id === before.orderId))
+        && lowersEntryQty(before.items, updates.items)) {
+      flashErrorToast(BALANCE_CLOSED_QTY_MSG);
+      throw new Error(BALANCE_CLOSED_QTY_MSG);
+    }
     const dbUpdates = mapDispatchEntryToDB(updates);
     // 2026-09-19: who last edited this entry, at the user's request — stamped
     // here (not by the caller) so every update gets it consistently, same

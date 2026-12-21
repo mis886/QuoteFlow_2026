@@ -660,7 +660,25 @@ export const canReopenOrder = (email: string | null | undefined): boolean =>
 export const CANCEL_REASONS = ['Customer cancelled', 'Price issue', 'Duplicate order', 'Other'] as const;
 export const DO_EXISTS_CANCEL_MSG = 'A DO is already made for this order. Undo the DO first, then cancel.';
 export const DO_EXISTS_CLOSE_MSG = 'A DO is already made for the pending part of this order. Undo the DO first, then close the balance.';
-export const DISPATCH_ONLY_STATUS_MSG = "Order Cancelled / Short Closed can only be set from Dispatch (Cancel Order / Close Balance Order), and undone only by Reopen.";
+// 2026-12-21 (user decision): once an order's balance is closed (closed_qty
+// set) or it is Short Closed, none of its dispatch entries may have its qty
+// LOWERED — that would leave barrels pending on a closed order. Raising qty is
+// already capped by remainingByLine (closed qty is not available).
+export const BALANCE_CLOSED_QTY_MSG = "This order's balance is closed. Reopen the order first to change qty.";
+export const orderBalanceClosed = (o: { status?: string; closedQty?: Record<string, number> | null } | null | undefined): boolean =>
+  !!o && (o.status === SHORT_CLOSED || hasClosedQty(o));
+/** Does the new line list lower any line below what the entry has saved? (a missing line = 0) */
+export function lowersEntryQty(saved: { seq: number; qty: number }[] | undefined, next: { seq: number; qty: number }[] | undefined): boolean {
+  const sum = (list: { seq: number; qty: number }[] | undefined) => {
+    const m = new Map<number, number>();
+    for (const l of list || []) m.set(l.seq, (m.get(l.seq) || 0) + (Number(l.qty) || 0));
+    return m;
+  };
+  const before = sum(saved);
+  const after = sum(next);
+  return [...before].some(([seq, q]) => (after.get(seq) || 0) < q);
+}
+export const DISPATCH_ONLY_STATUS_MSG ="Order Cancelled / Short Closed can only be set from Dispatch (Cancel Order / Close Balance Order), and undone only by Reopen.";
 /**
  * Why this login can't edit this order, or null if it can. 2026-11-19: only
  * the view-only logins are blocked (they get VIEW); no status / Dispatch lock.
@@ -788,6 +806,32 @@ export function remainingByLine(
     remaining.set(l.seq, Math.max(0, (Number(l.qty) || 0) - (dispatched.get(l.seq) || 0) - closedQtyOf(order, l.seq)));
   }
   return remaining;
+}
+
+/**
+ * 2026-12-21 (user decision): an order's value for Customer Intel's Won
+ * Revenue / revenue trend.
+ *   Order Cancelled / Lost → 0 (left out).
+ *   Short Closed → only what was dispatched: per line, dispatched qty × line
+ *     rate (line total ÷ line qty, from the Dispatch snapshot) + that line's
+ *     GST — same incl.-GST basis as orders.value. Order-level adjustments
+ *     (insurance etc.) are not included for a Short Closed order.
+ *   Everything else → orders.value, as before.
+ */
+export function orderSalesValue(
+  order: QtyOrder & { status?: string; value?: number; items: (QtyLine & { total?: number; gst?: number })[] },
+  entries: { id?: string; orderId: string; items?: QtyLine[] }[],
+): number {
+  if (order.status === 'Order Cancelled' || order.status === 'Lost') return 0;
+  if (order.status !== 'Short Closed') return Number(order.value) || 0;
+  const dispatched = dispatchedByLine(order.id, entries);
+  const lines = dispatchOrderView(order).items as (QtyLine & { total?: number; gst?: number })[];
+  return lines.reduce((sum, l) => {
+    const qty = Number(l.qty) || 0;
+    if (qty <= 0) return sum;
+    const rate = (Number(l.total) || 0) / qty;
+    return sum + (dispatched.get(l.seq) || 0) * rate * (1 + (Number(l.gst) || 0) / 100);
+  }, 0);
 }
 
 export const totalRemaining = (

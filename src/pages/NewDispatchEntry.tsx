@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../store';
 import { Button } from '../components/ui';
-import { customerOfDoc, dispatchOrderView, DispatchFormDetails, mainOffice, formatINR, siteLabel, PAY_OPTIONS, canDeleteRecords, resolveAdjustments, maxItemGstRate, fmtDate, fmtIST, remainingByLine, totalRemaining, canActOnDispatchBoard, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, loadingChargesFor, doerLabel } from '../lib/utils';
+import { customerOfDoc, dispatchOrderView, DispatchFormDetails, mainOffice, formatINR, siteLabel, PAY_OPTIONS, canDeleteRecords, resolveAdjustments, maxItemGstRate, fmtDate, fmtIST, remainingByLine, totalRemaining, canActOnDispatchBoard, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, loadingChargesFor, doerLabel, orderBalanceClosed, lowersEntryQty, BALANCE_CLOSED_QTY_MSG } from '../lib/utils';
 import { DispatchFulfillmentType, DispatchEntry, DispatchLrFile, Order, OrderItem, CustomerTier } from '../lib/types';
 import { BHIWANDI_LR_REMOVED_LABEL, canRemoveBhiwandiLr, isBhiwandiLr, syncBhiwandiLrsForEntry } from '../lib/bhiwandiDispatchLink';
 import { lineItemProblem } from '../components/ProductSelect';
@@ -929,6 +929,12 @@ export function NewDispatchEntry() {
       if (qty > allowed) { setError(`${i.desc || 'Item'}: only ${allowed} left to dispatch.`); return; }
     }
     if (!items.some(i => (Number(i.qty) || 0) > 0)) { setError('Enter No of Barrels for at least one line.'); return; }
+    // 2026-12-21: balance closed / Short Closed → no lowering this entry's qty.
+    const itemQty = items.map(i => ({ seq: i.seq, qty: Number(i.qty) || 0 }));
+    if (existingEntry && orderBalanceClosed(selectedOrder) && lowersEntryQty(existingEntry.items, itemQty)) {
+      setError(BALANCE_CLOSED_QTY_MSG);
+      return;
+    }
     setSaving(true);
     setError('');
     setBlockedDocs(new Set());
@@ -986,6 +992,18 @@ export function NewDispatchEntry() {
       const { data: freshRows, error: freshErr } = await supabase
         .from('dispatch_entries').select('id, order_id, items, created_at, created_by').eq('order_id', selectedOrderId);
       if (freshErr) throw freshErr;
+      // 2026-12-21: the balance may have been closed on another screen.
+      if (existingEntry) {
+        const { data: od, error: odErr } = await supabase.from('orders').select('status, closed_qty').eq('id', selectedOrderId).maybeSingle();
+        if (odErr) throw odErr;
+        const savedRow = (freshRows || []).find(r => r.id === existingEntry.id);
+        if (orderBalanceClosed({ status: od?.status, closedQty: od?.closed_qty })
+            && lowersEntryQty((savedRow?.items as { seq: number; qty: number }[] | undefined) ?? existingEntry.items, itemQty)) {
+          setError(BALANCE_CLOSED_QTY_MSG);
+          setSaving(false);
+          return;
+        }
+      }
       // A new entry: Step 7 may have been undone while this page was open.
       if (!existingEntryId) {
         const rows = await loadOrderStepRecords(selectedOrderId);

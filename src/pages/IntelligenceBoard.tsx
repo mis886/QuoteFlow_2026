@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Phone, Mail, MessageCircle, MapPin, Star, ChevronRight, ExternalLink, FileText, Paperclip } from 'lucide-react';
 import { useAppStore, useVisibleData } from '../store';
 import { Customer, Contact, CustomerTier, Quote, Order, Enquiry, FollowUpLog } from '../lib/types';
-import { customerOfDoc, groupDocsByCustomer, formatINR, fmtIST, isLead } from '../lib/utils';
+import { customerOfDoc, groupDocsByCustomer, formatINR, fmtIST, isLead, orderSalesValue } from '../lib/utils';
 import { cn } from '../lib/utils';
 import { format, subMonths, startOfMonth, endOfMonth } from 'date-fns';
 import { generateQuotePDF } from '../lib/pdfGenerator';
@@ -89,12 +89,14 @@ interface CustomerStats {
   orders: Order[];
   winRate: number;         // % won / total enqs
   pipeline: number;        // sum of Sent quotes value
-  wonRev: number;          // sum of order.value
+  wonRev: number;          // sum of orderSalesValue (no Cancelled / Lost; Short Closed = dispatched value)
   lastActivity: string | null;
   vsAvg: number;           // winRate - companyAvgWinRate
 }
 
 function useCustomerStats(customers: Customer[], allEnqs: Enquiry[], allQuotes: Quote[], allOrders: Order[]) {
+  // 2026-12-21: dispatch entries — Short Closed orders count only what was dispatched.
+  const dispatchEntries = useAppStore().data.dispatchEntries;
   return useMemo(() => {
     const companyWon = allEnqs.filter(e => e.status === 'Won').length;
     const companyAvg = allEnqs.length ? Math.round(companyWon / allEnqs.length * 100) : 0;
@@ -116,7 +118,7 @@ function useCustomerStats(customers: Customer[], allEnqs: Enquiry[], allQuotes: 
         .filter(q => q.status === 'Sent')
         .reduce((s, q) => s + (q.items ?? []).reduce((a, i) => a + (i.total ?? 0), 0), 0);
 
-      const wonRev = orders.reduce((s, o) => s + (o.value ?? 0), 0);
+      const wonRev = orders.reduce((s, o) => s + orderSalesValue(o, dispatchEntries), 0);
 
       // Last activity: most recent date across quotes, orders, enqs
       const dates = [
@@ -128,12 +130,14 @@ function useCustomerStats(customers: Customer[], allEnqs: Enquiry[], allQuotes: 
 
       return { customer: c, enqs, quotes, orders, winRate, pipeline, wonRev, lastActivity, vsAvg: winRate - companyAvg };
     });
-  }, [customers, allEnqs, allQuotes, allOrders]);
+  }, [customers, allEnqs, allQuotes, allOrders, dispatchEntries]);
 }
 
 // ── revenue trend: 6 rolling months ──────────────────────────────────────────
 
 function useRevTrend(orders: Order[]): { label: string; value: number }[] {
+  // 2026-12-21: no Cancelled / Lost; Short Closed = dispatched value (orderSalesValue).
+  const dispatchEntries = useAppStore().data.dispatchEntries;
   return useMemo(() => {
     const now = new Date();
     return Array.from({ length: 6 }, (_, i) => {
@@ -145,10 +149,10 @@ function useRevTrend(orders: Order[]): { label: string; value: number }[] {
           const d = new Date(o.poDate);
           return d >= start && d <= end;
         })
-        .reduce((s, o) => s + (o.value ?? 0), 0);
+        .reduce((s, o) => s + orderSalesValue(o, dispatchEntries), 0);
       return { label: fmtIST(m, 'MMM'), value };
     });
-  }, [orders]);
+  }, [orders, dispatchEntries]);
 }
 
 // ── Win-rate badge ────────────────────────────────────────────────────────────
