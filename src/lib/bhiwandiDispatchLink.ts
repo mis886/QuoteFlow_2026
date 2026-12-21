@@ -11,8 +11,12 @@
 //      opens or saves (syncBhiwandiLrsForEntry).
 // A DO's entry = the order's dispatch entry whose round (entryRoundOf — same as
 // the board) equals the DO's stock_movements.dispatch_round. Never by name.
-// Undo of Bhiwandi Step 13 (or the old Step 12) does NOT take the LR out of
-// Dispatch and does not undo Dispatch Step 10.
+// 2026-12-21: ONE DO = ONE Bhiwandi LR in Dispatch. A re-upload REPLACES the DO's
+// Bhiwandi item (put_bhiwandi_lr), never appends a second one. Undo of Bhiwandi
+// Step 13 (or the old Step 12 that held the LR) takes the DO's item off
+// (remove_bhiwandi_lr); if that leaves no LR and Step 11 is not done, Dispatch
+// Step 10 goes back to pending (not for a Direct Delivery round). Hand-uploaded
+// LRs (no source) are never touched; files stay in storage.
 // 2026-12-19 (later): the LR copy moved to NEW Step 13 (file + LR number, sent
 // as lr_number). A DO finished before that has its LR on the OLD Step 12 row
 // (done with a file_path) — still found here as a fallback. The new Step 12
@@ -174,45 +178,107 @@ export const bhiwandiLrItem = (doNumber: string, path: string, by: string | null
   ...(by ? { by } : {}), ...(at ? { at } : {}),
 });
 
+const lrNoOf = (items: DispatchLrFile[]) => items.map(i => i.lr_number || 'no LR No').join(', ');
+
 /**
- * Appends each item to the entry's lr_files in the database (atomic, skips a
- * url already there — append_dispatch_entry_lr), logs each one added, then
- * runs the normal Dispatch auto-complete for Step 10 only. Returns the items
- * added. A Step 10 failure throws — the LRs stay added.
+ * 2026-12-21: ONE DO = ONE Bhiwandi LR. Puts each item on the entry with
+ * put_bhiwandi_lr — in one locked write it takes off every Bhiwandi item of the
+ * same DO and adds the new one (hand-uploaded LRs and other DOs' LRs are never
+ * touched). Logs each change ("added" / "replaced … (LR a → b)"), then runs the
+ * normal Dispatch auto-complete for Step 10 only. Returns the items put and the
+ * urls they replaced. A Step 10 failure throws — the LRs stay put.
  */
-async function appendLrs(entry: DispatchEntry, entries: DispatchEntry[], items: DispatchLrFile[], doneBy: string | null): Promise<DispatchLrFile[]> {
-  const added: DispatchLrFile[] = [];
+async function putLrs(entry: DispatchEntry, entries: DispatchEntry[], items: DispatchLrFile[], doneBy: string | null): Promise<{ added: DispatchLrFile[]; dropped: string[] }> {
+  const changes: { item: DispatchLrFile; replaced: DispatchLrFile[] }[] = [];
   for (const item of items) {
-    const { data, error } = await supabase.rpc('append_dispatch_entry_lr', { p_entry_id: entry.id, p_item: item });
+    const { data, error } = await supabase.rpc('put_bhiwandi_lr', { p_entry_id: entry.id, p_item: item });
     if (error) throw new Error(`LR not added to Dispatch: ${error.message}`);
-    if (data === true) added.push(item);
+    if (data?.changed) changes.push({ item, replaced: Array.isArray(data.replaced) ? data.replaced : [] });
   }
-  if (!added.length) return added;
+  if (!changes.length) return { added: [], dropped: [] };
   const orderLabel = await orderLabelOf(entry.orderId);
-  for (const item of added) {
+  for (const { item, replaced } of changes) {
     logActivity({
       module: 'dispatch_entries', recordId: entry.id,
-      recordLabel: `${orderLabel} · LR added from Bhiwandi DO ${item.do_number}`,
-      action: 'update', before: { bhiwandi_lr_url: null }, after: { bhiwandi_lr_url: item.url, do_number: item.do_number },
+      recordLabel: replaced.length
+        ? `${orderLabel} · Bhiwandi LR replaced for DO ${item.do_number} (LR ${lrNoOf(replaced)} → ${item.lr_number || 'no LR No'})`
+        : `${orderLabel} · LR added from Bhiwandi DO ${item.do_number}${item.lr_number ? ` (LR ${item.lr_number})` : ''}`,
+      action: 'update',
+      before: { bhiwandi_lr_url: replaced.length ? replaced.map(r => r.url) : null, ...(replaced.length ? { lr_number: lrNoOf(replaced) } : {}) },
+      after: { bhiwandi_lr_url: item.url, do_number: item.do_number, ...(item.lr_number ? { lr_number: item.lr_number } : {}) },
     });
   }
   // Same rules as the entry page after an LR save — only Step 10 may complete here.
   await autoCompleteEntrySteps({ entry, entries, doneBy, orderLabel, skipSteps: [8, 9, 11] });
-  return added;
+  return { added: changes.map(c => c.item), dropped: changes.flatMap(c => c.replaced.map(r => r.url)) };
 }
 
 /**
- * After Bhiwandi Step 13 is done with the LR file + LR number: adds it to the
- * DO's dispatch entry. 'no_order' / 'no_entry' = nothing to add to (yet) — the
- * entry picks it up later (syncBhiwandiLrsForEntry). Throws on a write failure.
+ * After Bhiwandi Step 13 is done with the LR file + LR number: puts it on the
+ * DO's dispatch entry, in place of that DO's earlier Bhiwandi LR (if any).
+ * 'no_order' / 'no_entry' = nothing to add to (yet) — the entry picks it up
+ * later (syncBhiwandiLrsForEntry). Throws on a write failure.
  */
 export async function linkBhiwandiLr(d: BhiwandiDO, filePath: string, by: string, at: string, lrNumber?: string): Promise<'added' | 'already' | 'no_order' | 'no_entry'> {
   if (!d.orderId) return 'no_order';
   const entries = await orderEntries(d.orderId);
   const e = entryForRound(entries, d.dispatchRound ?? 1);
   if (!e) return 'no_entry';
-  const added = await appendLrs(e, entries, [bhiwandiLrItem(d.doNumber, filePath, by, at, lrNumber)], by);
+  const { added } = await putLrs(e, entries, [bhiwandiLrItem(d.doNumber, filePath, by, at, lrNumber)], by);
   return added.length ? 'added' : 'already';
+}
+
+export interface UnlinkResult {
+  removed: DispatchLrFile[];      // the DO's Bhiwandi LR item(s) taken off the entry
+  step10Reverted: boolean;        // lr_files empty + Step 11 not done → Step 10 back to pending
+  afterDocsSent: boolean;         // lr_files empty but Step 11 already done → no step change, warn
+}
+
+/**
+ * 2026-12-21: Undo of Bhiwandi Step 13 (or the old Step 12 that held the LR) →
+ * takes this DO's Bhiwandi LR off its dispatch entry (remove_bhiwandi_lr; the
+ * file stays in storage). If that leaves the entry with no LR at all:
+ *   · Step 11 not done (and not a Direct Delivery round) → Step 10 "Get LR" back to pending
+ *   · Step 11 done → steps are left alone; afterDocsSent tells the page to warn.
+ * Every change is logged. Hand-uploaded LRs are never touched. Throws on a write failure.
+ */
+export async function unlinkBhiwandiLr(d: Pick<BhiwandiDO, 'orderId' | 'dispatchRound' | 'doNumber'>, why = `Undo Step ${S_LR} in Bhiwandi`): Promise<UnlinkResult> {
+  const none: UnlinkResult = { removed: [], step10Reverted: false, afterDocsSent: false };
+  if (!d.orderId) return none;
+  const e = entryForRound(await orderEntries(d.orderId), d.dispatchRound ?? 1);
+  if (!e) return none;
+  return unlinkFromEntry(e, d.doNumber, why);
+}
+
+async function unlinkFromEntry(e: DispatchEntry, doNumber: string, why: string): Promise<UnlinkResult> {
+  const { data, error } = await supabase.rpc('remove_bhiwandi_lr', { p_entry_id: e.id, p_do_number: doNumber });
+  if (error) throw new Error(`LR not taken off Dispatch: ${error.message}`);
+  const removed: DispatchLrFile[] = Array.isArray(data?.removed) ? data.removed : [];
+  const res: UnlinkResult = { removed, step10Reverted: !!data?.step10_reverted, afterDocsSent: !!data?.after_docs_sent };
+  if (!removed.length) return res;
+  const orderLabel = await orderLabelOf(e.orderId);
+  // Not "Bhiwandi LR removed" (BHIWANDI_LR_REMOVED_LABEL) — that means "office removed it,
+  // never add it back"; Kiran's next upload must still come through.
+  logActivity({
+    module: 'dispatch_entries', recordId: e.id,
+    recordLabel: `${orderLabel} · Bhiwandi LR taken off for DO ${doNumber} (LR ${lrNoOf(removed)}) — ${why}`,
+    action: 'update', before: { bhiwandi_lr_url: removed.map(r => r.url), lr_number: lrNoOf(removed) }, after: { bhiwandi_lr_url: null },
+  });
+  if (res.step10Reverted) {
+    logActivity({
+      module: 'dispatch_steps', recordId: e.orderId,
+      recordLabel: `${orderLabel} · ${e.invoiceNumber ? `INV ${e.invoiceNumber} · ` : ''}Step 10 Get LR back to pending (Bhiwandi LR taken off for DO ${doNumber}, no LR left)`,
+      action: 'delete', before: { undone: data?.step10_row ? [data.step10_row] : [] },
+    });
+  }
+  if (res.afterDocsSent) {
+    logActivity({
+      module: 'dispatch_entries', recordId: e.id,
+      recordLabel: `${orderLabel} · LR removed after documents were sent (DO ${doNumber}) — steps not changed`,
+      action: 'update', before: { lr_files: 'Bhiwandi LR' }, after: { lr_files: [] },
+    });
+  }
+  return res;
 }
 
 /**
@@ -239,35 +305,58 @@ export async function setBhiwandiLrNumber(d: Pick<BhiwandiDO, 'orderId' | 'dispa
 }
 
 /**
- * Entry page open / save: adds every Bhiwandi Step 13 LR (or old Step 12 LR) of this entry's order
- * + round that is not in lr_files yet (and was not removed on purpose by
- * mis@ / shishir@). Returns the items added ([] = nothing to do).
+ * Entry page open / save: makes the entry's Bhiwandi LRs match Bhiwandi, per DO
+ * of this entry's order + round (2026-12-21: ONE DO = ONE Bhiwandi LR):
+ *   · the DO's current Step 13 LR (or old Step 12 LR) not on the entry → put it
+ *     there, in place of the DO's older Bhiwandi LR (unless mis@ / shishir@
+ *     removed that file on purpose);
+ *   · a Bhiwandi LR of a DO whose LR step is no longer done (Undo in Bhiwandi
+ *     whose Dispatch update failed) → taken off, same as the Undo does.
+ * A DO removed from Bhiwandi (removed_at) is left alone. Hand-uploaded LRs are
+ * never touched. Returns the items added and the urls taken off.
  */
-export async function syncBhiwandiLrsForEntry(entryId: string, doneBy: string | null): Promise<DispatchLrFile[]> {
+export async function syncBhiwandiLrsForEntry(entryId: string, doneBy: string | null): Promise<{ added: DispatchLrFile[]; dropped: string[] }> {
+  const nothing = { added: [] as DispatchLrFile[], dropped: [] as string[] };
   const { data: row, error } = await supabase.from('dispatch_entries').select('order_id, created_by').eq('id', entryId).maybeSingle();
   if (error) throw error;
-  if (!row || row.created_by === 'system-import') return [];
+  if (!row || row.created_by === 'system-import') return nothing;
   const entries = await orderEntries(row.order_id);
   const e = entries.find(x => x.id === entryId);
-  if (!e) return [];
+  if (!e) return nothing;
   const round = entryRoundOf(e, entries) || 1;
   const { data: mv, error: mvErr } = await supabase.from('stock_movements').select('do_number, warehouse, dispatch_round')
     .eq('type', 'outward').eq('order_id', row.order_id).not('do_number', 'is', null);
   if (mvErr) throw mvErr;
   const doNos = [...new Set((mv || []).filter(r => (Number(r.dispatch_round) || 1) === round && !isWada(r.warehouse)).map(r => String(r.do_number)))];
-  if (!doNos.length) return [];
-  // Step 13 rows (new) + old Step 12 rows that carry an LR file (DOs finished before 2026-12-19).
-  const { data: steps, error: stErr } = await supabase.from('godown_steps').select('movement_key, do_number, step_no, file_path, lr_number, done_by, done_at')
-    .in('movement_key', doNos).in('step_no', [S_LR_CHECK, S_LR]).eq('status', 'done').not('file_path', 'is', null).is('removed_at', null);
+  if (!doNos.length) return nothing;
+  // Every Bhiwandi row of these DOs' LR steps: Step 13 (new) + old Step 12 that carries an LR file.
+  const { data: steps, error: stErr } = await supabase.from('godown_steps').select('movement_key, do_number, step_no, status, file_path, lr_number, done_by, done_at, removed_at')
+    .in('movement_key', doNos).in('step_no', [S_LR_CHECK, S_LR]);
   if (stErr) throw stErr;
-  if (!steps?.length) return [];
-  const have = new Set((e.lrFiles || []).map(f => f.url));
+  const lrSteps = (steps || []).filter(s => s.status === 'done' && s.file_path && !s.removed_at);
+  // The DO's current LR = its latest done LR step with a file.
+  const current = new Map<string, DispatchLrFile>();
+  for (const s of [...lrSteps].sort((a, b) => String(a.done_at || '').localeCompare(String(b.done_at || '')))) {
+    const doNo = String(s.do_number || s.movement_key);
+    current.set(doNo, bhiwandiLrItem(doNo, s.file_path as string, s.done_by, s.done_at, s.lr_number));
+  }
+  const files = e.lrFiles || [];
   const { data: removedLog } = await supabase.from('activity_log').select('changes')
     .eq('module', 'dispatch_entries').eq('record_id', entryId).ilike('record_label', `%${BHIWANDI_LR_REMOVED_LABEL}%`);
   const removed = new Set((removedLog || []).map(r => (r.changes as any)?.bhiwandi_lr_url?.old).filter(Boolean));
-  const items = steps
-    .map(s => bhiwandiLrItem(String(s.do_number || s.movement_key), s.file_path as string, s.done_by, s.done_at, s.lr_number))
-    .filter(i => !have.has(i.url) && !removed.has(i.url));
-  if (!items.length) return [];
-  return appendLrs(e, entries, items, doneBy);
+  const items = [...current.values()].filter(i => {
+    if (removed.has(i.url)) return false;
+    const mine = files.filter(f => isBhiwandiLr(f) && f.do_number === i.do_number);
+    return !(mine.length === 1 && mine[0].url === i.url);
+  });
+  const out = items.length ? await putLrs(e, entries, items, doneBy) : { ...nothing };
+  // A DO still in Bhiwandi (has rows, not removed) with no done LR step, but its Bhiwandi LR is on the entry.
+  const inBhiwandi = new Set((steps || []).filter(s => !s.removed_at).map(s => String(s.do_number || s.movement_key)));
+  const stale = [...new Set(files.filter(f => isBhiwandiLr(f) && f.do_number && doNos.includes(f.do_number)
+    && inBhiwandi.has(f.do_number) && !current.has(f.do_number)).map(f => f.do_number!))];
+  for (const doNo of stale) {
+    const res = await unlinkFromEntry(e, doNo, `LR step undone in Bhiwandi`);
+    out.dropped.push(...res.removed.map(r => r.url));
+  }
+  return out;
 }

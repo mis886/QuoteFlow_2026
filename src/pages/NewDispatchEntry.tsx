@@ -299,20 +299,23 @@ export function NewDispatchEntry() {
   const removedBhiwandiLrs = useRef<DispatchLrFile[]>([]);
   // LRs syncBhiwandiLrsForEntry just saved on the entry → shown as saved files
   // (the field is not marked changed: they're already in the database).
-  const addSyncedLrSlots = (added: DispatchLrFile[]) =>
+  // 2026-12-21: + the Bhiwandi LRs the sync replaced / took off are dropped from the list.
+  const addSyncedLrSlots = (added: DispatchLrFile[], dropped: string[] = []) =>
     setMultiDocSlots(prev => {
-      const have = new Set(prev.lr.map(s => (s.kind === 'existing' ? s.url : '')));
-      return { ...prev, lr: [...prev.lr, ...added.filter(f => !have.has(f.url)).map(existingSlot)] };
+      const gone = new Set(dropped);
+      const kept = prev.lr.filter(s => !(s.kind === 'existing' && slotIsBhiwandi(s) && gone.has(s.url)));
+      const have = new Set(kept.map(s => (s.kind === 'existing' ? s.url : '')));
+      return { ...prev, lr: [...kept, ...added.filter(f => !have.has(f.url)).map(existingSlot)] };
     });
-  // Entry page opened: pick up Bhiwandi LRs of this order + round not on the entry yet.
+  // Entry page opened: make the Bhiwandi LRs of this order + round match Bhiwandi (one per DO).
   const syncedForRef = useRef<string | null>(null);
   useEffect(() => {
     if (!existingEntryId || syncedForRef.current === existingEntryId) return;
     syncedForRef.current = existingEntryId;
     let live = true;
-    syncBhiwandiLrsForEntry(existingEntryId, user?.email ?? null).then(async added => {
-      if (!live || !added.length) return;
-      addSyncedLrSlots(added);
+    syncBhiwandiLrsForEntry(existingEntryId, user?.email ?? null).then(async ({ added, dropped }) => {
+      if (!live || (!added.length && !dropped.length)) return;
+      addSyncedLrSlots(added, dropped);
       setLrError('');
       loadEntryStepRecords(existingEntryId).then(rows => { if (live) setEntrySteps(rows); }, () => {});
       void refreshData();
@@ -1110,18 +1113,28 @@ export function NewDispatchEntry() {
             files.push({ url: publicUrl, name: slot.file.name });
           }
         }
-        // 2026-12-19: an LR Bhiwandi added while this page was open is in the
-        // database but not in this list — keep it (unless removed here on purpose).
+        // 2026-12-19 / 2026-12-21: Bhiwandi LRs come from the DATABASE, not from
+        // this page's list — Bhiwandi may have replaced or taken one off (Undo)
+        // while the page was open, and Save must not bring the old one back. An
+        // LR Bhiwandi added meanwhile is kept. Only the ones removed here on
+        // purpose (mis@ / shishir@) are left out. Hand-uploaded LRs: this page's list.
+        let lrFiles = files;
         if (field.key === 'lr' && existingEntryId) {
           const { data: cur, error: curErr } = await supabase.from('dispatch_entries').select('lr_files').eq('id', existingEntryId).single();
           if (curErr) throw curErr;
           const removed = new Set(removedBhiwandiLrs.current.map(f => f.url));
-          const have = new Set(files.map(f => f.url));
-          for (const f of (Array.isArray(cur?.lr_files) ? cur.lr_files : []) as DispatchLrFile[]) {
-            if (isBhiwandiLr(f) && f.url && !have.has(f.url) && !removed.has(f.url)) files.push(f);
-          }
+          const dbBhiwandi = ((Array.isArray(cur?.lr_files) ? cur.lr_files : []) as DispatchLrFile[])
+            .filter(f => isBhiwandiLr(f) && f.url && !removed.has(f.url));
+          const dbUrls = new Set(dbBhiwandi.map(f => f.url));
+          // Page order kept for what is still there; anything new from Bhiwandi goes after.
+          lrFiles = files.filter(f => !isBhiwandiLr(f) || dbUrls.has(f.url));
+          const have = new Set(lrFiles.map(f => f.url));
+          for (const f of dbBhiwandi) if (!have.has(f.url)) lrFiles.push(f);
+          // The database copy carries the latest LR No.
+          const byUrl = new Map(dbBhiwandi.map(f => [f.url, f]));
+          lrFiles = lrFiles.map(f => (isBhiwandiLr(f) && byUrl.has(f.url) ? byUrl.get(f.url)! : f));
         }
-        (docUpdates as any)[field.filesKey] = files;
+        (docUpdates as any)[field.filesKey] = field.key === 'lr' ? lrFiles : files;
       }
       // COA is attached via the search/upload picker above, not a raw file
       // input, so every entry in coaFiles is already fully resolved by the
@@ -1169,8 +1182,8 @@ export function NewDispatchEntry() {
       // (e.g. uploaded before the entry existed). Runs Step 10 itself when it adds one.
       let syncWarning = '';
       try {
-        const added = await syncBhiwandiLrsForEntry(saved.id, user?.email ?? null);
-        if (added.length) { addSyncedLrSlots(added); await refreshData(); }
+        const { added, dropped } = await syncBhiwandiLrsForEntry(saved.id, user?.email ?? null);
+        if (added.length || dropped.length) { addSyncedLrSlots(added, dropped); await refreshData(); }
       } catch (err: any) {
         syncWarning = `Saved — but the LR from Bhiwandi could not be added (${err?.message || 'check your connection'}).`;
       }

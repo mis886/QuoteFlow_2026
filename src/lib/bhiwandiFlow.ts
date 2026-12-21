@@ -643,8 +643,13 @@ export async function markStockAvailable(d: BhiwandiDO, opts: { by: string; rema
   void log(d, 'Step 1 Confirm stock · Yes (stock now available)', { step_1: 'No (on hold)' }, { step_1: 'Yes' });
 }
 
-/** Takes back the most recent click. Later rows are reset (never deleted). */
-export async function undoLastStep(d: BhiwandiDO, expectedStep?: number) {
+/**
+ * Takes back the most recent click. Later rows are reset (never deleted).
+ * 2026-12-21: returns clearedLr = this undo took away a done LR step that held
+ * the LR file (Step 13, or the old Step 12) — the caller then takes the DO's LR
+ * off Dispatch too (unlinkBhiwandiLr).
+ */
+export async function undoLastStep(d: BhiwandiDO, expectedStep?: number): Promise<{ clearedLr: boolean }> {
   const rows = await freshRows(d.key);
   const target = rows.filter(isSettled).sort((a, b) => b.done_at!.localeCompare(a.done_at!))[0];
   if (!target) throw new Error('Nothing to undo on this DO.');
@@ -679,7 +684,11 @@ export async function undoLastStep(d: BhiwandiDO, expectedStep?: number) {
   await saveRows(writes);
   const k = `step_${target.step_no}`;
   const was = target.status === 'no' ? 'No' : target.status === 'not_ok' ? 'Not OK' : 'Done';
-  void log(d, `Undo Step ${target.step_no} ${stepDef(target.step_no).short}`, { [k]: was }, { [k]: backToHold ? 'No (on hold)' : 'pending' });
+  const heldLr = (r: GodownStepRow) => (r.step_no === S_LR || r.step_no === S_LR_CHECK) && r.status === 'done' && !!r.file_path;
+  const clearedLr = (!backToHold && heldLr(target)) || rows.some(r => r.step_no > target.step_no && heldLr(r));
+  void log(d, `Undo Step ${target.step_no} ${stepDef(target.step_no).short}`, { [k]: was, ...(clearedLr && target.lr_number ? { lr_number: target.lr_number } : {}) },
+    { [k]: backToHold ? 'No (on hold)' : 'pending', ...(clearedLr ? { lr_number: null } : {}) });
+  return { clearedLr };
 }
 
 /**

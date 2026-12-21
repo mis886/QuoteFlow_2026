@@ -8,7 +8,7 @@ import {
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
   timeState, undoLastStep, uploadLr, saveLrNumber, S_LR,
 } from '../lib/bhiwandiFlow';
-import { linkBhiwandiLr, loadDoLinkInfo, setBhiwandiLrNumber, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
+import { linkBhiwandiLr, loadDoLinkInfo, setBhiwandiLrNumber, unlinkBhiwandiLr, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import { BhiwandiTiles, TileCount, TileKey } from '../components/BhiwandiTiles';
 import { BhiwandiItem, BhiwandiList } from '../components/BhiwandiList';
 import { BhiwandiDrawer } from '../components/BhiwandiDrawer';
@@ -189,10 +189,26 @@ export function Bhiwandi() {
     return ok;
   };
   // The drawer asks "Undo Step X …?" first and passes that step, so a stale screen can't undo a different one.
-  const onUndo = (stepNo: number) => run(async () => {
-    if (!openItem || !canAct) return;
-    await undoLastStep(openItem.d, stepNo);
-  });
+  // 2026-12-21: undoing the step that held the LR (Step 13, or the old Step 12) also takes
+  // this DO's LR off its Dispatch entry; if no LR is left there, Dispatch Step 10 goes back
+  // to pending (unless the documents were already sent — then only a warning). The
+  // Bhiwandi undo stands even if Dispatch can't be updated (the entry page catches up).
+  const onUndo = async (stepNo: number) => {
+    let linkWarning = '';
+    const ok = await run(async () => {
+      if (!openItem || !canAct) return;
+      const { clearedLr } = await undoLastStep(openItem.d, stepNo);
+      if (!clearedLr) return;
+      try {
+        const res = await unlinkBhiwandiLr(openItem.d, `Undo Step ${stepNo} in Bhiwandi`);
+        if (res.afterDocsSent) linkWarning = 'LR removed after documents were sent — Dispatch steps were not changed. Tell the office.';
+      } catch (e: any) {
+        linkWarning = `Undo saved — but the LR could not be taken off Dispatch (${e?.message || 'check your connection'}). It is finished when the office opens the Dispatch entry.`;
+      }
+    });
+    if (ok && linkWarning) setActionError(linkWarning);
+    return ok;
+  };
   // Delete = remove from Bhiwandi only (the DO and stock are untouched); closes the drawer.
   const onRemove = async (reason: string) => {
     if (!openItem || !canDelete) return false;
