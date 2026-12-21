@@ -3,14 +3,14 @@ import { RefreshCw, Search, X } from 'lucide-react';
 import { normalizeSearchText } from '../lib/utils';
 import { DONE_DAYS, stepLabel, type BhiwandiDO, type BhiwandiStepDef, type GodownStepRow } from '../lib/bhiwandiFlow';
 import {
-  DOC_STEPS, bulkMarkSent, buildDocItems, canActDocStep, completeDocStep, courierText, undoLastDocStep,
+  DOC_STEPS, bulkMarkSent, buildDocItems, canActDocStep, completeDocStep, undoLastDocStep,
   type DocStepInput, type DocStepNo, type DocStepRow,
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import type { TeamMember } from '../lib/types';
 import { BhiwandiTiles, type TileCount, type TileKey } from './BhiwandiTiles';
-import { DoNumberLink, SoValue } from './BhiwandiList';
-import { BhiwandiDocDrawer, DocLrValue, DocTimeBar, SendForm, todayIST, type DocItem } from './BhiwandiDocDrawer';
+import { InvoiceValue, LrValue } from './BhiwandiList';
+import { BhiwandiDocDrawer, DocTimeBar, SendForm, todayIST, type DocItem } from './BhiwandiDocDrawer';
 
 // Bhiwandi → Documentation tab (2026-12-21): LR hard copy from the godown to the
 // main office. Same look as Outward: pills, step tiles, list, row-click drawer.
@@ -22,8 +22,9 @@ const pillCls = (on: boolean) =>
   `px-3 py-[5px] rounded-[3px] text-[11.5px] cursor-pointer whitespace-nowrap transition-colors max-md:py-[9px] max-md:text-[13px] ${on ? 'bg-white text-blk font-semibold shadow-sm' : 'text-g500 hover:text-blk'}`;
 // The tiles component takes Outward step defs — only no / title / short are read.
 const TILE_STEPS = DOC_STEPS.map(s => ({ no: s.no, title: s.title, short: s.short, tatMin: s.tatHours * 60, kind: 'done' })) as BhiwandiStepDef[];
-// Tick box · SO · DO · Party · Transporter · LR No · Courier / Docket · Current step · Time.
-const GRID = 'md:grid md:grid-cols-[22px_minmax(72px,100px)_minmax(72px,90px)_minmax(120px,240px)_minmax(100px,180px)_minmax(76px,120px)_minmax(100px,180px)_minmax(150px,1fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
+// 2026-12-21 (user): Tick box · LR No · Party · Invoice No · Transporter · Current step · Time.
+// DO / SO / courier + docket are in the drawer (and still searchable), not columns.
+const GRID = 'md:grid md:grid-cols-[22px_minmax(80px,130px)_minmax(140px,280px)_minmax(80px,130px)_minmax(110px,200px)_minmax(160px,1fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
 
 export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, loading, email, roster, onReload }: {
   dos: BhiwandiDO[];
@@ -56,7 +57,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
     ? it.flow.state === 'done' && (!it.flow.doneAt || Date.parse(it.flow.doneAt) >= doneCutoff)
     : it.flow.state === 'open' && (p === 'all' || it.flow.current === p);
   const q = normalizeSearchText(search.trim());
-  const searched = items.filter(it => !q || [it.d.doNumber, it.d.party, it.link?.soNumber, it.lr.lrNumber, it.sent?.docket_no, it.sent?.courier_name]
+  const searched = items.filter(it => !q || [it.d.doNumber, it.d.party, it.link?.soNumber, it.lr.lrNumber, it.sent?.docket_no, it.sent?.courier_name, it.link?.invoiceNumber]
     .some(v => normalizeSearchText(v || '').includes(q)));
   const pillCount = (p: Pill) => searched.filter(it => inPill(it, p)).length;
 
@@ -176,13 +177,12 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
             <div className="thick-scroll flex-1 min-h-0 bg-white border border-g200 rounded-[6px] overflow-auto max-md:overflow-visible max-md:flex-none">
               <div className={`hidden ${GRID} sticky top-0 z-[1] px-3 py-[9px] bg-g100 border-b border-g200 font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase text-g500`}>
                 <div>{tickableShown.length > 0 && <input type="checkbox" checked={allTicked} onChange={toggleAll} title="Tick all Step 1 DOs shown" className="w-[14px] h-[14px] accent-[#BB0000] cursor-pointer" />}</div>
-                <div>SO Number</div><div>DO Number</div><div>Party Name</div><div>Transporter</div><div>LR No</div><div>Courier / Docket</div><div>Current step</div><div>Time</div>
+                <div>LR No</div><div>Party Name</div><div>Invoice No</div><div>Transporter</div><div>Current step</div><div>Time</div>
               </div>
               {shown.length === 0 && <div className="text-center text-[12px] text-g400 py-12">No DOs here. DOs come in once Outward Step 13 (LR upload) is done.</div>}
               {shown.map(it => {
                 const { d, flow } = it;
                 const cur = flow.state === 'done' ? { top: 'DONE', title: 'LR hard copy filed' } : { top: stepLabel(flow.current!), title: DOC_STEPS[flow.current! - 1].title };
-                const sent = courierText(it.sent);
                 const canTick = tickable(it);
                 return (
                   <div key={d.key} role="button" tabIndex={0} onClick={() => { setOpenKey(d.key); setActionError(''); }}
@@ -197,16 +197,14 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
                         </label>
                       )}
                     </div>
-                    <div className="hidden md:block min-w-0 text-[11.5px] text-g700 break-words"><SoValue link={it.link} /></div>
-                    <div className="flex items-baseline justify-between gap-2 md:block min-w-0">
-                      <DoNumberLink d={d} className="font-mono text-[12.5px] font-bold text-red-mrt" />
-                      {d.deleted && <span className="md:block text-[10px] font-semibold text-g500">DO deleted</span>}
-                      <span className="md:hidden text-[12px] text-g600">SO <SoValue link={it.link} /></span>
+                    {/* LR No + Invoice No: the same cells as the Outward list (LrValue / InvoiceValue). */}
+                    <div className="min-w-0 text-[11.5px] text-g700">
+                      <span className="md:hidden text-g500">LR No: </span><LrValue link={it.link} />
+                      {d.deleted && <span className="md:block ml-2 md:ml-0 text-[10px] font-semibold text-g500">DO deleted</span>}
                     </div>
                     <div className="min-w-0 text-[12px] text-g700 leading-snug break-words"><span className="md:hidden text-g500">Party: </span>{d.party?.trim() || '—'}</div>
+                    <div className="min-w-0 text-[11.5px] text-g700"><span className="md:hidden text-g500">Invoice No: </span><InvoiceValue link={it.link} /></div>
                     <div className="min-w-0 text-[12px] text-g700 leading-snug break-words"><span className="md:hidden text-g500">Transporter: </span>{d.transporter || '—'}</div>
-                    <div className="min-w-0 text-[11.5px] text-g700"><span className="md:hidden text-g500">LR No: </span><DocLrValue item={it} /></div>
-                    <div className="min-w-0 text-[11.5px] text-g700 break-words"><span className="md:hidden text-g500">Courier / Docket: </span>{sent || <span className="text-g400">—</span>}</div>
                     <div className="min-w-0 md:overflow-hidden flex md:flex-col items-center md:items-start gap-2 md:gap-1">
                       <div className="min-w-0 md:w-full flex items-baseline gap-1.5">
                         <span className="font-mono text-[9.5px] font-bold tracking-[1px] text-g500 shrink-0">{cur.top}</span>
