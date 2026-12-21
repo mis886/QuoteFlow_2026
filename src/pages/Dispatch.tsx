@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, CheckCircle2 } from 'lucide-react';
 import { useAppStore, AUTO_DELIVERED_SAFETY_LOG_NOTE } from '../store';
-import { customerOfDoc, dispatchOrderView, canDeleteRecords, isOrderViewOnly, fmtIST, doerLabel, siteLabel, normalizeSearchText, totalRemaining, canActOnDispatchBoard, canCancelCloseOrder, canReopenOrder, hasClosedQty, ORDER_CANCELLED, SHORT_CLOSED } from '../lib/utils';
+import { customerOfDoc, dispatchOrderView, canDeleteRecords, isOrderViewOnly, fmtIST, doerLabel, siteLabel, normalizeSearchText, totalRemaining, canActOnDispatchBoard, canCancelCloseOrder, canReopenOrder, hasClosedQty, ORDER_CANCELLED, SHORT_CLOSED, orderBalanceClosed, BALANCE_CLOSED_QTY_MSG } from '../lib/utils';
 import { CancelOrderDialog, CloseBalanceDialog, ReopenDialog, CancelledOrdersTable, ClosedOrdersTable } from '../components/OrderCancelClose';
 import { Order, DispatchEntry, DispatchFulfillmentType } from '../lib/types';
 import { buildBoard, mapStepFromDB, groupLinkedDOs, linkedDoSummary, LinkedDO, step6AlreadyEmailed, stepDef, lastOpenRoundClick, describeStepClick, openStepWrites, BoardCard, BoardOrderCard, BoardEntryCard, DispatchStepRecord, LastStepClick, StepAction, StepNo, DONE_COLUMN, STEP9_MANUAL_ACTION, STEP9_NOT_NEEDED_ACTION, step9NotNeededRemark, entryPosition, entryIsWadaDispatch, isImportedEntry, orderFulfillmentFor, unionBoardRows, orderDispatchComplete, orderDeliveredButPending, orderBelongsInDispatch, orderCancelCloseAction } from '../lib/dispatchFlow';
@@ -732,6 +732,8 @@ export function Dispatch() {
       const n = data.dispatchEntries.filter(e => e.orderId === card.order.id).length;
       if (n > 0) { showToast('err', `This order has ${n} dispatch entr${n === 1 ? 'y' : 'ies'}. Delete those entries first.`); return; }
     } else {
+      // 2026-12-21: balance closed / Short Closed → no deleting its entries (the store checks too).
+      if (orderBalanceClosed(data.orders.find(o => o.id === card.entry.orderId))) { showToast('err', BALANCE_CLOSED_QTY_MSG); return; }
       // Same rule as delete_dispatch_entry_reset, before the confirm box promises a restart.
       const round = roundOf(card.entry);
       const total = data.dispatchEntries.filter(e => e.orderId === card.entry.orderId && !isImportedEntry(e)).length;
@@ -770,6 +772,7 @@ export function Dispatch() {
   // List → Delivered Delete button.
   const deleteEntryWithConfirm = async (entry: DispatchEntry) => {
     if (!canDelete) return;
+    if (orderBalanceClosed(data.orders.find(o => o.id === entry.orderId))) { showToast('err', BALANCE_CLOSED_QTY_MSG); return; }
     if (!confirm(deleteConfirmText(entry))) return;
     try {
       const { deletedSteps, restartStep, deletedDoIds } = await deleteDispatchEntry(entry.id);

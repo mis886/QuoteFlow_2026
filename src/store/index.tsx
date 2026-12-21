@@ -1690,6 +1690,21 @@ const mapEnquiryToDB = (e: any) => {
     if (!canDeleteRecords(user?.email)) throw new Error('Only MIS / Shishir can delete dispatch entries');
     const before = data.dispatchEntries.find(d => d.id === id);
     const order = data.orders.find(o => o.id === before?.orderId);
+    // 2026-12-21 (TKT-2026-034): no deleting an entry of an order whose
+    // balance is closed / Short Closed — it would leave barrels pending on a
+    // closed order. This screen's copy first, then the database right now.
+    const refuseClosed = () => { flashErrorToast(BALANCE_CLOSED_QTY_MSG); throw new Error(BALANCE_CLOSED_QTY_MSG); };
+    if (orderBalanceClosed(order)) refuseClosed();
+    {
+      const { data: entryRow, error: entryErr } = await supabase.from('dispatch_entries').select('order_id').eq('id', id).maybeSingle();
+      if (entryErr) throw entryErr;
+      const orderId = entryRow?.order_id ?? before?.orderId;
+      if (orderId) {
+        const { data: od, error: odErr } = await supabase.from('orders').select('status, closed_qty').eq('id', orderId).maybeSingle();
+        if (odErr) throw odErr;
+        if (orderBalanceClosed({ status: od?.status, closedQty: od?.closed_qty })) refuseClosed();
+      }
+    }
     const actor = activeDoer?.email ?? user?.email ?? null;
     const { data: res, error } = await supabase.rpc('delete_dispatch_entry_reset', { p_entry_id: id, p_actor: actor });
     if (error) {
