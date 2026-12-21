@@ -197,7 +197,11 @@ export function sentThroughText(r?: Pick<DocStepRow, 'medium' | 'courier_name' |
 }
 
 /** Done rows of this round, by step (1 = sent date, 2 = sent through, 3 = received). */
-export interface DocItemBase { d: BhiwandiDO; lr: LrStart; flow: DocFlow; time: TimeState; done: Partial<Record<DocStepNo, DocStepRow>> }
+export interface DocItemBase {
+  d: BhiwandiDO; lr: LrStart; flow: DocFlow; time: TimeState; done: Partial<Record<DocStepNo, DocStepRow>>;
+  /** Removed from Documentation in this cycle (Delete) → the row with removed_* (only the admin "Removed" pill shows it). */
+  removed?: DocStepRow;
+}
 /** Every DO that is in Documentation, with its flow. */
 export function buildDocItems(dos: BhiwandiDO[], godownRows: GodownStepRow[], docRows: DocStepRow[], now: number): DocItemBase[] {
   const gBy = new Map<string, GodownStepRow[]>();
@@ -209,13 +213,13 @@ export function buildDocItems(dos: BhiwandiDO[], godownRows: GodownStepRow[], do
     if (isSelfPickupDO(d)) continue;
     const lr = lrStartOf(gBy.get(d.key) || []);
     if (!lr) continue;
-    // Removed from Documentation (Delete) in this cycle → not shown in any pill or count.
-    if (removalOf(dBy.get(d.key) || [], lr.at, d.movementIds)) continue;
+    // Removed from Documentation (Delete) in this cycle → tagged; only the admin "Removed" pill shows it.
+    const removed = removalOf(dBy.get(d.key) || [], lr.at, d.movementIds);
     const valid = validDocRows(dBy.get(d.key) || [], lr.at, d.movementIds);
     const flow = deriveDocFlow(lr.at, valid);
     const done: DocItemBase['done'] = {};
     for (const s of flow.steps) if (s.state === 'done' && s.row) done[s.def.no] = s.row;
-    out.push({ d, lr, flow, time: docTimeState(flow, now), done });
+    out.push({ d, lr, flow, time: docTimeState(flow, now), done, removed });
   }
   return out;
 }
@@ -255,7 +259,7 @@ export function docStepError(stepNo: number, i: DocStepInput, sentDate?: string 
 }
 
 /** Fresh state of one DO from the DB (LR upload + its valid doc rows). */
-async function fresh(d: BhiwandiDO): Promise<{ lr: LrStart; flow: DocFlow }> {
+async function fresh(d: BhiwandiDO, allowRemoved = false): Promise<{ lr: LrStart; flow: DocFlow; removed?: DocStepRow }> {
   const [g, r] = await Promise.all([
     supabase.from('godown_steps').select('step_no, status, done_at, file_path, lr_number, removed_at').eq('movement_key', d.key),
     supabase.from('bhiwandi_doc_steps').select('*').eq('movement_key', d.key),
@@ -266,9 +270,10 @@ async function fresh(d: BhiwandiDO): Promise<{ lr: LrStart; flow: DocFlow }> {
   const lr = lrStartOf((g.data || []) as GodownStepRow[]);
   if (!lr) throw new Error(`Outward Step ${S_LR} (LR upload) of DO ${d.doNumber} is not done any more — it left Documentation. The list has been refreshed.`);
   const all = (r.data || []) as DocStepRow[];
-  if (removalOf(all, lr.at, d.movementIds)) throw new Error(`DO ${d.doNumber} was removed from Documentation. The list has been refreshed.`);
+  const removed = removalOf(all, lr.at, d.movementIds);
+  if (removed && !allowRemoved) throw new Error(`DO ${d.doNumber} was removed from Documentation. The list has been refreshed.`);
   const valid = validDocRows(all, lr.at, d.movementIds);
-  return { lr, flow: deriveDocFlow(lr.at, valid) };
+  return { lr, flow: deriveDocFlow(lr.at, valid), removed };
 }
 
 const log = (d: BhiwandiDO, label: string, before: Record<string, any>, after: Record<string, any>) =>
@@ -393,4 +398,24 @@ export async function removeFromDocumentation(d: BhiwandiDO, opts: { by: string;
   if (error) throw new Error(error.message);
   void log(d, `Documentation — DO ${d.doNumber} removed by ${opts.by}`,
     { in_documentation: true }, { in_documentation: false, ...(reason ? { reason } : {}) });
+}
+
+/**
+ * Restore (admins, "Removed" pill): puts a removed DO back in Documentation. Only the
+ * removed_* marks are cleared — its steps were never changed, so it comes back at the
+ * step it was on.
+ */
+export async function restoreToDocumentation(d: BhiwandiDO, opts: { by: string }) {
+  if (!canRemoveFromDocs(opts.by)) throw new Error('Only admins can restore a DO to Documentation.');
+  const { flow, removed } = await fresh(d, true);
+  if (!removed?.id) throw new Error(`DO ${d.doNumber} is not removed any more. The list has been refreshed.`);
+  const { data, error } = await supabase.from('bhiwandi_doc_steps')
+    .update({ removed_at: null, removed_by: null, removed_reason: null })
+    .eq('id', removed.id).not('removed_at', 'is', null).select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw new Error(`DO ${d.doNumber} is not removed any more. The list has been refreshed.`);
+  const at = flow.state === 'done' ? 'Done' : `Step ${flow.current} ${docStepDef(flow.current!).title}`;
+  void log(d, `Documentation — DO ${d.doNumber} restored by ${opts.by} (back at ${at})`,
+    { in_documentation: false, removed_by: removed.removed_by, removed_at: removed.removed_at, ...(removed.removed_reason ? { reason: removed.removed_reason } : {}) },
+    { in_documentation: true, back_at: at });
 }
