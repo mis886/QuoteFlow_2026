@@ -35,6 +35,8 @@ import { useAppStore } from './store';
 import { Loader2 } from 'lucide-react';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { NewVersionBar } from './components/NewVersionBar';
+import { LoginPersonGuard } from './components/LoginPersonGate';
+import { needsLoginPerson } from './lib/loginPerson';
 // 2026-11-02: the Production workspace (unused, 0 jobs) was replaced by the FMS workspace.
 import { FmsLayout } from './fms/components/FmsLayout';
 import { DashboardPage as FmsDashboard } from './fms/pages/Dashboard';
@@ -47,7 +49,7 @@ import { CoordinatorPage as FmsCoordinator } from './fms/pages/Coordinator';
 import { AdminUsersPage as FmsAdminUsers, AdminUserPage as FmsAdminUser, AdminSettingsPage as FmsAdminSettings } from './fms/pages/Admin';
 
 function AuthWrapper({ children }: { children: React.ReactNode }) {
-  const { user, loading, isBhiwandiOnly } = useAppStore();
+  const { user, loading, isBhiwandiOnly, logout } = useAppStore();
   const location = useLocation();
 
   // Bhiwandi-only login (docs/bhiwandi_only_login.md): every path except the
@@ -70,6 +72,15 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
 
   if (!user) {
     return <Login />;
+  }
+
+  // 2026-12-21: shared login (bhiwandi@) → "Who are you?" + PIN before any page (src/lib/loginPerson.ts).
+  if (user.email && needsLoginPerson(user.email)) {
+    return (
+      <LoginPersonGuard email={user.email} onLogout={() => void logout()}>
+        <AppErrorBoundary>{children}</AppErrorBoundary>
+      </LoginPersonGuard>
+    );
   }
 
   return <AppErrorBoundary>{children}</AppErrorBoundary>;

@@ -12,6 +12,7 @@ import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, genera
 // (2026-11-19: moved to src/lib/flashToast.ts so pages can use it too.)
 import { flashErrorToast } from '../lib/flashToast';
 import { logActivity } from '../lib/activityLog';
+import { clearActivePerson } from '../lib/loginPerson';
 import { orderCompleteStatusInDb, orderDeliveredButPendingInDb, cancelCloseStateInDb } from '../lib/dispatchEntrySteps';
 import { canMarkDeliveredManually, MANUAL_DELIVERED_ONLY_MSG } from '../lib/manualDelivered';
 import { AUTO_DELIVERED_FROM_STATUSES, SHORT_CLOSED_LOG_NOTE } from '../lib/dispatchFlow';
@@ -2765,6 +2766,7 @@ const mapEnquiryToDB = (e: any) => {
   }, [data.settings?.gmail_enabled, data.settings?.gmail_sync_freq, isBhiwandiOnly]);
 
   const logout = async () => {
+    clearActivePerson(); // shared-login name + PIN (src/lib/loginPerson.ts) — asked again next sign-in
     await signOut();
     setUser(null);
   };

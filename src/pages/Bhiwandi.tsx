@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, Search } from 'lucide-react';
 import { useAppStore } from '../store';
 import { normalizeSearchText } from '../lib/utils';
+import { actorLabel } from '../lib/loginPerson';
 import {
   BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf, isSelfPickupDO, stepsFor, type Checklist,
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
@@ -155,7 +156,8 @@ export function Bhiwandi() {
       setBusy(false);
     }
   };
-  const by = email || 'unknown';
+  // bhiwandi@ (shared login): "bhiwandi@himalayaterpene.com (Kiran More)" — the name picked on the PIN screen.
+  const by = actorLabel(email);
   const onComplete = async (stepNo: StepNo, outcome: StepOutcome, remark: string, file?: File,
     photos?: { sticker?: File; barrel?: File; stickerExtra?: File[]; barrelExtra?: File[] }, checklist?: Checklist, lrNumber?: string) => {
     let linkWarning = '';

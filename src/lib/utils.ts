@@ -1429,6 +1429,9 @@ export function nameTier(name: string, query: string, exactMatches: (string | un
 // name; reverted the same day at the user's request — back to name-only.
 export function doerLabel(value: string | null | undefined, roster: TeamMember[]): string {
   if (!value) return '';
+  // Shared login + picked name (src/lib/loginPerson.ts): "bhiwandi@x.com (Kiran More)" → "<login's label> (Kiran More)".
+  const shared = /^(\S+@\S+) \((.+)\)$/.exec(value.trim());
+  if (shared) return `${doerLabel(shared[1], roster)} (${shared[2]})`;
   const key = value.trim().toLowerCase();
   const match = roster.find(m =>
     m.email.toLowerCase() === key ||

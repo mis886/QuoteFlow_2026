@@ -7,6 +7,7 @@
 // it's describing.
 
 import { supabase } from './supabase';
+import { activityActorName } from './loginPerson';
 
 export type ActivityAction = 'insert' | 'update' | 'delete';
 
@@ -42,7 +43,9 @@ async function resolveActor(): Promise<{ email: string | null; name: string }> {
     doerName = raw ? (JSON.parse(raw)?.display_name ?? null) : null;
   } catch { /* unavailable / malformed */ }
 
-  const name = salesIdentity || doerName || email || googleName || 'Unknown';
+  // Shared login (bhiwandi@): the name picked on the name + PIN screen, e.g. "bhiwandi@ (Kiran More)".
+  const personName = activityActorName(email);
+  const name = personName || salesIdentity || doerName || email || googleName || 'Unknown';
   return { email, name };
 }
 

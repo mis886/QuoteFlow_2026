@@ -3,14 +3,16 @@ import React, { useState, useEffect } from 'react';
 import { getSettings, updateSettings, setIntelPin } from '../lib/supabase';
 import { useAppStore } from '../store';
 import { hasActiveToken } from '../lib/gmail';
-import { RefreshCw, Save, Plus, Trash2, Check, Landmark, Mail, Star, Lock, Puzzle, RotateCcw, Pencil, X, GitBranch, Users, Package, IndianRupee } from 'lucide-react';
+import { RefreshCw, Save, Plus, Trash2, Check, Landmark, Mail, Star, Lock, Puzzle, RotateCcw, Pencil, X, GitBranch, Users, Package, IndianRupee, KeyRound } from 'lucide-react';
 import { UnitsManager } from '../components/UnitsManager';
 import { TeamRosterManager } from '../components/TeamRosterManager';
 import { ProductCatalogManager } from '../components/ProductCatalogManager';
 import { PinGate } from '../components/PinGate';
+import { LoginPersonsManager } from '../components/LoginPersonsManager';
+import { isLoginPersonAdmin } from '../lib/loginPerson';
 import { BOARD_LANES, DEFAULT_STAGE_TAT_H, DEFAULT_STAGE_ROLE, DOER_ROLES, type BoardLane, type DoerRole } from '../lib/types';
 
-type Tab = 'signatories' | 'units' | 'gmail' | 'intel' | 'integrations' | 'pipeline' | 'roster' | 'catalog' | 'pricing';
+type Tab = 'signatories' | 'units' | 'gmail' | 'intel' | 'integrations' | 'pipeline' | 'roster' | 'names' | 'catalog' | 'pricing';
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -24,7 +26,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 const inputCls = 'w-full font-sans text-[13px] text-blk bg-white border border-g300 rounded-[3px] px-3 py-[7px] outline-none focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt transition-shadow';
 
 export function Settings() {
-  const { data, refreshData, syncGmailEnquiries, addSignatory, updateSignatory, deleteSignatory, canSeeEnqQuote, isAdmin } = useAppStore();
+  const { data, refreshData, syncGmailEnquiries, addSignatory, updateSignatory, deleteSignatory, canSeeEnqQuote, isAdmin, user } = useAppStore();
+  const personAdmin = isLoginPersonAdmin(user?.email);
   const [tab, setTab] = useState<Tab>('signatories');
   // Admin PIN gate for sensitive tabs (roster / pipeline / integrations).
   // Uses the Intelligence PIN; one unlock covers all three for the session.
@@ -205,6 +208,7 @@ export function Settings() {
     { id: 'catalog',     label: 'Product Catalog', icon: <Package size={13} /> },
     { id: 'pipeline',    label: 'Pipeline TAT',    icon: <GitBranch size={13} /> },
     { id: 'roster',      label: 'Team Roster',     icon: <Users size={13} /> },
+    ...(personAdmin ? [{ id: 'names' as Tab, label: 'Shared Login Names', icon: <KeyRound size={13} /> }] : []),
     { id: 'gmail',       label: 'Gmail Integration', icon: <Mail size={13} /> },
     { id: 'intel',       label: 'Intelligence',    icon: <Lock size={13} /> },
     { id: 'integrations', label: 'Integrations',   icon: <Puzzle size={13} /> },
@@ -431,6 +435,9 @@ export function Settings() {
         {tab === 'catalog' && <ProductCatalogManager />}
 
         {tab === 'roster' && <TeamRosterManager />}
+
+        {/* ── Shared Login Names (mis@ / shishir@) ── */}
+        {tab === 'names' && personAdmin && <LoginPersonsManager />}
 
         {/* ── Pipeline TAT ── */}
         {tab === 'pipeline' && (

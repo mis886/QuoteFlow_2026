@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, FileText, FileSignature, ShoppingCart, Users, LineChart, Settings, Boxes, LogOut, Phone, Brain, ChevronRight, ChevronLeft, Gauge, FlaskConical, History, Truck, LifeBuoy, Warehouse, ArrowLeftRight } from 'lucide-react';
+import { LayoutDashboard, FileText, FileSignature, ShoppingCart, Users, LineChart, Settings, Boxes, LogOut, Phone, Brain, ChevronRight, ChevronLeft, Gauge, FlaskConical, History, Truck, LifeBuoy, Warehouse, ArrowLeftRight, UserRoundCog } from 'lucide-react';
+import { clearActivePerson, needsLoginPerson, personFor, useActivePerson } from '../lib/loginPerson';
 import { cn } from '../lib/utils';
 import { useAppStore } from '../store';
 import { supabase } from '../lib/supabase';
@@ -74,7 +75,10 @@ export function Sidebar({ collapsed: collapsedSetting, onToggle, mobileOpen = fa
     ? user.user_metadata.full_name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
     : user?.email?.slice(0, 2).toUpperCase() || '??';
 
-  const userName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'User';
+  // Shared login (bhiwandi@): the name picked on the PIN screen; "Switch user" goes back to it.
+  const sharedLogin = needsLoginPerson(user?.email);
+  const person = personFor(user?.email, useActivePerson());
+  const userName = (sharedLogin && person?.name) || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'User';
 
   return (
     <>
@@ -179,6 +183,12 @@ export function Sidebar({ collapsed: collapsedSetting, onToggle, mobileOpen = fa
             <div className="w-8 h-8 rounded-full bg-red-mrt flex items-center justify-center font-mono text-[10px] font-bold text-white shrink-0" title={userName}>
               {userInitials}
             </div>
+            {sharedLogin && (
+              <button type="button" onClick={clearActivePerson} title={`Switch user (now: ${person?.name ?? '—'})`}
+                className="w-8 h-8 flex items-center justify-center rounded-[5px] text-white/40 hover:bg-white/5 hover:text-white/80 transition-colors">
+                <UserRoundCog size={14} strokeWidth={2} />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => { if (confirm('Logout from Himalaya TerpenesEQ?')) logout(); }}
@@ -199,6 +209,13 @@ export function Sidebar({ collapsed: collapsedSetting, onToggle, mobileOpen = fa
                 <div className="text-[10px] text-white/20 truncate">{user?.email}</div>
               </div>
             </div>
+            {sharedLogin && (
+              <button type="button" onClick={clearActivePerson}
+                className="flex items-center gap-2 px-2.5 py-2 rounded-[5px] text-[12px] text-white/40 hover:bg-white/5 hover:text-white/80 transition-colors max-md:py-3">
+                <UserRoundCog size={14} strokeWidth={2} />
+                <span>Switch user</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => { if (confirm('Logout from Himalaya TerpenesEQ?')) logout(); }}

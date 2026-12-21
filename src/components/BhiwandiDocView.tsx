@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { RefreshCw, Search, X } from 'lucide-react';
 import { normalizeSearchText } from '../lib/utils';
+import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiDO, type BhiwandiStepDef, type GodownStepRow } from '../lib/bhiwandiFlow';
 import {
   DOC_STEPS, bulkCompleteDocStep, buildDocItems, canRemoveFromDocs, docStepDef, docStepError, removeFromDocumentation, holdDoc, resumeDoc, canActDocStep, completeDocStep, undoLastDocStep,
@@ -106,7 +107,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
 
   const lateCount = items.filter(it => it.flow.state === 'open' && it.time === 'late' && !it.d.deleted).length;
   const openItem = items.find(it => it.d.key === openKey) || null;
-  const by = email || 'unknown';
+  const by = actorLabel(email); // bhiwandi@ → "bhiwandi@himalayaterpene.com (Kiran More)"
 
   const run = async (fn: () => Promise<void>): Promise<boolean> => {
     setBusy(true);
