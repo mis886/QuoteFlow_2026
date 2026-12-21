@@ -21,6 +21,9 @@ export const Badge = ({ status, className }: { status: EnqStatus | QuoteStatus |
     'Processing': 'bg-sR/10 text-sR',
     'Delivered': 'bg-sN/10 text-sN',
     'Order Pending for Dispatch': 'bg-violet-50 text-violet-700',
+    // 2026-12-21 (TKT-2026-034): set only from Dispatch.
+    'Order Cancelled': 'bg-red-50 text-red-700',
+    'Short Closed': 'bg-amber-50 text-amber-700',
     'Hot': 'bg-red-mrt/10 text-red-mrt',
     'Urgent': 'bg-sP/10 text-sP',
     'Normal': 'bg-sN/10 text-sN',
@@ -46,6 +49,8 @@ export const Badge = ({ status, className }: { status: EnqStatus | QuoteStatus |
     'Processing': 'bg-sR',
     'Delivered': 'bg-sN',
     'Order Pending for Dispatch': 'bg-violet-500',
+    'Order Cancelled': 'bg-red-600',
+    'Short Closed': 'bg-amber-500',
     'Hot': 'bg-red-mrt',
     'Urgent': 'bg-sP',
     'Normal': 'bg-sN',

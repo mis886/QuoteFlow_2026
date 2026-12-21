@@ -5,16 +5,16 @@ import { fetchAllRows } from '../lib/fetchAll';
 import { uploadToS3 } from '../lib/s3';
 import { fetchLabelledEmails, fetchEmailAttachments } from '../lib/gmail';
 import { setDoerPasswordRpc } from '../lib/doerAuth';
-import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, setIdFloors, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY } from '../lib/utils';
+import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, setIdFloors, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY, dispatchOrderView, hasClosedQty, DISPATCH_ONLY_STATUSES, DISPATCH_ONLY_STATUS_MSG, CANCEL_CLOSE_FIELDS, ORDER_CANCELLED, SHORT_CLOSED, canCancelCloseOrder, canReopenOrder, DO_EXISTS_CANCEL_MSG, DO_EXISTS_CLOSE_MSG } from '../lib/utils';
 
 // Minimal self-contained error toast for store-level refusals, so a blocked
 // write is visible even from a caller that doesn't surface the error.
 // (2026-11-19: moved to src/lib/flashToast.ts so pages can use it too.)
 import { flashErrorToast } from '../lib/flashToast';
 import { logActivity } from '../lib/activityLog';
-import { orderDispatchCompleteInDb, orderDeliveredButPendingInDb } from '../lib/dispatchEntrySteps';
+import { orderCompleteStatusInDb, orderDeliveredButPendingInDb, cancelCloseStateInDb } from '../lib/dispatchEntrySteps';
 import { canMarkDeliveredManually, MANUAL_DELIVERED_ONLY_MSG } from '../lib/manualDelivered';
-import { AUTO_DELIVERED_FROM_STATUSES } from '../lib/dispatchFlow';
+import { AUTO_DELIVERED_FROM_STATUSES, SHORT_CLOSED_LOG_NOTE } from '../lib/dispatchFlow';
 import { writeOrderUpdate } from '../lib/orderStatusWrite';
 import { User } from '@supabase/supabase-js';
 
@@ -37,7 +37,12 @@ import { User } from '@supabase/supabase-js';
 // pendingAgain (2026-11-23): set ONLY by revertOrderDeliveredIfPendingAgain —
 // lets Delivered → Order Confirmed through the status lock and the view-only
 // OC guard (accounts@ editing an entry's qty is what triggers it).
-type UpdateOrderOpts = { adminOverride?: boolean; fullyDispatchedInDb?: boolean; logNote?: string; onlyIfStatusIn?: readonly string[]; step11Undone?: boolean; fromOrderForm?: boolean; autoDelivered?: boolean; pendingAgain?: boolean };
+// dispatchCancelClose (2026-12-21, TKT-2026-034): set ONLY by
+// cancelOrderFromDispatch / closeBalanceFromDispatch / reopenOrderFromDispatch
+// and the automatic Short Closed mark — the one way into or out of 'Order
+// Cancelled' / 'Short Closed' and the only writer of the cancel/close columns.
+// Passes the status lock and the view-only guard (accounts@ may Cancel / Close).
+type UpdateOrderOpts = { adminOverride?: boolean; fullyDispatchedInDb?: boolean; logNote?: string; onlyIfStatusIn?: readonly string[]; step11Undone?: boolean; fromOrderForm?: boolean; autoDelivered?: boolean; pendingAgain?: boolean; dispatchCancelClose?: boolean };
 export const AUTO_DELIVERED_LOG_NOTE = 'Auto-marked Delivered from Dispatch (fully dispatched, Step 11 done for every round)';
 export const AUTO_DELIVERED_SAFETY_LOG_NOTE = 'Auto-marked Delivered from Dispatch (safety check)';
 // 2026-11-18: the only ticket fields that can change after it is submitted
@@ -171,6 +176,12 @@ interface AppContextType {
   // check — marks the order Delivered if its whole dispatch is finished
   // (orderDispatchCompleteInDb). true = this call marked it.
   autoMarkOrderDeliveredFromDispatch: (orderId: string, logNote?: string) => Promise<boolean>;
+  // 2026-12-21 (TKT-2026-034): Dispatch drawer's Cancel Order / Close Balance
+  // Order (accounts@ / mis@ / shishir@) and the Cancelled / Closed tabs' Reopen
+  // (mis@ / shishir@). Throw with the refusal.
+  cancelOrderFromDispatch: (orderId: string, reason: string) => Promise<void>;
+  closeBalanceFromDispatch: (orderId: string, reason: string) => Promise<{ closed: Record<string, number> }>;
+  reopenOrderFromDispatch: (orderId: string) => Promise<void>;
   deleteOrder: (id: string) => Promise<void>;
   ensureSoNumbers: (orderIds: string[]) => Promise<void>;
   sendOrderToDispatch: (orderId: string) => Promise<string | null>;
@@ -662,6 +673,15 @@ const mapEnquiryToDB = (e: any) => {
     if (o.sent_to_dispatch_at) obj.sentToDispatchAt = o.sent_to_dispatch_at;
     if (o.dispatch_snapshot) obj.dispatchSnapshot = o.dispatch_snapshot;
     delete obj.dispatch_snapshot;
+    // 2026-12-21 (TKT-2026-034): Cancel Order / Close Balance Order.
+    if (o.cancelled_at) obj.cancelledAt = o.cancelled_at;
+    if (o.cancelled_by) obj.cancelledBy = o.cancelled_by;
+    if (o.cancel_reason) obj.cancelReason = o.cancel_reason;
+    if (o.closed_at) obj.closedAt = o.closed_at;
+    if (o.closed_by) obj.closedBy = o.closed_by;
+    if (o.close_reason) obj.closeReason = o.close_reason;
+    if (o.closed_qty) obj.closedQty = o.closed_qty;
+    for (const k of ['cancelled_at', 'cancelled_by', 'cancel_reason', 'closed_at', 'closed_by', 'close_reason', 'closed_qty']) delete obj[k];
     if ('authorized_person' in o) {
       obj.authorizedPerson = o.authorized_person;
       delete obj.authorized_person;
@@ -781,6 +801,16 @@ const mapEnquiryToDB = (e: any) => {
     // Same rule: only written when set, so a normal order save never clears
     // it (the one deliberate clear lives in updateOrder below).
     if (o.sentToDispatchAt) obj.sent_to_dispatch_at = o.sentToDispatchAt;
+    // 2026-12-21 (TKT-2026-034): only the Cancel / Close Balance / Reopen
+    // actions pass these (null = cleared by Reopen); updateOrder refuses them
+    // from anywhere else.
+    if ('cancelledAt' in o) obj.cancelled_at = o.cancelledAt ?? null;
+    if ('cancelledBy' in o) obj.cancelled_by = o.cancelledBy ?? null;
+    if ('cancelReason' in o) obj.cancel_reason = o.cancelReason ?? null;
+    if ('closedAt' in o) obj.closed_at = o.closedAt ?? null;
+    if ('closedBy' in o) obj.closed_by = o.closedBy ?? null;
+    if ('closeReason' in o) obj.close_reason = o.closeReason ?? null;
+    if ('closedQty' in o) obj.closed_qty = o.closedQty ?? null;
     // dispatchSnapshot is deliberately NOT mapped here: every order save goes
     // through this function and an order edit must never touch the snapshot.
     // Only sendOrderToDispatch / the two "leaves Dispatch" paths write it.
@@ -1120,18 +1150,35 @@ const mapEnquiryToDB = (e: any) => {
 
   const updateOrder = async (id: string, updatesIn: Partial<Order>, opts?: UpdateOrderOpts) => {
     const before = data.orders.find(o => o.id === id);
+    // 2026-12-21 (TKT-2026-034): 'Order Cancelled' / 'Short Closed' — and the
+    // cancel / close columns — only through Dispatch's Cancel Order / Close
+    // Balance Order / Reopen (opts.dispatchCancelClose). Any other change INTO
+    // or OUT OF those two statuses is refused (order form, detail panel,
+    // Orders list, anything else), same idea as the Delivered guard below.
+    const cancelClose = !!opts?.dispatchCancelClose;
+    if (!cancelClose) {
+      const toDispatchOnly = !!updatesIn.status && DISPATCH_ONLY_STATUSES.includes(updatesIn.status) && updatesIn.status !== before?.status;
+      const fromDispatchOnly = !!before && !!updatesIn.status && DISPATCH_ONLY_STATUSES.includes(before.status) && updatesIn.status !== before.status;
+      const touchesColumns = Object.keys(updatesIn).some(k => CANCEL_CLOSE_FIELDS.includes(k));
+      if (toDispatchOnly || fromDispatchOnly || touchesColumns) {
+        flashErrorToast(DISPATCH_ONLY_STATUS_MSG);
+        throw new Error(DISPATCH_ONLY_STATUS_MSG);
+      }
+    }
     // 2026-11-18: view-only logins may still write only what a locked order
     // may get (status — Payment Received / status dropdown / Dispatch's
     // auto-Delivered — and the Dispatch / Sheets stamps); never the details,
     // the attachments or anything else from the order form.
-    if (isOrderViewOnly(user?.email) && lockedOrderBlockedFields(updatesIn).length > 0) refuseOrderViewOnly();
+    // 2026-12-21: except Cancel Order / Close Balance Order (accounts@ may do
+    // them — same kind of exception as Dispatch's Step 11 undo).
+    if (isOrderViewOnly(user?.email) && !cancelClose && lockedOrderBlockedFields(updatesIn).length > 0) refuseOrderViewOnly();
     // 2026-11-18 (later): …and no OC for them — a move to Order Confirmed is
     // refused unless it is Payment Received (an Advance order pending for
     // payment), Dispatch's Step 11 undo, or the legacy Order Pending for
     // Dispatch → Order Confirmed flip.
     if (isOrderViewOnly(user?.email) && before && updatesIn.status === 'Order Confirmed' && before.status !== 'Order Confirmed'
         && !(ADVANCE_PAY.has(before.pay ?? '') && before.status === 'Processing')
-        && !opts?.step11Undone && !opts?.pendingAgain && before.status !== 'Order Pending for Dispatch') refuseOrderViewOnly();
+        && !opts?.step11Undone && !opts?.pendingAgain && !cancelClose && before.status !== 'Order Pending for Dispatch') refuseOrderViewOnly();
     // 2026-11-19 (user rule): an order becomes Delivered ONLY automatically
     // from Dispatch (autoMarkOrderDeliveredFromDispatch → opts.autoDelivered)
     // or by hand by MANUAL_DELIVERED_EMAILS (mis@ / shishir@ — NOT
@@ -1164,7 +1211,8 @@ const mapEnquiryToDB = (e: any) => {
         || (isAdmin && !!opts?.adminOverride)
         || (!!opts?.step11Undone && before.status === 'Delivered' && updates.status === 'Order Confirmed')
         || (!!opts?.pendingAgain && before.status === 'Delivered' && updates.status === 'Order Confirmed')
-        || (!!opts?.fromOrderForm && !isOrderViewOnly(user?.email));
+        || (!!opts?.fromOrderForm && !isOrderViewOnly(user?.email))
+        || cancelClose;
       if (!allowed) throw new Error("This order was sent to Dispatch — status can't be changed.");
     }
     const dbUpdates = mapOrderToDB(updates);
@@ -1176,7 +1224,9 @@ const mapEnquiryToDB = (e: any) => {
     // 2026-11-18: only when the status actually CHANGES — a full-form save
     // (any login editing an order in Dispatch, 2026-11-19) re-sends the same
     // status and must never clear the Dispatch stamp / snapshot.
-    const leavesDispatch = orderLeavesDispatch(before, updates.status, data.dispatchEntries.some(e => e.orderId === id));
+    // 2026-12-21: never for Cancel / Reopen — a cancelled order keeps its
+    // Dispatch stamp + snapshot, so Reopen puts it back at its own step.
+    const leavesDispatch = !cancelClose && orderLeavesDispatch(before, updates.status, data.dispatchEntries.some(e => e.orderId === id));
     if (leavesDispatch) {
       dbUpdates.sent_to_dispatch_at = null;
       dbUpdates.dispatch_snapshot = null;
@@ -1220,9 +1270,84 @@ const mapEnquiryToDB = (e: any) => {
   // still Order Confirmed / Order Pending for Dispatch — so when several open
   // tabs try at once, one wins and only that one writes a History Log line.
   // Returns true if THIS call marked the order.
+  // 2026-12-21 (TKT-2026-034): an order whose balance was closed (Close
+  // Balance Order → closed_qty) gets 'Short Closed' instead of 'Delivered' —
+  // same moment, same conditional write, one History Log line.
   const autoMarkOrderDeliveredFromDispatch = async (orderId: string, logNote: string = AUTO_DELIVERED_LOG_NOTE): Promise<boolean> => {
-    if (!(await orderDispatchCompleteInDb(orderId))) return false;
+    const target = await orderCompleteStatusInDb(orderId);
+    if (!target) return false;
+    if (target === SHORT_CLOSED) {
+      return updateOrder(orderId, { status: SHORT_CLOSED }, { fullyDispatchedInDb: true, logNote: SHORT_CLOSED_LOG_NOTE, onlyIfStatusIn: AUTO_DELIVERED_FROM_STATUSES, dispatchCancelClose: true });
+    }
     return markOrderDelivered(orderId, { fullyDispatchedInDb: true, logNote, onlyIfStatusIn: AUTO_DELIVERED_FROM_STATUSES, autoDelivered: true });
+  };
+
+  // ── Cancel Order / Close Balance Order / Reopen (2026-12-21, TKT-2026-034) ──
+  // Dispatch drawer buttons (order rows only). Each re-checks the order in the
+  // database first (cancelCloseStateInDb: which button applies NOW, pending qty
+  // per line, DO already made) and writes only while the status is still
+  // Order Confirmed / Order Pending for Dispatch — one History Log line from
+  // the one tab that wins. Throws with the refusal.
+  const cancelCloseWho = () => (user?.email || '').toLowerCase();
+  const refuseCancelClose = (msg: string): never => { flashErrorToast(msg); throw new Error(msg); };
+  const STALE_MSG = 'This order changed on another screen. Refresh the page and try again.';
+
+  const cancelOrderFromDispatch = async (orderId: string, reason: string): Promise<void> => {
+    if (!canCancelCloseOrder(user?.email)) refuseCancelClose("You don't have permission to cancel orders.");
+    const why = reason.trim();
+    if (!why) refuseCancelClose('Enter the reason for cancelling.');
+    const st = await cancelCloseStateInDb(orderId);
+    if (st.action !== 'cancel') refuseCancelClose(st.action === 'close'
+      ? 'This order already has a dispatch entry — use Close Balance Order instead.' : STALE_MSG);
+    if (st.doExists) refuseCancelClose(DO_EXISTS_CANCEL_MSG);
+    const who = cancelCloseWho();
+    const ok = await updateOrder(orderId, {
+      status: ORDER_CANCELLED, cancelledAt: new Date().toISOString(), cancelledBy: who, cancelReason: why,
+    }, { dispatchCancelClose: true, onlyIfStatusIn: AUTO_DELIVERED_FROM_STATUSES, logNote: `Order cancelled from Dispatch by ${who} — reason: ${why}` });
+    if (!ok) refuseCancelClose(STALE_MSG);
+  };
+
+  const closeBalanceFromDispatch = async (orderId: string, reason: string): Promise<{ closed: Record<string, number> }> => {
+    if (!canCancelCloseOrder(user?.email)) refuseCancelClose("You don't have permission to close order balances.");
+    const why = reason.trim();
+    if (!why) refuseCancelClose('Enter the reason for closing the balance.');
+    const st = await cancelCloseStateInDb(orderId);
+    if (st.action !== 'close') refuseCancelClose(st.action === 'cancel'
+      ? 'This order has no dispatch entry yet — use Cancel Order instead.' : STALE_MSG);
+    if (st.doExists) refuseCancelClose(DO_EXISTS_CLOSE_MSG);
+    const before = data.orders.find(o => o.id === orderId);
+    // Pending per line, added to anything closed before (there is none after a
+    // Reopen, which clears closed_qty — kept additive to be safe).
+    const closed: Record<string, number> = { ...(before?.closedQty || {}) };
+    for (const [seq, qty] of st.remaining) if (qty > 0) closed[String(seq)] = (Number(closed[String(seq)]) || 0) + qty;
+    const items = before ? dispatchOrderView(before).items : [];
+    const list = [...st.remaining].filter(([, q]) => q > 0)
+      .map(([seq, q]) => `${items.find(i => i.seq === seq)?.desc || `Line ${seq}`} ${q}`).join(', ');
+    const who = cancelCloseWho();
+    const ok = await updateOrder(orderId, {
+      closedQty: closed, closedAt: new Date().toISOString(), closedBy: who, closeReason: why,
+    }, { dispatchCancelClose: true, onlyIfStatusIn: AUTO_DELIVERED_FROM_STATUSES, logNote: `Balance closed from Dispatch by ${who} — closed: ${list} — reason: ${why}` });
+    if (!ok) refuseCancelClose(STALE_MSG);
+    return { closed };
+  };
+
+  const reopenOrderFromDispatch = async (orderId: string): Promise<void> => {
+    if (!canReopenOrder(user?.email)) refuseCancelClose('Only mis@ and shishir@ can reopen orders.');
+    const before = data.orders.find(o => o.id === orderId);
+    if (!before) refuseCancelClose('Order not found.');
+    const wasCancelled = before!.status === ORDER_CANCELLED || !!before!.cancelledAt;
+    const wasClosed = before!.status === SHORT_CLOSED || hasClosedQty(before!);
+    if (!wasCancelled && !wasClosed) refuseCancelClose('This order is not cancelled or closed.');
+    const who = cancelCloseWho();
+    // Closed but not Short Closed yet (entries still open): status stays as it
+    // is — only the closed qty comes back. Cancelled / Short Closed → OC.
+    const statusBack = before!.status === ORDER_CANCELLED || before!.status === SHORT_CLOSED ? { status: 'Order Confirmed' as const } : {};
+    const ok = await updateOrder(orderId, {
+      ...statusBack,
+      cancelledAt: undefined, cancelledBy: undefined, cancelReason: undefined,
+      closedAt: undefined, closedBy: undefined, closeReason: undefined, closedQty: undefined,
+    }, { dispatchCancelClose: true, onlyIfStatusIn: [before!.status], logNote: `Reopened by ${who}` });
+    if (!ok) refuseCancelClose(STALE_MSG);
   };
 
   // 2026-11-18: a round's Step 11 was undone on the board — an order that is
@@ -1230,8 +1355,13 @@ const mapEnquiryToDB = (e: any) => {
   // finished). Conditional: written only while the status is STILL Delivered,
   // and the History Log line only if that changed the row. Returns true if
   // this call moved it back.
+  // 2026-12-21: a Short Closed order too (its entry is no longer finished) —
+  // back to Order Confirmed with its balance STILL closed (closed_qty kept),
+  // so it is marked Short Closed again once Step 11 is done again.
   const revertOrderDeliveredAfterStep11Undo = (orderId: string): Promise<boolean> =>
-    updateOrder(orderId, { status: 'Order Confirmed' }, { step11Undone: true, onlyIfStatusIn: ['Delivered'], logNote: STEP11_UNDO_LOG_NOTE });
+    data.orders.find(o => o.id === orderId)?.status === SHORT_CLOSED
+      ? updateOrder(orderId, { status: 'Order Confirmed' }, { dispatchCancelClose: true, onlyIfStatusIn: [SHORT_CLOSED], logNote: `${STEP11_UNDO_LOG_NOTE} (balance stays closed)` })
+      : updateOrder(orderId, { status: 'Order Confirmed' }, { step11Undone: true, onlyIfStatusIn: ['Delivered'], logNote: STEP11_UNDO_LOG_NOTE });
 
   // 2026-11-23: the opposite of the auto-Delivered mark. Called after every
   // dispatch entry save (qty edits), an entry delete, and the Dispatch page's
@@ -2634,6 +2764,9 @@ const mapEnquiryToDB = (e: any) => {
         updateOrder,
         markOrderDelivered,
         autoMarkOrderDeliveredFromDispatch,
+        cancelOrderFromDispatch,
+        closeBalanceFromDispatch,
+        reopenOrderFromDispatch,
         revertOrderDeliveredAfterStep11Undo,
         revertOrderDeliveredIfPendingAgain,
         deleteOrder,

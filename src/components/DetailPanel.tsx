@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useAppStore, manualDeliveredLogNote } from '../store';
 import { showDeliveredOption, canPickDelivered, confirmManualDelivered, canMarkDeliveredManually } from '../lib/manualDelivered';
-import { dispatchOrderView, customerOfDoc, mainOffice, fmtIST, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, orderEditBlockedMsg, isOrderViewOnly } from '../lib/utils';
+import { dispatchOrderView, customerOfDoc, mainOffice, fmtIST, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, orderEditBlockedMsg, isOrderViewOnly, DISPATCH_ONLY_STATUSES, DISPATCH_ONLY_STATUS_MSG } from '../lib/utils';
 import { Button, Badge } from './ui';
 import { X, ArrowRight, Paperclip, Download, Loader2, Phone, MessageCircle, Mail, ChevronDown, ExternalLink } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -687,11 +687,13 @@ export function DetailPanel() {
               // disabled for non-admins; admins confirm, then save with override.
               const fullyDispatched = isFullyDispatched(o, data.dispatchEntries);
               const locked = isOrderStatusLocked(o, data.dispatchEntries);
+              // 2026-12-21: Order Cancelled / Short Closed — set from Dispatch, undone only by Reopen.
+              const dispatchOnly = DISPATCH_ONLY_STATUSES.includes(o.status);
               return (
             <select
-              title={locked && !isAdmin ? `Locked — this order was sent to Dispatch${o.soNumber ? ` (${o.soNumber})` : ''}. Status can't be changed.` : 'Order status'}
+              title={dispatchOnly ? DISPATCH_ONLY_STATUS_MSG : locked && !isAdmin ? `Locked — this order was sent to Dispatch${o.soNumber ? ` (${o.soNumber})` : ''}. Status can't be changed.` : 'Order status'}
               value={o.status}
-              disabled={locked && !isAdmin}
+              disabled={(locked && !isAdmin) || dispatchOnly}
               onChange={async (e) => {
                 const next = e.target.value as any;
                 const needsOverride = locked && next !== o.status && !isLockedStatusChangeAllowed(o.status, next, fullyDispatched);
@@ -721,6 +723,7 @@ export function DetailPanel() {
               {/* 2026-11-18: only mis@ / shishir@ (MANUAL_DELIVERED_EMAILS); hidden from
                   everyone else unless the order already is Delivered. */}
               {showDeliveredOption(canManualDelivered, o.status) && <option value="Delivered">Delivered</option>}
+              {dispatchOnly && <option value={o.status}>{o.status}</option>}
             </select>
               );
             })()}

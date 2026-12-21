@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppStore, manualDeliveredLogNote, SALES_EMAIL } from '../store';
 import { showDeliveredOption, canPickDelivered, confirmManualDelivered, canMarkDeliveredManually } from '../lib/manualDelivered';
-import { dispatchedByLine, generateId, customerOfDoc, findCustomerByName, mainOffice, MAIN_OFFICE_ID, leadForUnknownCompany, LEAD_SOURCES_AUTO, formatINR, parseQuoteTerms, localDateStr, resolveAdjustments, maxItemGstRate, PAY_OPTIONS, normalizePayTerms, getCurrentQuoteItems, isOrderStatusLocked, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, customerIdForSave, sameCompanyName, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, dispatchOrderView, DISPATCH_FORM_FIELDS, DispatchFormDetails, fmtIST, canActOnDispatchBoard, loadingChargesFor } from '../lib/utils';
+import { dispatchedByLine, generateId, customerOfDoc, findCustomerByName, mainOffice, MAIN_OFFICE_ID, leadForUnknownCompany, LEAD_SOURCES_AUTO, formatINR, parseQuoteTerms, localDateStr, resolveAdjustments, maxItemGstRate, PAY_OPTIONS, normalizePayTerms, getCurrentQuoteItems, isOrderStatusLocked, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, customerIdForSave, sameCompanyName, DISPATCH_FULFILLMENT_TYPES, fulfillmentLabel, dispatchOrderView, DISPATCH_FORM_FIELDS, DispatchFormDetails, fmtIST, canActOnDispatchBoard, loadingChargesFor, DISPATCH_ONLY_STATUSES, DISPATCH_ONLY_STATUS_MSG } from '../lib/utils';
 import { normalizeIndianPhone } from '../lib/phone';
 import { OrderItem, Order, OrderStatus, OrderAdjustment, OrderAdjustmentKind, CustomerTier, DispatchFulfillmentType } from '../lib/types';
 import { Button } from '../components/ui';
@@ -100,6 +100,8 @@ export function NewOrder() {
   // 2026-11-18: the order's status as saved (not the form's pick) — decides
   // whether "Delivered" shows in the dropdown and if a pick is a manual mark.
   const savedOrderStatus = editOrderId ? data.orders.find(o => o.id === editOrderId)?.status : undefined;
+  // 2026-12-21: Order Cancelled / Short Closed — status locked in the form.
+  const dispatchOnlyStatus = !!savedOrderStatus && DISPATCH_ONLY_STATUSES.includes(savedOrderStatus);
   // 2026-11-19 (user rule, later the same day — undoes 5ba62d7's "everyone"):
   // Delivered by hand ONLY for MANUAL_DELIVERED_EMAILS (mis@ / shishir@), same
   // as the detail panel; otherwise an order is Delivered only automatically
@@ -830,8 +832,10 @@ export function NewOrder() {
                     view-only ones (mum@ / accounts@), on ANY order — also one in
                     Dispatch or with dispatch entries; any status. A change that
                     takes the order out of Dispatch asks first (persistOrder). */}
-                <select title={viewOnly ? `${ORDER_VIEW_ONLY_MSG} — change its status from the Orders list or the order's detail panel` : 'Order status'} value={orderStatus}
-                  disabled={viewOnly}
+                {/* 2026-12-21: Order Cancelled / Short Closed are set only from
+                    Dispatch and undone only by Reopen — shown here, locked. */}
+                <select title={dispatchOnlyStatus ? DISPATCH_ONLY_STATUS_MSG : viewOnly ? `${ORDER_VIEW_ONLY_MSG} — change its status from the Orders list or the order's detail panel` : 'Order status'} value={orderStatus}
+                  disabled={viewOnly || dispatchOnlyStatus}
                   onChange={async (e: React.ChangeEvent<HTMLSelectElement>) => {
                     const next = e.target.value as OrderStatus;
                     // Delivered by hand: the existing manual-Delivered path — its
@@ -856,6 +860,7 @@ export function NewOrder() {
                   {/* 2026-09-19: Won/Lost — user can move an order into either from here, same as the other statuses */}
                   <option value="Won">Won</option>
                   <option value="Lost">Lost</option>
+                  {dispatchOnlyStatus && <option value={savedOrderStatus}>{savedOrderStatus}</option>}
                 </select>
               </div>
             )}

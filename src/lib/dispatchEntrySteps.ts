@@ -6,8 +6,9 @@
 // (autoCompleteEntrySteps).
 import { supabase } from './supabase';
 import { logActivity } from './activityLog';
+import { remainingByLine } from './utils';
 import type { DispatchEntry } from './types';
-import { type ReqDocFlags, DispatchStepRecord, STEP_ACTIONS, STEP9_MANUAL_REMARK, STEP11_WHATSAPP_REMARK, StepAction, StepNo, entryPosition, entryStepBlock, isImportedEntry, mapStepFromDB, openStepWrites, showStep11WhatsApp, step11WhatsAppBlock, stepDef, entryHasLr, roundIsDirectDelivery, DIRECT_DELIVERY_NO_LR_REMARK, entryRoundOf, isWadaDispatch, orderDispatchComplete, orderDeliveredButPending, deliveredMarkWasAuto } from './dispatchFlow';
+import { type ReqDocFlags, DispatchStepRecord, STEP_ACTIONS, STEP9_MANUAL_REMARK, STEP11_WHATSAPP_REMARK, StepAction, StepNo, entryPosition, entryStepBlock, isImportedEntry, mapStepFromDB, openStepWrites, showStep11WhatsApp, step11WhatsAppBlock, stepDef, entryHasLr, roundIsDirectDelivery, DIRECT_DELIVERY_NO_LR_REMARK, entryRoundOf, isWadaDispatch, orderDispatchComplete, orderDeliveredButPending, deliveredMarkWasAuto, orderCancelCloseAction, autoCompleteStatus } from './dispatchFlow';
 
 /**
  * 2026-11-18: is this order's whole dispatch finished (orderDispatchComplete),
@@ -15,8 +16,17 @@ import { type ReqDocFlags, DispatchStepRecord, STEP_ACTIONS, STEP9_MANUAL_REMARK
  * date. Reads only; the store's autoMarkOrderDeliveredFromDispatch writes.
  */
 export async function orderDispatchCompleteInDb(orderId: string): Promise<boolean> {
+  return (await orderCompleteStatusInDb(orderId)) !== null;
+}
+
+/**
+ * 2026-12-21 (TKT-2026-034): same check as orderDispatchCompleteInDb, but says
+ * WHICH status the automatic mark writes: 'Short Closed' when the order's
+ * balance was closed (closed_qty), else 'Delivered'; null = not finished.
+ */
+export async function orderCompleteStatusInDb(orderId: string): Promise<'Delivered' | 'Short Closed' | null> {
   const [o, en, st] = await Promise.all([
-    supabase.from('orders').select('id, status, items, dispatch_snapshot').eq('id', orderId).maybeSingle(),
+    supabase.from('orders').select('id, status, items, dispatch_snapshot, closed_qty').eq('id', orderId).maybeSingle(),
     supabase.from('dispatch_entries').select('id, order_id, items, created_by, email_sent_at').eq('order_id', orderId),
     supabase.from('dispatch_steps').select('entry_id').eq('order_id', orderId).eq('step_no', 11)
       .in('status', ['done', 'skipped']).not('entry_id', 'is', null),
@@ -24,12 +34,14 @@ export async function orderDispatchCompleteInDb(orderId: string): Promise<boolea
   if (o.error) throw o.error;
   if (en.error) throw en.error;
   if (st.error) throw st.error;
-  if (!o.data) return false;
-  return orderDispatchComplete(
-    { id: o.data.id, status: o.data.status, items: o.data.items || [], dispatchSnapshot: o.data.dispatch_snapshot },
+  if (!o.data) return null;
+  const order = { id: o.data.id, status: o.data.status, items: o.data.items || [], dispatchSnapshot: o.data.dispatch_snapshot, closedQty: o.data.closed_qty };
+  const done = orderDispatchComplete(
+    order,
     (en.data || []).map(e => ({ id: e.id, orderId: e.order_id, items: e.items || [], createdBy: e.created_by || undefined, emailSentAt: e.email_sent_at || undefined })),
     new Set((st.data || []).map(r => r.entry_id as string)),
   );
+  return done ? autoCompleteStatus(order) : null;
 }
 
 /**
@@ -42,14 +54,14 @@ export async function orderDispatchCompleteInDb(orderId: string): Promise<boolea
  */
 export async function orderDeliveredButPendingInDb(orderId: string): Promise<boolean> {
   const [o, en] = await Promise.all([
-    supabase.from('orders').select('id, status, items, dispatch_snapshot').eq('id', orderId).maybeSingle(),
+    supabase.from('orders').select('id, status, items, dispatch_snapshot, closed_qty').eq('id', orderId).maybeSingle(),
     supabase.from('dispatch_entries').select('order_id, items').eq('order_id', orderId),
   ]);
   if (o.error) throw o.error;
   if (en.error) throw en.error;
   if (!o.data) return false;
   const pending = orderDeliveredButPending(
-    { id: o.data.id, status: o.data.status, items: o.data.items || [], dispatchSnapshot: o.data.dispatch_snapshot },
+    { id: o.data.id, status: o.data.status, items: o.data.items || [], dispatchSnapshot: o.data.dispatch_snapshot, closedQty: o.data.closed_qty },
     (en.data || []).map(e => ({ orderId: e.order_id, items: e.items || [] })),
   );
   if (!pending) return false;
@@ -58,6 +70,45 @@ export async function orderDeliveredButPendingInDb(orderId: string): Promise<boo
     .order('created_at', { ascending: false }).limit(1);
   if (error) throw error;
   return deliveredMarkWasAuto(log?.[0]?.record_label);
+}
+
+/**
+ * 2026-12-21 (TKT-2026-034): Cancel Order / Close Balance Order, checked in
+ * the database right now (never from a screen up to a minute old):
+ *   action    — which of the two buttons applies now (orderCancelCloseAction)
+ *   remaining — barrels still pending per line seq (what Close Balance closes)
+ *   doExists  — a DO already made for the part being cancelled / closed:
+ *               Cancel → any DO linked to the order; Close → a DO of the open
+ *               round (round = dispatch entries + 1, same as the board).
+ *   status    — the order's status now (for the conditional write)
+ * Reads only; the store writes.
+ */
+export async function cancelCloseStateInDb(orderId: string): Promise<{
+  action: 'cancel' | 'close' | null;
+  remaining: Map<number, number>;
+  doExists: boolean;
+  status: string;
+}> {
+  const [o, en, dos] = await Promise.all([
+    supabase.from('orders').select('id, status, items, dispatch_snapshot, closed_qty, sent_to_dispatch_at').eq('id', orderId).maybeSingle(),
+    supabase.from('dispatch_entries').select('id, order_id, items, created_by').eq('order_id', orderId),
+    supabase.from('stock_movements').select('id, dispatch_round').eq('type', 'outward').eq('order_id', orderId),
+  ]);
+  if (o.error) throw o.error;
+  if (en.error) throw en.error;
+  if (dos.error) throw dos.error;
+  if (!o.data) throw new Error('Order not found.');
+  const order = {
+    id: o.data.id, status: o.data.status, items: o.data.items || [], dispatchSnapshot: o.data.dispatch_snapshot,
+    closedQty: o.data.closed_qty, sentToDispatchAt: o.data.sent_to_dispatch_at || undefined,
+  };
+  const entries = (en.data || []).map(e => ({ id: e.id, orderId: e.order_id, items: e.items || [], createdBy: e.created_by || undefined }));
+  const action = orderCancelCloseAction(order, entries);
+  const openRound = entries.filter(e => !isImportedEntry(e as DispatchEntry)).length + 1;
+  const doExists = action === 'cancel'
+    ? (dos.data || []).length > 0
+    : (dos.data || []).some(d => (d.dispatch_round ?? 1) === openRound);
+  return { action, remaining: remainingByLine(order, entries), doExists, status: o.data.status };
 }
 
 /**

@@ -5,7 +5,7 @@ import { EntryDateFilter } from '../components/EntryDateFilter';
 import FloatingHorizontalScrollbar from '../components/FloatingHorizontalScrollbar';
 import { Search, Loader2, Mail, ChevronsUpDown, ChevronUp, ChevronDown, Star } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { customerOfDoc, formatINR, fmtIST, isInDateRange, resolveAdjustments, maxItemGstRate, siteLabel, canDeleteRecords, canConfirmPayment, canSendToDispatch, isOrderStatusLocked, orderEditBlockedMsg, isOrderViewOnly, isLockedStatusChangeAllowed, isFullyDispatched, nameTier, normalizeSearchText, ADVANCE_PAY } from '../lib/utils';
+import { customerOfDoc, formatINR, fmtIST, isInDateRange, resolveAdjustments, maxItemGstRate, siteLabel, canDeleteRecords, canConfirmPayment, canSendToDispatch, isOrderStatusLocked, orderEditBlockedMsg, isOrderViewOnly, isLockedStatusChangeAllowed, isFullyDispatched, nameTier, normalizeSearchText, ADVANCE_PAY, DISPATCH_ONLY_STATUSES } from '../lib/utils';
 import { generatePIPDF } from '../lib/pdfGenerator';
 import { exportOrderToSheets, buildSheetsPayload } from '../lib/sheets';
 import { getS3SignedUrl } from '../lib/s3';
@@ -36,7 +36,7 @@ export function Orders() {
   const navigate = useNavigate();
   const [localSearch, setLocalSearch] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [entryDate, setEntryDate] = useState<string | null>(null);
-  const [tab, setTab] = useState<'All' | 'Order Confirmed' | 'Processing' | 'Delivered' | 'Won' | 'Lost'>('All');
+  const [tab, setTab] = useState<'All' | 'Order Confirmed' | 'Processing' | 'Delivered' | 'Won' | 'Lost' | 'Short Closed' | 'Order Cancelled'>('All');
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [downloadingPOId, setDownloadingPOId] = useState<string | null>(null);
   const [siteQuery, setSiteQuery] = useState('');
@@ -81,6 +81,8 @@ export function Orders() {
     Delivered: visibleOrders.filter(o => o.status === 'Delivered').length,
     Won: visibleOrders.filter(o => o.status === 'Won').length,
     Lost: visibleOrders.filter(o => o.status === 'Lost').length,
+    'Short Closed': visibleOrders.filter(o => o.status === 'Short Closed').length,
+    'Order Cancelled': visibleOrders.filter(o => o.status === 'Order Cancelled').length,
     All: visibleOrders.length
   };
 
@@ -302,7 +304,8 @@ export function Orders() {
       })()}
       {/* Payment Received / OC change status — hidden on a locked
           order for non-admins. */}
-      {(!statusLocked || isAdmin) && (ADVANCE_PAY.has(o.pay ?? '') && o.status === 'Processing' ? (
+      {/* 2026-12-21: never on Order Cancelled / Short Closed (only Reopen in Dispatch). */}
+      {(!statusLocked || isAdmin) && !DISPATCH_ONLY_STATUSES.includes(o.status) && (ADVANCE_PAY.has(o.pay ?? '') && o.status === 'Processing' ? (
         <Button
           size="sm"
           variant="success"
@@ -428,6 +431,8 @@ export function Orders() {
           <TabSelect current="Delivered" label="Delivered" count={statusCounts.Delivered} />
           <TabSelect current="Won" label="Won" count={statusCounts.Won} />
           <TabSelect current="Lost" label="Lost" count={statusCounts.Lost} />
+          <TabSelect current="Short Closed" label="Short Closed" count={statusCounts['Short Closed']} />
+          <TabSelect current="Order Cancelled" label="Order Cancelled" count={statusCounts['Order Cancelled']} />
         </div>
         
         <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>

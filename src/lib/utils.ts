@@ -182,9 +182,9 @@ export const ENQUIRY_SOURCES = [
 // Customer Lead (small / IndiaMART buyers). Any lead can be promoted to
 // Customer Master at any time — there is no order-value limit.
 // Orders that don't count toward a lead's total / "ordered at least once".
-// 'Lost' is the only dead-order status in OrderStatus (there is no
-// Cancelled / Rejected for orders).
-export const LEAD_EXCLUDED_ORDER_STATUSES: readonly string[] = ['Lost'];
+// 'Lost' and (2026-12-21) 'Order Cancelled' are the dead-order statuses.
+// 'Short Closed' counts like 'Delivered' (user decision 2026-12-21).
+export const LEAD_EXCLUDED_ORDER_STATUSES: readonly string[] = ['Lost', 'Order Cancelled'];
 export const isLead = (c: { customerStatus?: string } | null | undefined): boolean => c?.customerStatus === 'lead';
 
 // Contact persons per customer: 5 slots, stored as flat column groups on the
@@ -597,6 +597,11 @@ export const isOrderStatusLocked = (
 const LOCKED_ORDER_WRITABLE_FIELDS: ReadonlySet<string> = new Set([
   'status', 'soNumber', 'sentToDispatchAt', 'dispatchSnapshot', 'dispatchFinalized', 'sheetsExportedAt',
 ]);
+// 2026-12-21: the Cancel / Close Balance / Reopen columns — writable only
+// through those three store actions (opts.dispatchCancelClose), by anyone.
+export const CANCEL_CLOSE_FIELDS: readonly string[] = [
+  'cancelledAt', 'cancelledBy', 'cancelReason', 'closedAt', 'closedBy', 'closeReason', 'closedQty',
+];
 export const lockedOrderBlockedFields = (updates: object): string[] =>
   Object.keys(updates).filter(k => !LOCKED_ORDER_WRITABLE_FIELDS.has(k));
 
@@ -636,6 +641,26 @@ export const ORDER_VIEW_ONLY_EMAILS = ['mum@himalayaterpene.com', 'accounts@hima
 export const ORDER_VIEW_ONLY_MSG = "View only — you can't edit orders";
 export const isOrderViewOnly = (email: string | null | undefined): boolean =>
   ORDER_VIEW_ONLY_EMAILS.includes((email ?? '').trim().toLowerCase());
+
+// ── Cancel Order / Close Balance Order (2026-12-21, TKT-2026-034) ──────────
+// Two order statuses set ONLY by Dispatch's buttons (store guard in
+// updateOrder, opts.dispatchCancelClose): 'Order Cancelled' (an order with no
+// dispatch entry) and 'Short Closed' (a partly dispatched order whose balance
+// was closed — set once every entry is finished, instead of 'Delivered').
+// An order leaves either status only by Reopen (mis@ / shishir@).
+export const ORDER_CANCELLED = 'Order Cancelled' as const;
+export const SHORT_CLOSED = 'Short Closed' as const;
+export const DISPATCH_ONLY_STATUSES: readonly string[] = [ORDER_CANCELLED, SHORT_CLOSED];
+export const CANCEL_CLOSE_EMAILS = ['accounts@himalayaterpene.com', 'mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
+export const REOPEN_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
+export const canCancelCloseOrder = (email: string | null | undefined): boolean =>
+  CANCEL_CLOSE_EMAILS.includes((email ?? '').trim().toLowerCase());
+export const canReopenOrder = (email: string | null | undefined): boolean =>
+  REOPEN_EMAILS.includes((email ?? '').trim().toLowerCase());
+export const CANCEL_REASONS = ['Customer cancelled', 'Price issue', 'Duplicate order', 'Other'] as const;
+export const DO_EXISTS_CANCEL_MSG = 'A DO is already made for this order. Undo the DO first, then cancel.';
+export const DO_EXISTS_CLOSE_MSG = 'A DO is already made for the pending part of this order. Undo the DO first, then close the balance.';
+export const DISPATCH_ONLY_STATUS_MSG = "Order Cancelled / Short Closed can only be set from Dispatch (Cancel Order / Close Balance Order), and undone only by Reopen.";
 /**
  * Why this login can't edit this order, or null if it can. 2026-11-19: only
  * the view-only logins are blocked (they get VIEW); no status / Dispatch lock.
@@ -673,6 +698,8 @@ export const isLockedStatusChangeAllowed = (
 const DISPATCH_LIVE_FIELDS = [
   'id', 'status', 'soNumber', 'sentToDispatchAt', 'splitFromOrderId', 'dispatchFinalized',
   'receivedAmount', 'managementNotes', 'sheetsExportedAt', 'created_at', 'updated_at', 'dispatchSnapshot',
+  // 2026-12-21: Cancel Order / Close Balance Order (live, never frozen).
+  'cancelledAt', 'cancelledBy', 'cancelReason', 'closedAt', 'closedBy', 'closeReason', 'closedQty',
 ] as const;
 
 // The order as Dispatch must see it: the copy saved when it was sent to
@@ -718,8 +745,17 @@ export function withDispatchFormDetails(snapshot: Partial<Order>, changes: Dispa
 // 2026-10-15: an entry saved without its own items counts as 0 (it used to
 // count as the WHOLE order dispatched) and is reported with console.warn.
 // 2026-10-31: order qty comes from the Dispatch snapshot when there is one.
+// 2026-12-21 (TKT-2026-034): minus the line's CLOSED qty too (Close Balance
+// Order — order.closedQty, keyed by seq, on the live order):
+// remaining = ordered − dispatched − closed.
 type QtyLine = { seq: number; qty: number };
-type QtyOrder = { id: string; items: QtyLine[]; dispatchSnapshot?: Partial<Order> | null };
+type QtyOrder = { id: string; items: QtyLine[]; dispatchSnapshot?: Partial<Order> | null; closedQty?: Record<string, number> | null };
+/** Closed barrels of one line (Close Balance Order), 0 when none. */
+export const closedQtyOf = (order: { closedQty?: Record<string, number> | null }, seq: number): number =>
+  Math.max(0, Number(order.closedQty?.[String(seq)]) || 0);
+/** Does the order have any closed qty (Close Balance Order done)? */
+export const hasClosedQty = (order: { closedQty?: Record<string, number> | null }): boolean =>
+  !!order.closedQty && Object.values(order.closedQty).some(q => (Number(q) || 0) > 0);
 // Each empty entry is warned about once per page load — this runs for every
 // order on every render.
 const warnedEmptyEntries = new Set<string>();
@@ -748,7 +784,9 @@ export function remainingByLine(
 ): Map<number, number> {
   const dispatched = dispatchedByLine(order.id, entries);
   const remaining = new Map<number, number>();
-  for (const l of dispatchOrderView(order).items) remaining.set(l.seq, Math.max(0, (Number(l.qty) || 0) - (dispatched.get(l.seq) || 0)));
+  for (const l of dispatchOrderView(order).items) {
+    remaining.set(l.seq, Math.max(0, (Number(l.qty) || 0) - (dispatched.get(l.seq) || 0) - closedQtyOf(order, l.seq)));
+  }
   return remaining;
 }
 

@@ -149,6 +149,7 @@ const entryPagePath = (entryId: string) => `/dispatch/new?entryId=${entryId}`;
 export function DispatchDrawer({
   order, site, entries, records, linkedDOs = [], fulfillment, orderCard, now, roster, canAct, busy, onAction, onNewDo, onEntryAction, onEntryManualStep9, onStep9Answer, onStep9ChangeAnswer, onResume,
   canUndo, undoBusy, onUndo, openedFrom, canDelete, onSaveStep, onDelete, onClose, canEditNotes, onSaveNotes,
+  cancelCloseAction = null, canCancelClose = false, onCancelClose,
 }: {
   order: Order;
   site?: string;                       // the customer's unit / site label, if any
@@ -192,6 +193,12 @@ export function DispatchDrawer({
   // orders; read-only for the view-only ones (isOrderViewOnly).
   canEditNotes: boolean;
   onSaveNotes: (notes: string) => Promise<void>;
+  // 2026-12-21 (TKT-2026-034): which button this ORDER row gets — 'cancel'
+  // (no dispatch entry) / 'close' (partly dispatched) / null. Never for an
+  // entry row (the page passes null). canCancelClose = accounts@ / mis@ / shishir@.
+  cancelCloseAction?: 'cancel' | 'close' | null;
+  canCancelClose?: boolean;
+  onCancelClose?: (kind: 'cancel' | 'close') => void;
 }) {
   const navigate = useNavigate();
   const [remark, setRemark] = useState('');
@@ -434,6 +441,15 @@ export function DispatchDrawer({
                   title={openedFrom.kind === 'entry' ? 'Edit this dispatch entry' : 'Open Dispatch\'s copy of this order (saved when it was sent to Dispatch)'}>
                   {openedFrom.kind === 'entry' ? 'Edit' : 'View'}
                 </Button>
+                {/* 2026-12-21: Cancel Order (no entry yet) / Close Balance Order
+                    (partly dispatched) — order rows only, never both. */}
+                {openedFrom.kind === 'order' && cancelCloseAction && canCancelClose && onCancelClose && (
+                  <Button size="sm" variant="secondary" className="h-[24px] text-[#9A0000] border-red-mrt/40 hover:bg-red-lt"
+                    onClick={() => onCancelClose(cancelCloseAction)}
+                    title={cancelCloseAction === 'cancel' ? 'Cancel the whole order (it has no dispatch entry)' : 'Close the pending qty — dispatched entries carry on'}>
+                    {cancelCloseAction === 'cancel' ? 'Cancel Order' : 'Close Balance Order'}
+                  </Button>
+                )}
                 {canDelete && (
                   <Button size="sm" variant="ghost" className="h-[24px] text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => onDelete(openedFrom)}
                     title={openedFrom.kind === 'entry' ? 'Delete this dispatch entry' : 'Remove this order from the Dispatch board'}>

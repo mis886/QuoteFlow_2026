@@ -9,7 +9,9 @@ export type QuoteStatus = 'Draft' | 'Sent' | 'Won' | 'Lost' | 'Parked';
 // 2026-09-19: added 'Won' | 'Lost' at the user's request — manually
 // selectable from the Edit Order status dropdown, each with its own tab in
 // the Orders register (like Won/Lost already work for Enquiries/Quotes).
-export type OrderStatus = 'Order Confirmed' | 'Processing' | 'Delivered' | 'Order Pending for Dispatch' | 'Won' | 'Lost';
+// 2026-12-21 (TKT-2026-034): 'Order Cancelled' / 'Short Closed' — set ONLY by
+// Dispatch's Cancel Order / Close Balance Order (store guard), see utils.ts.
+export type OrderStatus = 'Order Confirmed' | 'Processing' | 'Delivered' | 'Order Pending for Dispatch' | 'Won' | 'Lost' | 'Order Cancelled' | 'Short Closed';
 
 export interface LineItem {
   seq: number;
@@ -297,6 +299,17 @@ export interface Order {
   // split order, and never reset — used to permanently hide it from the
   // Orders module even after that dispatch entry is later deleted.
   dispatchFinalized?: boolean;
+  // 2026-12-21 (TKT-2026-034): Cancel Order / Close Balance Order from
+  // Dispatch. closedQty = barrels closed per line, keyed by line seq
+  // ({ "1": 40 }) — remaining = ordered − dispatched − closed (remainingByLine).
+  // All cleared by Reopen.
+  cancelledAt?: string;
+  cancelledBy?: string;
+  cancelReason?: string;
+  closedAt?: string;
+  closedBy?: string;
+  closeReason?: string;
+  closedQty?: Record<string, number> | null;
 }
 
 export interface CompanyUnit {

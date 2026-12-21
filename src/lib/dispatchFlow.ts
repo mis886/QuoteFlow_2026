@@ -13,7 +13,7 @@
 // Nothing here ever changes an order's status (orderDispatchComplete only
 // decides WHEN the store may auto-mark one Delivered — 2026-11-18).
 import type { Customer, DispatchEntry, DispatchFulfillmentType, Order } from './types';
-import { remainingByLine, totalRemaining, BOARD_GO_LIVE_AT, dispatchOrderView } from './utils';
+import { remainingByLine, totalRemaining, BOARD_GO_LIVE_AT, dispatchOrderView, hasClosedQty, SHORT_CLOSED } from './utils';
 import { coaNotRequiredForItems } from './coaAge';
 
 export type StepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
@@ -113,7 +113,7 @@ export const isImportedEntry = (e: DispatchEntry) => e.createdBy === 'system-imp
 // The backfill query (docs/sql/auto_delivered_backfill.sql) is the same rule.
 export const AUTO_DELIVERED_FROM_STATUSES: readonly string[] = ['Order Confirmed', 'Order Pending for Dispatch'];
 export function orderDispatchComplete(
-  order: { id: string; status: string; items: { seq: number; qty: number }[]; dispatchSnapshot?: Partial<Order> | null },
+  order: { id: string; status: string; items: { seq: number; qty: number }[]; dispatchSnapshot?: Partial<Order> | null; closedQty?: Record<string, number> | null },
   entries: Pick<DispatchEntry, 'id' | 'orderId' | 'items' | 'createdBy' | 'emailSentAt'>[],
   step11DoneEntryIds: ReadonlySet<string>,
 ): boolean {
@@ -133,12 +133,38 @@ export function orderDispatchComplete(
 // board again. Only when it was AUTO-marked Delivered (deliveredMarkWasAuto):
 // a manual Delivered (mis@ / shishir@) and old orders stay as they are.
 export function orderDeliveredButPending(
-  order: { id: string; status: string; items: { seq: number; qty: number }[]; dispatchSnapshot?: Partial<Order> | null },
+  order: { id: string; status: string; items: { seq: number; qty: number }[]; dispatchSnapshot?: Partial<Order> | null; closedQty?: Record<string, number> | null },
   entries: Pick<DispatchEntry, 'orderId' | 'items'>[],
 ): boolean {
   if (order.status !== 'Delivered') return false;
   return totalRemaining(order, entries.filter(e => e.orderId === order.id)) > 0;
 }
+// 2026-12-21 (TKT-2026-034): the status the automatic mark writes once the
+// whole dispatch is finished (orderDispatchComplete — closed qty counts as not
+// pending): 'Short Closed' when the order's balance was closed (Close Balance
+// Order), else 'Delivered'. A Short Closed order is never moved back
+// (orderDeliveredButPending only looks at Delivered).
+export const autoCompleteStatus = (order: { closedQty?: Record<string, number> | null }): 'Delivered' | 'Short Closed' =>
+  hasClosedQty(order) ? SHORT_CLOSED : 'Delivered';
+export const SHORT_CLOSED_LOG_NOTE = 'Auto-marked Short Closed from Dispatch (balance closed, Step 11 done for every round)';
+
+/**
+ * 2026-12-21 (TKT-2026-034): which button an ORDER row of the board gets —
+ * never an entry row. 'cancel' = no dispatch entry at all (whole order is
+ * cancelled); 'close' = at least one entry and barrels still pending (only
+ * the pending qty is closed). Only while the order row is on the board (sent
+ * to Dispatch, Order Confirmed / legacy Order Pending for Dispatch, remaining > 0).
+ */
+export function orderCancelCloseAction(
+  order: Pick<Order, 'id' | 'status' | 'sentToDispatchAt' | 'items' | 'dispatchSnapshot' | 'closedQty'>,
+  orderEntries: Pick<DispatchEntry, 'orderId' | 'items'>[],
+): 'cancel' | 'close' | null {
+  if (!order.sentToDispatchAt || !AUTO_DELIVERED_FROM_STATUSES.includes(order.status)) return null;
+  const own = orderEntries.filter(e => e.orderId === order.id);
+  if (totalRemaining(order, own) <= 0) return null;
+  return own.length === 0 ? 'cancel' : 'close';
+}
+
 // Every automatic mark's History Log label has this (AUTO_DELIVERED_LOG_NOTE,
 // AUTO_DELIVERED_SAFETY_LOG_NOTE, the 2026-11-18 backfill).
 export const AUTO_DELIVERED_LABEL_MARK = 'Auto-marked Delivered from Dispatch';

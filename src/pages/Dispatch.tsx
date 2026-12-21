@@ -2,9 +2,10 @@ import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, CheckCircle2 } from 'lucide-react';
 import { useAppStore, AUTO_DELIVERED_SAFETY_LOG_NOTE } from '../store';
-import { customerOfDoc, dispatchOrderView, canDeleteRecords, isOrderViewOnly, fmtIST, doerLabel, siteLabel, normalizeSearchText, totalRemaining, canActOnDispatchBoard } from '../lib/utils';
+import { customerOfDoc, dispatchOrderView, canDeleteRecords, isOrderViewOnly, fmtIST, doerLabel, siteLabel, normalizeSearchText, totalRemaining, canActOnDispatchBoard, canCancelCloseOrder, canReopenOrder, hasClosedQty, ORDER_CANCELLED, SHORT_CLOSED } from '../lib/utils';
+import { CancelOrderDialog, CloseBalanceDialog, ReopenDialog, CancelledOrdersTable, ClosedOrdersTable } from '../components/OrderCancelClose';
 import { Order, DispatchEntry, DispatchFulfillmentType } from '../lib/types';
-import { buildBoard, mapStepFromDB, groupLinkedDOs, linkedDoSummary, LinkedDO, step6AlreadyEmailed, stepDef, lastOpenRoundClick, describeStepClick, openStepWrites, BoardCard, BoardOrderCard, BoardEntryCard, DispatchStepRecord, LastStepClick, StepAction, StepNo, DONE_COLUMN, STEP9_MANUAL_ACTION, STEP9_NOT_NEEDED_ACTION, step9NotNeededRemark, entryPosition, entryIsWadaDispatch, isImportedEntry, orderFulfillmentFor, unionBoardRows, orderDispatchComplete, orderDeliveredButPending, orderBelongsInDispatch } from '../lib/dispatchFlow';
+import { buildBoard, mapStepFromDB, groupLinkedDOs, linkedDoSummary, LinkedDO, step6AlreadyEmailed, stepDef, lastOpenRoundClick, describeStepClick, openStepWrites, BoardCard, BoardOrderCard, BoardEntryCard, DispatchStepRecord, LastStepClick, StepAction, StepNo, DONE_COLUMN, STEP9_MANUAL_ACTION, STEP9_NOT_NEEDED_ACTION, step9NotNeededRemark, entryPosition, entryIsWadaDispatch, isImportedEntry, orderFulfillmentFor, unionBoardRows, orderDispatchComplete, orderDeliveredButPending, orderBelongsInDispatch, orderCancelCloseAction } from '../lib/dispatchFlow';
 import { saveEntryStepRows } from '../lib/dispatchEntrySteps';
 import { DispatchBoard, DeliveredOrderRow, StepActionButtons, UndoLink } from '../components/DispatchBoard';
 import { DispatchLineItemsPanel } from '../components/DispatchLineItemsPanel';
@@ -18,18 +19,21 @@ import { logActivity } from '../lib/activityLog';
 
 type SubType = DispatchFulfillmentType | 'not_set';
 const STEP11_UNDO_ORDER_TEXT = 'The order is Delivered in Orders — it goes back to Order Confirmed.';
+const STEP11_UNDO_SHORT_CLOSED_TEXT = 'The order is Short Closed in Orders — it goes back to Order Confirmed (its balance stays closed).';
 
 // max-md: ≈40px-tall pills that keep their width inside a sideways-scrolling row (phones only).
 const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
 
 
 // 'active' / 'delayed' / 'pending' pills were removed — an old ?pill= value falls back to All.
-const BOARD_PILLS = ['all', 'hold', 'partial', 'delivered'] as const;
+// 2026-12-21 (TKT-2026-034): 'cancelled' / 'closed' — Cancelled Orders / Closed
+// Orders tables; they never change the other pills' rows or counts.
+const BOARD_PILLS = ['all', 'hold', 'partial', 'delivered', 'cancelled', 'closed'] as const;
 type BoardPill = typeof BOARD_PILLS[number];
 
 export function Dispatch() {
   const navigate = useNavigate();
-  const { data, user, activeDoer, updateOrder, deleteDispatchEntry, ensureSoNumbers, isReadOnlyUser, removeOrderFromDispatch, openDetailPanel, markDispatchDocsSentWhatsApp, clearDispatchDocsSentWhatsApp, autoMarkOrderDeliveredFromDispatch, revertOrderDeliveredAfterStep11Undo, revertOrderDeliveredIfPendingAgain, setDispatchBhiwandiInvoiceYes } = useAppStore();
+  const { data, user, activeDoer, updateOrder, deleteDispatchEntry, ensureSoNumbers, isReadOnlyUser, removeOrderFromDispatch, openDetailPanel, markDispatchDocsSentWhatsApp, clearDispatchDocsSentWhatsApp, autoMarkOrderDeliveredFromDispatch, revertOrderDeliveredAfterStep11Undo, revertOrderDeliveredIfPendingAgain, setDispatchBhiwandiInvoiceYes, cancelOrderFromDispatch, closeBalanceFromDispatch, reopenOrderFromDispatch } = useAppStore();
   // Dispatch never reads the live order: see dispatchOrderView.
   const dispatchOrders = useMemo(() => data.orders.map(dispatchOrderView), [data.orders]);
   const canDelete = canDeleteRecords(user?.email);
@@ -202,7 +206,10 @@ export function Dispatch() {
   // page load. Not for the read-only login.
   // 2026-11-23: first the opposite check — an auto-Delivered order with
   // barrels left again (an entry deleted) goes back to Order Confirmed.
-  const checkAutoDelivered = async (orderId: string, what: string) => {
+  const checkAutoDelivered = async (orderId: string, what: string, balanceClosed?: boolean) => {
+    // 2026-12-21: an order with closed qty is marked Short Closed, not Delivered.
+    const lo = data.orders.find(o => o.id === orderId);
+    const doneStatus = balanceClosed || (lo && hasClosedQty(lo)) ? SHORT_CLOSED : 'Delivered';
     if (isReadOnlyUser) return;
     try {
       if (await revertOrderDeliveredIfPendingAgain(orderId)) { showToast('ok', 'Barrels pending again — order moved back to Order Confirmed in Orders.'); return; }
@@ -211,9 +218,9 @@ export function Dispatch() {
       showToast('err', `${what}, but the order could not be moved back to Order Confirmed in Orders (${err?.message || 'check your connection'}). It will be retried when Dispatch is opened again.`);
     }
     try {
-      if (await autoMarkOrderDeliveredFromDispatch(orderId)) showToast('ok', 'Order fully dispatched — marked Delivered in Orders.');
+      if (await autoMarkOrderDeliveredFromDispatch(orderId)) showToast('ok', `Order ${doneStatus === SHORT_CLOSED ? 'finished' : 'fully dispatched'} — marked ${doneStatus} in Orders.`);
     } catch (err: any) {
-      showToast('err', `${what}, but the order could not be marked Delivered in Orders (${err?.message || 'check your connection'}). It will be retried when Dispatch is opened again.`);
+      showToast('err', `${what}, but the order could not be marked ${doneStatus} in Orders (${err?.message || 'check your connection'}). It will be retried when Dispatch is opened again.`);
     }
   };
 
@@ -468,7 +475,8 @@ export function Dispatch() {
   // Delivered order moves back to Order Confirmed.
   const undoesStep11 = (click: LastStepClick) =>
     click.kind === 'delete' && click.rows.some(r => r.stepNo === 11 && !!r.entryId);
-  const revertsDelivered = (order: Order, click: LastStepClick) => order.status === 'Delivered' && undoesStep11(click);
+  const revertsDelivered = (order: Order, click: LastStepClick) => (order.status === 'Delivered' || order.status === SHORT_CLOSED) && undoesStep11(click);
+  const step11UndoOrderText = (order: Order) => order.status === SHORT_CLOSED ? STEP11_UNDO_SHORT_CLOSED_TEXT : STEP11_UNDO_ORDER_TEXT;
   // Step 6 "DO issued ✓" — the click being undone is Step 6 Done.
   const undoesStep6Do = (click: LastStepClick) =>
     click.kind === 'delete' && click.rows.some(r => r.stepNo === 6 && r.status === 'done');
@@ -626,6 +634,44 @@ export function Dispatch() {
   const showToast = (type: 'ok' | 'err', msg: string) => {
     setToast({ type, msg });
     setTimeout(() => setToast(null), 5000);
+  };
+
+  // 2026-12-21 (TKT-2026-034): Cancel Order / Close Balance Order (drawer,
+  // ORDER rows only — accounts@ / mis@ / shishir@) and Reopen (Cancelled /
+  // Closed Orders tabs — mis@ / shishir@). The store re-checks in the database.
+  const canCancelClose = canCancelCloseOrder(user?.email) && !isReadOnlyUser;
+  const canReopen = canReopenOrder(user?.email) && !isReadOnlyUser;
+  const [ccTarget, setCcTarget] = useState<{ kind: 'cancel' | 'close' | 'reopen'; order: Order } | null>(null);
+  const [ccBusy, setCcBusy] = useState(false);
+  const [ccError, setCcError] = useState('');
+  const openCancelClose = (kind: 'cancel' | 'close' | 'reopen', order: Order) => { setCcError(''); setCcTarget({ kind, order }); };
+  const runCancelClose = async (reason?: string) => {
+    if (!ccTarget || ccBusy) return;
+    const { kind, order } = ccTarget;
+    const label = order.soNumber || order.id;
+    setCcBusy(true);
+    setCcError('');
+    try {
+      if (kind === 'cancel') {
+        await cancelOrderFromDispatch(order.id, reason || '');
+        closeDrawer();
+        showToast('ok', `${label} cancelled — moved to Cancelled Orders.`);
+      } else if (kind === 'close') {
+        await closeBalanceFromDispatch(order.id, reason || '');
+        closeDrawer();
+        showToast('ok', `${label}: balance closed — moved to Closed Orders.`);
+        // Every entry may already be finished → Short Closed right away.
+        await checkAutoDelivered(order.id, 'Balance closed', true);
+      } else {
+        await reopenOrderFromDispatch(order.id);
+        showToast('ok', `${label} reopened — back on the Dispatch board.`);
+      }
+      setCcTarget(null);
+    } catch (err: any) {
+      setCcError(err?.message || 'Could not save — check your connection.');
+    } finally {
+      setCcBusy(false);
+    }
   };
 
   // ✎ Step edit (all users) — one dispatch_steps row: status, actual time
@@ -868,6 +914,24 @@ export function Dispatch() {
       .map(o => ({ order: o, fulfillment: orderFulfillment(o) }));
   }, [dispatchOrders, data.dispatchEntries, data.customers]);
 
+  // 2026-12-21 (TKT-2026-034): Cancelled Orders = status Order Cancelled;
+  // Closed Orders = any order whose balance was closed (closed_qty) — Short
+  // Closed, or still Order Confirmed while its entries finish Steps 8–11.
+  // Newest first. Type + search narrow them like the other pills.
+  const byNewest = (a?: string, b?: string) => (b || '').localeCompare(a || '');
+  const cancelledOrders = useMemo(
+    () => dispatchOrders.filter(o => o.status === ORDER_CANCELLED).sort((a, b) => byNewest(a.cancelledAt, b.cancelledAt)),
+    [dispatchOrders],
+  );
+  const closedOrders = useMemo(
+    () => dispatchOrders.filter(o => o.status !== ORDER_CANCELLED && hasClosedQty(o)).sort((a, b) => byNewest(a.closedAt, b.closedAt)),
+    [dispatchOrders],
+  );
+  const typeAndSearch = (o: Order) => (boardType === 'both' || orderFulfillment(o) === boardType) && orderMatches(o, o.id);
+  const cancelledBase = cancelledOrders.filter(typeAndSearch);
+  const closedBase = closedOrders.filter(typeAndSearch);
+  const isOrderTablePill = boardFilter === 'cancelled' || boardFilter === 'closed';
+
   // Barrels per order shown on the List. Entry rows show their order's numbers.
   const boardQty = useMemo(() => {
     const m = new Map<string, { ordered: number; dispatched: number; remaining: number }>();
@@ -914,7 +978,8 @@ export function Dispatch() {
   const boardVisibleDeliveredOrders = boardFilter === 'delivered' ? deliveredOrdersBase : undefined;
   // Header count boxes — follow the selected pill (and type/search). On All
   // they still count the Done rows, so Email Sent keeps its number.
-  const headerRows = boardFilter === 'all' ? allRows.cards : boardVisible;
+  // (Cancelled / Closed Orders: the boxes keep All's numbers.)
+  const headerRows = boardFilter === 'all' || isOrderTablePill ? allRows.cards : boardVisible;
   const headerCounts = {
     inProgress: headerRows.filter(c => c.column !== DONE_COLUMN).length,
     delayed: headerRows.filter(c => c.state === 'late').length,
@@ -956,6 +1021,8 @@ export function Dispatch() {
           <div onClick={() => switchBoardFilter('hold')} className={pillCls(boardFilter === 'hold')}>On hold ({boardHoldCount})</div>
           <div onClick={() => switchBoardFilter('partial')} className={pillCls(boardFilter === 'partial')}>Partially Dispatched ({boardPartialCount})</div>
           <div onClick={() => switchBoardFilter('delivered')} className={pillCls(boardFilter === 'delivered')}>Delivered ({boardDeliveredCount})</div>
+          <div onClick={() => switchBoardFilter('cancelled')} className={pillCls(boardFilter === 'cancelled')}>Cancelled Orders ({cancelledBase.length})</div>
+          <div onClick={() => switchBoardFilter('closed')} className={pillCls(boardFilter === 'closed')}>Closed Orders ({closedBase.length})</div>
         </div>
         <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
@@ -994,12 +1061,22 @@ export function Dispatch() {
         </div>
       </div>
 
-      <DispatchBoard key={boardFilter} cards={boardVisible} qty={boardQty} deliveredOrders={boardVisibleDeliveredOrders} deliveredEntryIds={deliveredEntryIds} now={now}
+      {boardFilter === 'cancelled' && (
+        <CancelledOrdersTable orders={cancelledBase} roster={data.roster}
+          onView={o => openDetailPanel('order', o.id, { dispatchView: true })}
+          onReopen={canReopen ? o => openCancelClose('reopen', o) : undefined} />
+      )}
+      {boardFilter === 'closed' && (
+        <ClosedOrdersTable orders={closedBase} entries={data.dispatchEntries} roster={data.roster}
+          onView={o => openDetailPanel('order', o.id, { dispatchView: true })}
+          onReopen={canReopen ? o => openCancelClose('reopen', o) : undefined} />
+      )}
+      {!isOrderTablePill && <DispatchBoard key={boardFilter} cards={boardVisible} qty={boardQty} deliveredOrders={boardVisibleDeliveredOrders} deliveredEntryIds={deliveredEntryIds} now={now}
         onOpen={boardFilter === 'delivered' ? openDeliveredCard : openDrawer}
         entryActions={boardFilter === 'delivered' ? deliveredEntryActions : undefined}
         renderExpanded={boardFilter === 'delivered' ? (c => <DispatchLineItemsPanel entry={c.entry} order={c.order} />) : undefined}
         onOpenDeliveredOrder={boardFilter === 'delivered' ? (o => openDetailPanel('order', o.id, { dispatchView: true })) : undefined}
-        renderActions={renderBoardActions} onDelete={canDelete ? requestDelete : undefined} />
+        renderActions={renderBoardActions} onDelete={canDelete ? requestDelete : undefined} />}
 
       {drawerOrderId && (() => {
         const o = dispatchOrders.find(x => x.id === drawerOrderId);
@@ -1035,6 +1112,10 @@ export function Dispatch() {
             onSaveStep={(rec, patch) => saveStepEdit(o, rec, patch)}
             onDelete={requestDelete}
             onClose={closeDrawer}
+            // 2026-12-21: Cancel Order / Close Balance Order — ORDER rows only.
+            cancelCloseAction={drawerCard?.kind === 'order' && orderCard ? orderCancelCloseAction(o, data.dispatchEntries) : null}
+            canCancelClose={canCancelClose}
+            onCancelClose={kind => openCancelClose(kind, o)}
             canEditNotes={!isOrderViewOnly(user?.email)}
             onSaveNotes={async notes => {
               // Same field and helper as the order form: live order, History Log.
@@ -1048,6 +1129,19 @@ export function Dispatch() {
           />
         );
       })()}
+
+      {ccTarget?.kind === 'cancel' && (
+        <CancelOrderDialog order={ccTarget.order} busy={ccBusy} error={ccError}
+          onConfirm={reason => runCancelClose(reason)} onCancel={() => !ccBusy && setCcTarget(null)} />
+      )}
+      {ccTarget?.kind === 'close' && (
+        <CloseBalanceDialog order={ccTarget.order} entries={data.dispatchEntries} busy={ccBusy} error={ccError}
+          onConfirm={reason => runCancelClose(reason)} onCancel={() => !ccBusy && setCcTarget(null)} />
+      )}
+      {ccTarget?.kind === 'reopen' && (
+        <ReopenDialog order={ccTarget.order} busy={ccBusy} error={ccError}
+          onConfirm={() => runCancelClose()} onCancel={() => !ccBusy && setCcTarget(null)} />
+      )}
 
       {undoTarget && (() => {
         const { order, click } = undoTarget;
@@ -1076,9 +1170,9 @@ export function Dispatch() {
                 ))}
               </div>
             ) : whatsAppStep11Entry(click) ? (
-              <div className="mt-2">The documents-sent-on-WhatsApp mark is cleared too — the entry goes back to Step 11, not sent, and leaves Delivered. {revertsDelivered(order, click) ? STEP11_UNDO_ORDER_TEXT : "The order's status is not changed."}</div>
+              <div className="mt-2">The documents-sent-on-WhatsApp mark is cleared too — the entry goes back to Step 11, not sent, and leaves Delivered. {revertsDelivered(order, click) ? step11UndoOrderText(order) : "The order's status is not changed."}</div>
             ) : (
-              <div className="mt-2">The card moves back to where it was. Dispatch entries are not changed. {revertsDelivered(order, click) ? STEP11_UNDO_ORDER_TEXT : "The order's status is not changed."}</div>
+              <div className="mt-2">The card moves back to where it was. Dispatch entries are not changed. {revertsDelivered(order, click) ? step11UndoOrderText(order) : "The order's status is not changed."}</div>
             )}
           </ConfirmDialog>
         );
