@@ -1031,7 +1031,8 @@ export function Dispatch() {
         </div>
         <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
-          <div onClick={() => setBoardType('both')} className={pillCls(boardType === 'both')}>Both</div>
+          {/* 2026-12-21: "Both" → "All Types" (label only; key stays 'both', so ?type=both / no type still open it). */}
+          <div onClick={() => setBoardType('both')} className={pillCls(boardType === 'both')}>All Types</div>
           <div onClick={() => setBoardType('delivery')} className={`flex items-center gap-1.5 ${pillCls(boardType === 'delivery')}`}>
             <span className="w-[7px] h-[7px] rounded-full bg-[#2563EB] shrink-0" /> Delivery
           </div>
