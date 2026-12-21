@@ -189,20 +189,24 @@ const lrNoOf = (items: DispatchLrFile[]) => items.map(i => i.lr_number || 'no LR
  * urls they replaced. A Step 10 failure throws — the LRs stay put.
  */
 async function putLrs(entry: DispatchEntry, entries: DispatchEntry[], items: DispatchLrFile[], doneBy: string | null): Promise<{ added: DispatchLrFile[]; dropped: string[] }> {
-  const changes: { item: DispatchLrFile; replaced: DispatchLrFile[] }[] = [];
+  const changes: { item: DispatchLrFile; replaced: DispatchLrFile[]; hadSame: boolean }[] = [];
   for (const item of items) {
     const { data, error } = await supabase.rpc('put_bhiwandi_lr', { p_entry_id: entry.id, p_item: item });
     if (error) throw new Error(`LR not added to Dispatch: ${error.message}`);
-    if (data?.changed) changes.push({ item, replaced: Array.isArray(data.replaced) ? data.replaced : [] });
+    // A duplicate collapsed onto the same url: that url was kept, not replaced.
+    const all: DispatchLrFile[] = Array.isArray(data?.replaced) ? data.replaced : [];
+    if (data?.changed) changes.push({ item, replaced: all.filter(r => r.url !== item.url), hadSame: all.some(r => r.url === item.url) });
   }
   if (!changes.length) return { added: [], dropped: [] };
   const orderLabel = await orderLabelOf(entry.orderId);
-  for (const { item, replaced } of changes) {
+  for (const { item, replaced, hadSame } of changes) {
     logActivity({
       module: 'dispatch_entries', recordId: entry.id,
       recordLabel: replaced.length
         ? `${orderLabel} · Bhiwandi LR replaced for DO ${item.do_number} (LR ${lrNoOf(replaced)} → ${item.lr_number || 'no LR No'})`
-        : `${orderLabel} · LR added from Bhiwandi DO ${item.do_number}${item.lr_number ? ` (LR ${item.lr_number})` : ''}`,
+        : hadSame
+          ? `${orderLabel} · Bhiwandi LR duplicate taken off for DO ${item.do_number} (LR ${item.lr_number || 'no LR No'} kept)`
+          : `${orderLabel} · LR added from Bhiwandi DO ${item.do_number}${item.lr_number ? ` (LR ${item.lr_number})` : ''}`,
       action: 'update',
       before: { bhiwandi_lr_url: replaced.length ? replaced.map(r => r.url) : null, ...(replaced.length ? { lr_number: lrNoOf(replaced) } : {}) },
       after: { bhiwandi_lr_url: item.url, do_number: item.do_number, ...(item.lr_number ? { lr_number: item.lr_number } : {}) },
@@ -210,6 +214,7 @@ async function putLrs(entry: DispatchEntry, entries: DispatchEntry[], items: Dis
   }
   // Same rules as the entry page after an LR save — only Step 10 may complete here.
   await autoCompleteEntrySteps({ entry, entries, doneBy, orderLabel, skipSteps: [8, 9, 11] });
+  // `dropped` = urls no longer on the entry (a duplicate of the kept url is not one of them).
   return { added: changes.map(c => c.item), dropped: changes.flatMap(c => c.replaced.map(r => r.url)) };
 }
 
