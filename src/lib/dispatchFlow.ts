@@ -188,7 +188,9 @@ export const needsPaymentCheck = (pay: string | undefined) => /advance/i.test(pa
 /** An order's Delivery / Self Pickup / Direct Transporter: its own type first,
  *  then the customer's usual one (customers only have Delivery / Self Pickup). */
 export function orderFulfillmentFor(o: Pick<Order, 'fulfillmentType'>, customerType?: string): DispatchFulfillmentType | 'not_set' {
-  if (o.fulfillmentType === 'delivery' || o.fulfillmentType === 'self_pickup' || o.fulfillmentType === 'portal' || o.fulfillmentType === 'direct_transporter' || o.fulfillmentType === 'warehouse_transfer') return o.fulfillmentType;
+  if (o.fulfillmentType === 'delivery' || o.fulfillmentType === 'self_pickup' || o.fulfillmentType === 'porter' || o.fulfillmentType === 'direct_transporter' || o.fulfillmentType === 'warehouse_transfer') return o.fulfillmentType;
+  // 2026-12-21: the old code of Porter ('portal'), if one was saved before the rename.
+  if ((o.fulfillmentType as string) === 'portal') return 'porter';
   if (customerType === 'Delivery') return 'delivery';
   if (customerType === 'Self Pickup') return 'self_pickup';
   return 'not_set';

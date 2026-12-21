@@ -230,7 +230,7 @@ import { StockLotOption, productMatches, dedupeLots, lotsContaining, groupLotsBy
 import { isImportedEntry, orderLinesWithoutDo, doBarrelsByLine, DIRECT_DELIVERY, DIRECT_DELIVERY_STEP7_REMARK, isDirectDeliveryRemark } from '../lib/dispatchFlow';
 import { Loader2, Plus, X, ImageIcon } from 'lucide-react';
 import { Order, OrderItem, DispatchEntry, OutwardDO, OutwardDoLine } from '../lib/types';
-import { fmtIST, canActOnDispatchBoard, dispatchOrderView, remainingByLine, outwardTransporterName, friendlyStockError, isNoStockWarehouse, DIRECT_TRANSPORTER, isDirectVehicle, PORTAL, WAREHOUSE_TRANSFER, OUTWARD_FULFILMENT_TYPES, TRANSFER_PARTIES, isTransferParty, isOutwardDeliveryType, fulfillmentLabel, loadingChargesFor } from '../lib/utils';
+import { fmtIST, canActOnDispatchBoard, dispatchOrderView, remainingByLine, outwardTransporterName, friendlyStockError, isNoStockWarehouse, DIRECT_TRANSPORTER, isDirectVehicle, PORTER, isPorter, WAREHOUSE_TRANSFER, OUTWARD_FULFILMENT_TYPES, TRANSFER_PARTIES, isTransferParty, isOutwardDeliveryType, fulfillmentLabel, loadingChargesFor } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
 import { generateOutwardPDF } from '../lib/pdfGenerator';
 import { downloadOutwardJPEG } from '../lib/outwardJpeg';
@@ -442,7 +442,7 @@ const FULFILMENT_TYPES = OUTWARD_FULFILMENT_TYPES;
 const outwardListPath = (emailSent: boolean, fulfilmentType?: string | null) => {
   const type = fulfilmentType === 'Self Pickup' ? 'self_pickup'
     : fulfilmentType === 'Delivery' ? 'delivery'
-    : fulfilmentType === PORTAL ? 'portal'
+    : isPorter(fulfilmentType) ? 'porter'
     : isDirectVehicle(fulfilmentType) ? 'direct_transporter'
     : fulfilmentType === WAREHOUSE_TRANSFER ? 'warehouse_transfer'
     : 'not_set';
@@ -866,7 +866,7 @@ function OutwardForm() {
   // Direct Transporter DO (that link always sets fromDispatch=1 + orderRef).
   const fulfilmentParam = fromDispatch ? searchParams.get('fulfilment') : null;
   const dispatchFulfilment = fulfilmentParam === 'self_pickup' ? 'Self Pickup'
-    : fulfilmentParam === 'portal' ? PORTAL
+    : fulfilmentParam === 'porter' || fulfilmentParam === 'portal' ? PORTER
     : fulfilmentParam === 'direct_transporter' ? DIRECT_TRANSPORTER
     : fulfilmentParam === 'warehouse_transfer' ? WAREHOUSE_TRANSFER : '';
 
@@ -1111,7 +1111,7 @@ function OutwardForm() {
       // then whatever is already in. Still editable.
       // 2026-11-14: except Direct Transporter from the URL, which beats the
       // order ("Open new DO for the rest" on a Direct Transporter DO).
-      fulfilmentType: (dispatchFulfilment === PORTAL || dispatchFulfilment === DIRECT_TRANSPORTER || dispatchFulfilment === WAREHOUSE_TRANSFER ? dispatchFulfilment : '')
+      fulfilmentType: (dispatchFulfilment === PORTER || dispatchFulfilment === DIRECT_TRANSPORTER || dispatchFulfilment === WAREHOUSE_TRANSFER ? dispatchFulfilment : '')
         || orderFulfilment || dispatchFulfilment || h.fulfilmentType || fulfilmentTypeByParty[party] || '',
     }));
   }, [rowsOrder]);
@@ -1732,7 +1732,7 @@ function OutwardForm() {
     if (dispatchPlannedAt) p.set('plannedAt', dispatchPlannedAt);
     if (dispatchRemark.trim()) p.set('remark', dispatchRemark.trim());
     if (header.fulfilmentType === 'Self Pickup') p.set('fulfilment', 'self_pickup');
-    else if (header.fulfilmentType === PORTAL) p.set('fulfilment', 'portal');
+    else if (isPorter(header.fulfilmentType)) p.set('fulfilment', 'porter');
     else if (isDirectVehicle(header.fulfilmentType)) p.set('fulfilment', 'direct_transporter');
     else if (header.fulfilmentType === WAREHOUSE_TRANSFER) p.set('fulfilment', 'warehouse_transfer');
     p.set('lines', linesWithoutDo.map(l => l.seq).join(','));

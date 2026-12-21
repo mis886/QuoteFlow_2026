@@ -198,12 +198,13 @@ export interface BhiwandiDO {
 // type set (shown with a "Type not set" badge so it never disappears).
 // 2026-12-17: Portal and Direct Vehicle (old name "Direct Transporter") get
 // their own tabs but follow the Delivery steps exactly (user).
-export type BhiwandiTypeTab = 'all' | 'self_pickup' | 'delivery' | 'portal' | 'direct_vehicle';
+// 2026-12-21: Portal renamed Porter (tab 'porter'; an old 'Portal' DO lands there too).
+export type BhiwandiTypeTab = 'all' | 'self_pickup' | 'delivery' | 'porter' | 'direct_vehicle';
 export const isSelfPickupDO = (d: Pick<BhiwandiDO, 'fulfilmentType'>) => d.fulfilmentType.trim().toLowerCase() === 'self pickup';
 export const typeTabOf = (d: Pick<BhiwandiDO, 'fulfilmentType'>): Exclude<BhiwandiTypeTab, 'all'> => {
   const t = d.fulfilmentType.trim().toLowerCase();
   if (t === 'self pickup') return 'self_pickup';
-  if (t === 'portal') return 'portal';
+  if (t === 'porter' || t === 'portal') return 'porter';
   if (t === 'direct vehicle' || t === 'direct transporter') return 'direct_vehicle';
   return 'delivery';
 };

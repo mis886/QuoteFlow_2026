@@ -576,7 +576,9 @@ export interface DataStore {
 // 2026-11-21: + 'warehouse_transfer' — behaves like 'delivery' for now.
 // 2026-12-17: + 'portal' — behaves exactly like 'delivery'. 'direct_transporter'
 // is shown as "Direct Vehicle" (code unchanged).
-export type DispatchFulfillmentType = 'self_pickup' | 'delivery' | 'portal' | 'direct_transporter' | 'warehouse_transfer';
+// 2026-12-21: 'portal' renamed 'porter' ("Porter") — data + CHECK moved over
+// (20261221160000). A stray old 'portal' is read as Porter (isPorterCode).
+export type DispatchFulfillmentType = 'self_pickup' | 'delivery' | 'porter' | 'direct_transporter' | 'warehouse_transfer';
 
 /** One LR file on a dispatch entry (dispatch_entries.lr_files). The extra keys are only on LRs from Bhiwandi. */
 export interface DispatchLrFile {
