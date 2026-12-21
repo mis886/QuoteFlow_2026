@@ -12,6 +12,7 @@ import {
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import { BhiwandiTimeBar, DoNumberLink, FileLink, SoValue, fmtWhen } from './BhiwandiList';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Button } from './ui';
 
 // Side drawer for one DO in Bhiwandi → Documentation (same look as BhiwandiDrawer).
 // Steps come from DOC_STEPS (src/lib/bhiwandiDocFlow.ts).
@@ -140,7 +141,7 @@ function StepIcon({ s, late }: { s: DocStepView; late: boolean }) {
   return <span className="w-[18px] h-[18px] rounded-full border-2 border-g300 bg-white inline-block" />;
 }
 
-export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onComplete, onUndo, onClose }: {
+export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRemove, onComplete, onUndo, onRemove, onClose }: {
   item: DocItem;
   now: number;
   roster: TeamMember[];
@@ -148,23 +149,33 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onCom
   busy: boolean;
   error: string;
   onComplete: (stepNo: DocStepNo, input: DocStepInput) => Promise<boolean>;
+  /** Delete = remove from Documentation (admins only, canRemoveFromDocs). */
+  canRemove: boolean;
   onUndo: (stepNo: number) => Promise<boolean>;
+  onRemove: (reason: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const { d, flow } = item;
   const [form, setForm] = useState<DocStepInput>(() => blankDocForm(flow.current));
   const [localErr, setLocalErr] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
-  useEffect(() => { setForm(blankDocForm(flow.current)); setLocalErr(''); }, [d.key, flow.current, flow.state]);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removeReason, setRemoveReason] = useState('');
+  const [footerMsg, setFooterMsg] = useState('');
+  useEffect(() => { setForm(blankDocForm(flow.current)); setLocalErr(''); setFooterMsg(''); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo) onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, confirmUndo]);
+  }, [onClose, confirmUndo, confirmRemove]);
 
   const undoStep = lastDocUndoStep(flow);
-  const canUndo = !!undoStep && canActDocStep(email, undoStep.def.no);
+  // 2026-12-21 (user): Undo is always shown to the logins that can do the steps; with no
+  // done step it only says so (no confirm).
+  const canUndo = canActDocStep(email, undoStep?.def.no ?? 1);
   const doUndo = async () => { if (!undoStep) return; await onUndo(undoStep.def.no); setConfirmUndo(false); };
+  const askUndo = () => { setFooterMsg(''); if (!undoStep) { setFooterMsg('Nothing to undo for this DO'); return; } setConfirmUndo(true); };
+  const doRemove = async () => { if (await onRemove(removeReason)) { setConfirmRemove(false); setRemoveReason(''); } };
   const sentDate = item.done[1]?.sent_date;
 
   const click = async (stepNo: DocStepNo) => {
@@ -259,21 +270,41 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onCom
           </div>
         </div>
 
-        {canUndo && (
-          <div className="px-4 py-2.5 border-t border-g200 bg-g100/40 flex items-center gap-2 shrink-0">
-            <button type="button" onClick={() => setConfirmUndo(true)} disabled={busy || d.deleted}
-              title={`Takes back: Step ${undoStep!.def.no} ${undoStep!.def.title}`}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
-              <Undo2 size={11} /> Undo last step
-            </button>
+        {(canUndo || canRemove) && (
+          <div className="px-4 py-2.5 border-t border-g200 bg-g100/40 shrink-0">
+            <div className="flex items-center gap-2">
+              {canUndo && (
+                <button type="button" onClick={askUndo} disabled={busy || d.deleted}
+                  title={undoStep ? `Takes back: Step ${undoStep.def.no} ${undoStep.def.title}` : 'Nothing to undo yet'}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
+                  <Undo2 size={11} /> Undo last step
+                </button>
+              )}
+              {canRemove && (
+                <Button size="sm" variant="ghost" className="h-[24px] ml-auto text-red-500 hover:text-red-700 hover:bg-red-50 max-md:h-10 max-md:px-4" disabled={busy}
+                  onClick={() => { setRemoveReason(''); setFooterMsg(''); setConfirmRemove(true); }} title="Remove this DO from the Documentation tab only">
+                  Delete
+                </Button>
+              )}
+            </div>
+            {footerMsg && <div className="text-[11.5px] font-semibold text-g600 mt-1.5">{footerMsg}</div>}
           </div>
         )}
       </div>
 
       {confirmUndo && undoStep && (
-        <ConfirmDialog title={`Undo Step ${undoStep.def.no} ${undoStep.def.title}?`} confirmLabel="Yes, undo" busy={busy}
+        <ConfirmDialog title={`Undo Step ${undoStep.def.no} — ${undoStep.def.title} for DO ${d.doNumber}?`} confirmLabel="Yes, undo" busy={busy}
           onConfirm={doUndo} onCancel={() => setConfirmUndo(false)}>
           This Documentation step goes back to pending on DO {d.doNumber}{undoStep.row?.done_by ? ` (done by ${doerLabel(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
+        </ConfirmDialog>
+      )}
+      {confirmRemove && (
+        <ConfirmDialog title={`Remove DO ${d.doNumber} from Documentation?`} confirmLabel="Yes, remove" busy={busy}
+          onConfirm={doRemove} onCancel={() => setConfirmRemove(false)}>
+          <p>Outward and Dispatch are not affected.</p>
+          <textarea value={removeReason} onChange={e => setRemoveReason(e.target.value)} rows={2} placeholder="Reason (optional)"
+            className="mt-2 w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
+          {error && <p className="mt-1 text-[12px] font-semibold text-[#9A0000]">{error}</p>}
         </ConfirmDialog>
       )}
     </div>

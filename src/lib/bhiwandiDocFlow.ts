@@ -19,6 +19,7 @@ import { supabase } from './supabase';
 import { fetchAllRows } from './fetchAll';
 import { logActivity } from './activityLog';
 import { fmtIST } from './utils';
+import { ADMIN_EMAILS } from '../store';
 import {
   BHIWANDI_ACT_EMAILS, DUE_SOON_MS, S_LR, isSelfPickupDO, legacyLrDone,
   type BhiwandiDO, type GodownStepRow, type TimeState,
@@ -68,6 +69,11 @@ export const docStepDef = (n: number) => DOC_STEPS.find(s => s.no === n)!;
 export const canActDocStep = (email: string | null | undefined, stepNo: number) =>
   !!email && !!docStepDef(stepNo)?.actors.map(e => e.toLowerCase()).includes(email.trim().toLowerCase());
 export const DOC_LOCKED_TIP = 'Your login cannot update this Documentation step';
+/**
+ * Delete in the drawer (remove the DO from Documentation only) — admins only: ADMIN_EMAILS
+ * (store), the same list as public.is_ticket_admin(), which the DB trigger checks too.
+ */
+export const canRemoveFromDocs = (email: string | null | undefined) => !!email && ADMIN_EMAILS.includes(email.trim().toLowerCase());
 /** Today in India, YYYY-MM-DD (date fields can't be later). */
 export const todayIST = () => fmtIST(new Date(), 'yyyy-MM-dd');
 /** "21 Dec" for log lines / "21 Dec 26" for the drawer. */
@@ -94,6 +100,11 @@ export interface DocStepRow {
   received_by: string | null;     // Step 3
   received_date: string | null;   // Step 3, YYYY-MM-DD
   remark: string | null;
+  // 2026-12-21: Delete (admins) — set on the DO's Step 1 row. Counts only for the current
+  // documentation cycle (removed after the current LR upload), see removalOf.
+  removed_at?: string | null;
+  removed_by?: string | null;
+  removed_reason?: string | null;
   created_at?: string;
 }
 
@@ -116,6 +127,13 @@ export function lrStartOf(rows: Pick<GodownStepRow, 'step_no' | 'status' | 'done
 export function validDocRows(rows: DocStepRow[], lrAt: string, movementIds: string[]): DocStepRow[] {
   const from = Date.parse(lrAt);
   return rows.filter(r => r.status === 'done' && !!r.done_at && Date.parse(r.done_at) >= from
+    && (!movementIds.length || !r.stock_movement_id || movementIds.includes(r.stock_movement_id)));
+}
+
+/** The DO was removed from Documentation in THIS cycle (after its current LR upload) → that row, else undefined. */
+export function removalOf(rows: DocStepRow[], lrAt: string, movementIds: string[]): DocStepRow | undefined {
+  const from = Date.parse(lrAt);
+  return rows.find(r => !!r.removed_at && Date.parse(r.removed_at) >= from
     && (!movementIds.length || !r.stock_movement_id || movementIds.includes(r.stock_movement_id)));
 }
 
@@ -191,6 +209,8 @@ export function buildDocItems(dos: BhiwandiDO[], godownRows: GodownStepRow[], do
     if (isSelfPickupDO(d)) continue;
     const lr = lrStartOf(gBy.get(d.key) || []);
     if (!lr) continue;
+    // Removed from Documentation (Delete) in this cycle → not shown in any pill or count.
+    if (removalOf(dBy.get(d.key) || [], lr.at, d.movementIds)) continue;
     const valid = validDocRows(dBy.get(d.key) || [], lr.at, d.movementIds);
     const flow = deriveDocFlow(lr.at, valid);
     const done: DocItemBase['done'] = {};
@@ -245,7 +265,9 @@ async function fresh(d: BhiwandiDO): Promise<{ lr: LrStart; flow: DocFlow }> {
   if ((g.data || []).some((x: any) => x.removed_at)) throw new Error('This DO was removed from Bhiwandi. The list has been refreshed.');
   const lr = lrStartOf((g.data || []) as GodownStepRow[]);
   if (!lr) throw new Error(`Outward Step ${S_LR} (LR upload) of DO ${d.doNumber} is not done any more — it left Documentation. The list has been refreshed.`);
-  const valid = validDocRows((r.data || []) as DocStepRow[], lr.at, d.movementIds);
+  const all = (r.data || []) as DocStepRow[];
+  if (removalOf(all, lr.at, d.movementIds)) throw new Error(`DO ${d.doNumber} was removed from Documentation. The list has been refreshed.`);
+  const valid = validDocRows(all, lr.at, d.movementIds);
   return { lr, flow: deriveDocFlow(lr.at, valid) };
 }
 
@@ -351,4 +373,24 @@ export async function clearDocSteps(d: Pick<BhiwandiDO, 'key' | 'doNumber'>, why
     { in_documentation: true, ...(steps.length ? { doc_steps_done: steps.join(', ') } : {}) },
     { in_documentation: false, ...(steps.length ? { doc_steps_done: 'none' } : {}) });
   return steps.length;
+}
+
+/**
+ * Delete in the drawer (admins only): removes the DO from the Documentation tab ONLY —
+ * never the DO, stock_movements, the Outward steps, the LR file or the Dispatch entry.
+ * Soft delete: removed_* on the DO's Step 1 row (inserted as 'pending' if the DO had no
+ * row yet; an existing row keeps its status and data). A new LR upload (Outward Step 13
+ * undone and done again) starts a fresh cycle, so the DO comes back at Step 1.
+ */
+export async function removeFromDocumentation(d: BhiwandiDO, opts: { by: string; reason?: string }) {
+  if (!canRemoveFromDocs(opts.by)) throw new Error('Only admins can remove a DO from Documentation.');
+  await fresh(d);   // still in Documentation, not removed already (else a refresh message)
+  const reason = opts.reason?.trim() || null;
+  const { error } = await supabase.from('bhiwandi_doc_steps').upsert({
+    movement_key: d.key, stock_movement_id: d.movementId ?? null, do_number: d.doNumber, step_no: 1,
+    removed_at: new Date().toISOString(), removed_by: opts.by, removed_reason: reason,
+  }, { onConflict: 'movement_key,step_no' });
+  if (error) throw new Error(error.message);
+  void log(d, `Documentation — DO ${d.doNumber} removed by ${opts.by}`,
+    { in_documentation: true }, { in_documentation: false, ...(reason ? { reason } : {}) });
 }

@@ -3,7 +3,7 @@ import { RefreshCw, Search, X } from 'lucide-react';
 import { normalizeSearchText } from '../lib/utils';
 import { DONE_DAYS, stepLabel, type BhiwandiDO, type BhiwandiStepDef, type GodownStepRow } from '../lib/bhiwandiFlow';
 import {
-  DOC_STEPS, bulkCompleteDocStep, buildDocItems, docStepDef, docStepError, canActDocStep, completeDocStep, undoLastDocStep,
+  DOC_STEPS, bulkCompleteDocStep, buildDocItems, canRemoveFromDocs, docStepDef, docStepError, removeFromDocumentation, canActDocStep, completeDocStep, undoLastDocStep,
   type DocStepInput, type DocStepNo, type DocStepRow,
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
@@ -113,6 +113,14 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
     if (!openItem) return;
     await undoLastDocStep(openItem.d, stepNo, by);
   });
+  // Delete (admins): removes the DO from Documentation only; closes the drawer.
+  const onRemove = async (reason: string) => {
+    if (!openItem || !canRemoveFromDocs(email)) return false;
+    const d = openItem.d;
+    const ok = await run(() => removeFromDocumentation(d, { by, reason }));
+    if (ok) { setOpenKey(null); setPicked(p => { const n = new Set(p); n.delete(d.key); return n; }); }
+    return ok;
+  };
   const closeDrawer = useCallback(() => { setOpenKey(null); setActionError(''); }, []);
 
   const openBulk = (n: DocStepNo) => { setBulkForm(blankDocForm(n)); setBulkErr(''); setBulkStep(n); };
@@ -239,7 +247,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
 
       {openItem && (
         <BhiwandiDocDrawer item={openItem} now={now} roster={roster} email={email} busy={busy} error={actionError}
-          onComplete={onComplete} onUndo={onUndo} onClose={closeDrawer} />
+          canRemove={canRemoveFromDocs(email)} onComplete={onComplete} onUndo={onUndo} onRemove={onRemove} onClose={closeDrawer} />
       )}
 
       {bulkStep && (
