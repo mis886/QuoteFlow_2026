@@ -22,7 +22,9 @@ const STEP11_UNDO_ORDER_TEXT = 'The order is Delivered in Orders — it goes bac
 const STEP11_UNDO_SHORT_CLOSED_TEXT = 'The order is Short Closed in Orders — it goes back to Order Confirmed (its balance stays closed).';
 
 // max-md: ≈40px-tall pills that keep their width inside a sideways-scrolling row (phones only).
-const pillCls = (active: boolean) => `px-[11px] py-1 rounded-[3px] text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
+// 2026-12-21: desktop pills a bit tighter (11px text, 7px sides) so the status
+// + type pills + search fit one line on wider screens; phones keep their size.
+const pillCls = (active: boolean) => `px-[7px] py-1 rounded-[3px] text-[11px] font-medium max-md:px-[11px] cursor-pointer transition-colors whitespace-nowrap select-none max-md:py-[9px] max-md:text-[13px] max-md:shrink-0 ${active ? 'bg-white text-blk font-semibold shadow-[0_1px_3px_rgba(0,0,0,0.08)]' : 'text-g600 hover:text-blk'}`;
 
 
 // 'active' / 'delayed' / 'pending' pills were removed — an old ?pill= value falls back to All.
@@ -1020,7 +1022,7 @@ export function Dispatch() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2 px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap max-md:px-4">
+      <div className="flex items-center gap-2 lg:gap-1.5 px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap max-md:px-4">
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
           <div onClick={() => switchBoardFilter('all')} className={pillCls(boardFilter === 'all')}>All ({boardAllCount})</div>
           <div onClick={() => switchBoardFilter('hold')} className={pillCls(boardFilter === 'hold')}>On hold ({boardHoldCount})</div>
@@ -1029,7 +1031,7 @@ export function Dispatch() {
           <div onClick={() => switchBoardFilter('cancelled')} className={pillCls(boardFilter === 'cancelled')}>Cancelled Orders ({cancelledBase.length})</div>
           <div onClick={() => switchBoardFilter('closed')} className={pillCls(boardFilter === 'closed')}>Closed Orders ({closedBase.length})</div>
         </div>
-        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
+        <div className="w-px h-[18px] bg-g200 shrink-0 max-md:hidden"></div>
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:w-full max-md:overflow-x-auto">
           {/* 2026-12-21: "Both" → "All Types" (label only; key stays 'both', so ?type=both / no type still open it). */}
           <div onClick={() => setBoardType('both')} className={pillCls(boardType === 'both')}>All Types</div>
@@ -1049,8 +1051,9 @@ export function Dispatch() {
             <span className="w-[7px] h-[7px] rounded-full bg-[#B45309] shrink-0" /> Warehouse Transfer
           </div>
         </div>
-        <div className="w-px h-[18px] bg-g200 shrink-0 mx-1 max-md:hidden"></div>
-        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 min-w-[280px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:min-w-0 max-md:basis-full max-md:h-10">
+        <div className="w-px h-[18px] bg-g200 shrink-0 max-md:hidden"></div>
+        {/* 2026-12-21: search takes the rest of the line (min 130px); it drops below only when less is left. */}
+        <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-7 flex-1 min-w-[130px] transition-colors focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:min-w-0 max-md:basis-full max-md:h-10">
           <Search size={11} className="text-g400 shrink-0" />
           <input
             type="text"
@@ -1060,7 +1063,8 @@ export function Dispatch() {
             className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]"
           />
         </div>
-        <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap max-md:ml-0 max-md:flex-wrap max-md:text-[12px] max-md:gap-y-1">
+        {/* Legend: own line, right side, below the pills + search (desktop). */}
+        <div className="ml-auto flex items-center gap-3 text-[11px] text-g600 whitespace-nowrap md:basis-full md:justify-end max-md:ml-0 max-md:flex-wrap max-md:text-[12px] max-md:gap-y-1">
           <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#107E3E]" />On time</span>
           <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#E9730C]" />Due within 1h</span>
           <span className="inline-flex items-center gap-1"><span className="w-[7px] h-[7px] rounded-full bg-[#BB0000]" />Delayed</span>
