@@ -12,6 +12,8 @@ import { linkBhiwandiLr, loadDoLinkInfo, setBhiwandiLrNumber, unlinkBhiwandiLr, 
 import { BhiwandiTiles, TileCount, TileKey } from '../components/BhiwandiTiles';
 import { BhiwandiItem, BhiwandiList } from '../components/BhiwandiList';
 import { BhiwandiDrawer } from '../components/BhiwandiDrawer';
+import { BhiwandiDocView } from '../components/BhiwandiDocView';
+import { clearDocSteps, loadDocRows, type DocStepRow } from '../lib/bhiwandiDocFlow';
 
 // /bhiwandi — Bhiwandi godown outward steps per DO (see src/lib/bhiwandiFlow.ts).
 // Standalone: reads DOs from stock_movements, writes only godown_steps.
@@ -47,6 +49,15 @@ export function Bhiwandi() {
     setTile(null);
     setSearchParams(t === 'all' ? {} : { type: t }, { replace: true });
   };
+  // 2026-12-21: [ Outward | Documentation ] — Documentation kept in the URL as ?tab=docs.
+  const [tab, setTab] = useState<'outward' | 'docs'>(() => (searchParams.get('tab') === 'docs' ? 'docs' : 'outward'));
+  const pickTab = (t: 'outward' | 'docs') => {
+    setTab(t);
+    setOpenKey(null);
+    setSearchParams(t === 'docs' ? { tab: 'docs' } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
+  };
+  const [docRows, setDocRows] = useState<DocStepRow[]>([]);
+  const [docError, setDocError] = useState('');
   const [tile, setTile] = useState<TileKey | null>(null);
   const [search, setSearch] = useState('');
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -58,10 +69,16 @@ export function Bhiwandi() {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await loadBhiwandi();
+      // Documentation rows load next to the Outward ones; a failure there only shows on the Documentation tab.
+      const [res, doc] = await Promise.all([
+        loadBhiwandi(),
+        loadDocRows().then(r => ({ r, err: '' }), (e: any) => ({ r: null, err: e?.message || 'Could not load Documentation.' })),
+      ]);
       setDos(res.dos);
       setRows(res.rows);
       setLoadError('');
+      if (doc.r) setDocRows(doc.r);
+      setDocError(doc.err);
       // 2026-12-19: SO no. / invoice / LR columns — batched, after the list itself
       // (the list shows straight away; a failure here only leaves those columns "—").
       const seq = ++linkSeq.current;
@@ -200,11 +217,15 @@ export function Bhiwandi() {
       if (!openItem || !canAct) return;
       const { clearedLr } = await undoLastStep(openItem.d, stepNo);
       if (!clearedLr) return;
+      // 2026-12-21: the DO leaves Documentation — its doc steps go back to pending (History Log
+      // line). If this fails, Documentation still ignores steps done before the next LR upload.
+      try { await clearDocSteps(openItem.d, `Outward Step ${stepNo} undone`); }
+      catch (e: any) { linkWarning = `Undo saved — but its Documentation steps could not be cleared (${e?.message || 'check your connection'}).`; }
       try {
         const res = await unlinkBhiwandiLr(openItem.d, `Undo Step ${stepNo} in Bhiwandi`);
-        if (res.afterDocsSent) linkWarning = 'LR removed after documents were sent — Dispatch steps were not changed. Tell the office.';
+        if (res.afterDocsSent) linkWarning = [linkWarning, 'LR removed after documents were sent — Dispatch steps were not changed. Tell the office.'].filter(Boolean).join(' ');
       } catch (e: any) {
-        linkWarning = `Undo saved — but the LR could not be taken off Dispatch (${e?.message || 'check your connection'}). It is finished when the office opens the Dispatch entry.`;
+        linkWarning = `${linkWarning ? `${linkWarning} ` : ''}Undo saved — but the LR could not be taken off Dispatch (${e?.message || 'check your connection'}). It is finished when the office opens the Dispatch entry.`;
       }
     });
     if (ok && linkWarning) setActionError(linkWarning);
@@ -231,15 +252,22 @@ export function Bhiwandi() {
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Godown</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">Bhiwandi</h1>
-            <p className="text-xs text-g500 mt-1 font-light">Outward steps for every emailed DO (all warehouses except Wada).</p>
+            <p className="text-xs text-g500 mt-1 font-light">{tab === 'docs'
+              ? 'LR hard copy from the godown to the main office — every DO whose Outward Step 13 (LR upload) is done.'
+              : 'Outward steps for every emailed DO (all warehouses except Wada).'}</p>
           </div>
           <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
-            <div className={pillCls(true)}>Outward</div>
+            <div onClick={() => pickTab('outward')} className={pillCls(tab === 'outward')}>Outward</div>
+            <div onClick={() => pickTab('docs')} className={pillCls(tab === 'docs')}>Documentation</div>
             <div className="px-3 py-[5px] text-[11.5px] text-g400 cursor-not-allowed whitespace-nowrap" title="Coming later">Inward (later)</div>
           </div>
         </div>
       </div>
 
+      {tab === 'docs' ? (
+        <BhiwandiDocView dos={dos} rows={rows} docRows={docRows} docError={loadError || docError} linkInfo={linkInfo} now={now}
+          loading={loading} email={email} roster={data.roster} onReload={reload} />
+      ) : (<>
       <div className="flex items-center gap-2 px-4 md:px-6 py-2.5 mt-4 bg-white border-b border-g200 flex-wrap">
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
           <div onClick={() => pickType('all')} className={pillCls(typeTab === 'all')}>All ({typeCount('all')})</div>
@@ -292,6 +320,7 @@ export function Bhiwandi() {
         <BhiwandiDrawer item={openItem} now={now} roster={data.roster} canAct={canAct} canDelete={canDelete} busy={busy} error={actionError}
           onComplete={onComplete} onStockAvailable={onStockAvailable} onUndo={onUndo} onRemove={onRemove} onSaveLrNumber={onSaveLrNumber} onClose={closeDrawer} />
       )}
+      </>)}
     </div>
   );
 }
