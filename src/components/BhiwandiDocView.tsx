@@ -3,14 +3,14 @@ import { RefreshCw, Search, X } from 'lucide-react';
 import { normalizeSearchText } from '../lib/utils';
 import { DONE_DAYS, stepLabel, type BhiwandiDO, type BhiwandiStepDef, type GodownStepRow } from '../lib/bhiwandiFlow';
 import {
-  DOC_STEPS, bulkMarkSent, buildDocItems, canActDocStep, completeDocStep, undoLastDocStep,
+  DOC_STEPS, bulkCompleteDocStep, buildDocItems, docStepDef, docStepError, canActDocStep, completeDocStep, undoLastDocStep,
   type DocStepInput, type DocStepNo, type DocStepRow,
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import type { TeamMember } from '../lib/types';
 import { BhiwandiTiles, type TileCount, type TileKey } from './BhiwandiTiles';
 import { InvoiceValue, LrValue } from './BhiwandiList';
-import { BhiwandiDocDrawer, DocTimeBar, SendForm, todayIST, type DocItem } from './BhiwandiDocDrawer';
+import { BhiwandiDocDrawer, DocStepForm, DocTimeBar, blankDocForm, type DocItem } from './BhiwandiDocDrawer';
 
 // Bhiwandi → Documentation tab (2026-12-21): LR hard copy from the godown to the
 // main office. Same look as Outward: pills, step tiles, list, row-click drawer.
@@ -44,7 +44,8 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [bulkOpen, setBulkOpen] = useState(false);
+  // Which step's bulk form is open (Step 1 "Mark sent" / Step 2 "Sent through"), or null.
+  const [bulkStep, setBulkStep] = useState<DocStepNo | null>(null);
   const [bulkForm, setBulkForm] = useState<DocStepInput>({});
   const [bulkErr, setBulkErr] = useState('');
 
@@ -57,7 +58,8 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
     ? it.flow.state === 'done' && (!it.flow.doneAt || Date.parse(it.flow.doneAt) >= doneCutoff)
     : it.flow.state === 'open' && (p === 'all' || it.flow.current === p);
   const q = normalizeSearchText(search.trim());
-  const searched = items.filter(it => !q || [it.d.doNumber, it.d.party, it.link?.soNumber, it.lr.lrNumber, it.sent?.docket_no, it.sent?.courier_name, it.link?.invoiceNumber]
+  const searched = items.filter(it => !q || [it.d.doNumber, it.d.party, it.link?.soNumber, it.lr.lrNumber, it.link?.invoiceNumber,
+    it.done[2]?.courier_name, it.done[2]?.docket_no, it.done[2]?.porter_name, it.done[2]?.hand_person, it.done[2]?.other_details, it.done[3]?.received_by]
     .some(v => normalizeSearchText(v || '').includes(q)));
   const pillCount = (p: Pill) => searched.filter(it => inPill(it, p)).length;
 
@@ -75,11 +77,15 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
     ? (b.flow.doneAt || '').localeCompare(a.flow.doneAt || '')
     : Number(a.d.deleted) - Number(b.d.deleted) || TIME_RANK[a.time] - TIME_RANK[b.time] || (a.flow.plannedAt || '').localeCompare(b.flow.plannedAt || ''));
 
-  // Bulk "Mark sent": only DOs at Step 1 that this login can do.
-  const canBulk = canActDocStep(email, 1);
-  const tickable = (it: DocItem) => canBulk && !it.d.deleted && it.flow.state === 'open' && it.flow.current === 1;
+  // Bulk: DOs at a step that has a bulkButton (Step 1 "Mark sent", Step 2 "Sent through")
+  // and that this login can do. Ticked DOs are grouped by their step — one button per step.
+  const BULK_STEPS = DOC_STEPS.filter(s => s.bulkButton).map(s => s.no);
+  const tickable = (it: DocItem) => !it.d.deleted && it.flow.state === 'open' && !!it.flow.current
+    && BULK_STEPS.includes(it.flow.current) && canActDocStep(email, it.flow.current);
   const tickableShown = shown.filter(tickable);
   const pickedItems = items.filter(it => picked.has(it.d.key) && tickable(it));
+  const pickedAt = (n: DocStepNo) => pickedItems.filter(it => it.flow.current === n);
+  const bulkItems = bulkStep ? pickedAt(bulkStep) : [];
   const allTicked = tickableShown.length > 0 && tickableShown.every(it => picked.has(it.d.key));
   const toggle = (k: string) => setPicked(p => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const toggleAll = () => setPicked(p => {
@@ -109,25 +115,29 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
   });
   const closeDrawer = useCallback(() => { setOpenKey(null); setActionError(''); }, []);
 
-  const openBulk = () => { setBulkForm({ sentDate: todayIST() }); setBulkErr(''); setBulkOpen(true); };
+  const openBulk = (n: DocStepNo) => { setBulkForm(blankDocForm(n)); setBulkErr(''); setBulkStep(n); };
   const saveBulk = async () => {
+    if (!bulkStep) return;
+    const e = docStepError(bulkStep, bulkForm);
+    if (e) { setBulkErr(e); return; }
     setBulkErr('');
     setBusy(true);
+    const those = bulkItems;
     try {
-      const res = await bulkMarkSent(pickedItems.map(it => it.d), { ...bulkForm, by });
+      const res = await bulkCompleteDocStep(those.map(it => it.d), bulkStep, { ...bulkForm, by });
       await onReload();
       // Failed DOs stay ticked (and listed in the form), so they can be tried again.
       const failed = new Set(res.failed.map(f => f.doNumber));
-      setPicked(new Set(pickedItems.filter(it => failed.has(it.d.doNumber)).map(it => it.d.key)));
+      setPicked(p => { const n = new Set(p); for (const it of those) if (!failed.has(it.d.doNumber)) n.delete(it.d.key); return n; });
       if (res.failed.length) setBulkErr(`${res.ok.length} saved. Not saved: ${res.failed.map(f => `${f.doNumber} (${f.message})`).join('; ')}`);
-      else setBulkOpen(false);
+      else setBulkStep(null);
     } catch (e: any) {
       setBulkErr(e?.message || 'Could not save — check your connection.');
     } finally { setBusy(false); }
   };
 
   const pills: { key: Pill; label: string }[] = [
-    { key: 'all', label: 'All' }, ...DOC_STEPS.map(s => ({ key: s.no as Pill, label: `Step ${s.no}` })), { key: 'done', label: 'Done' },
+    { key: 'all', label: 'All' }, ...DOC_STEPS.map(s => ({ key: s.no as Pill, label: `Step ${s.no} ${s.short}` })), { key: 'done', label: 'Done' },
   ];
 
   return (
@@ -165,9 +175,11 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
           onSelect={k => setPill(k === null ? 'all' : (k as Pill))} />
         {pickedItems.length > 0 && (
           <div className="flex items-center gap-2 flex-wrap bg-[#F2F7FD] border border-[#BFD7F0] rounded-[6px] px-3 py-2 text-[12px] text-blk">
-            <b>{pickedItems.length}</b> DO{pickedItems.length === 1 ? '' : 's'} ticked at Step 1
-            <button type="button" onClick={openBulk} disabled={busy}
-              className="text-[12px] font-semibold rounded-[5px] px-3 py-[6px] bg-blk text-white hover:bg-dark disabled:opacity-50 max-md:py-[10px]">Mark sent ({pickedItems.length})</button>
+            <b>{pickedItems.length}</b> DO{pickedItems.length === 1 ? '' : 's'} ticked
+            {BULK_STEPS.filter(n => pickedAt(n).length > 0).map(n => (
+              <button key={n} type="button" onClick={() => openBulk(n)} disabled={busy} title={`Step ${n} ${docStepDef(n).title} — the ticked DOs at Step ${n}`}
+                className="text-[12px] font-semibold rounded-[5px] px-3 py-[6px] bg-blk text-white hover:bg-dark disabled:opacity-50 max-md:py-[10px]">{docStepDef(n).bulkButton} ({pickedAt(n).length})</button>
+            ))}
             <button type="button" onClick={() => setPicked(new Set())} className="text-[12px] text-g600 hover:text-blk px-1">Clear</button>
           </div>
         )}
@@ -176,7 +188,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
           : (
             <div className="thick-scroll flex-1 min-h-0 bg-white border border-g200 rounded-[6px] overflow-auto max-md:overflow-visible max-md:flex-none">
               <div className={`hidden ${GRID} sticky top-0 z-[1] px-3 py-[9px] bg-g100 border-b border-g200 font-mono text-[9.5px] font-bold tracking-[1.5px] uppercase text-g500`}>
-                <div>{tickableShown.length > 0 && <input type="checkbox" checked={allTicked} onChange={toggleAll} title="Tick all Step 1 DOs shown" className="w-[14px] h-[14px] accent-[#BB0000] cursor-pointer" />}</div>
+                <div>{tickableShown.length > 0 && <input type="checkbox" checked={allTicked} onChange={toggleAll} title="Tick all Step 1 / Step 2 DOs shown" className="w-[14px] h-[14px] accent-[#BB0000] cursor-pointer" />}</div>
                 <div>LR No</div><div>Party Name</div><div>Invoice No</div><div>Transporter</div><div>Current step</div><div>Time</div>
               </div>
               {shown.length === 0 && <div className="text-center text-[12px] text-g400 py-12">No DOs here. DOs come in once Outward Step 13 (LR upload) is done.</div>}
@@ -192,8 +204,8 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
                       {canTick && (
                         <label className="inline-flex items-center gap-2 text-[12px] text-g600 cursor-pointer max-md:py-1">
                           <input type="checkbox" checked={picked.has(d.key)} onChange={() => toggle(d.key)} onKeyDown={e => e.stopPropagation()}
-                            className="w-[14px] h-[14px] accent-[#BB0000] cursor-pointer max-md:w-5 max-md:h-5" aria-label={`Tick DO ${d.doNumber} for Mark sent`} />
-                          <span className="md:hidden">Tick for Mark sent</span>
+                            className="w-[14px] h-[14px] accent-[#BB0000] cursor-pointer max-md:w-5 max-md:h-5" aria-label={`Tick DO ${d.doNumber} for ${docStepDef(flow.current!).bulkButton}`} />
+                          <span className="md:hidden">Tick for {docStepDef(flow.current!).bulkButton}</span>
                         </label>
                       )}
                     </div>
@@ -230,24 +242,24 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
           onComplete={onComplete} onUndo={onUndo} onClose={closeDrawer} />
       )}
 
-      {bulkOpen && (
+      {bulkStep && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/30" onClick={() => !busy && setBulkOpen(false)} />
+          <div className="absolute inset-0 bg-black/30" onClick={() => !busy && setBulkStep(null)} />
           <div className="relative w-full max-w-[440px] bg-white rounded-[8px] shadow-xl p-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3 mb-2">
               <div>
-                <div className="font-mono text-[9px] font-bold tracking-[2px] uppercase text-red-mrt">Documentation · Step 1</div>
-                <div className="font-serif text-[18px] text-blk leading-tight">Mark sent — {pickedItems.length} DO{pickedItems.length === 1 ? '' : 's'}</div>
+                <div className="font-mono text-[9px] font-bold tracking-[2px] uppercase text-red-mrt">Documentation · Step {bulkStep} {docStepDef(bulkStep).title}</div>
+                <div className="font-serif text-[18px] text-blk leading-tight">{docStepDef(bulkStep).bulkButton} — {bulkItems.length} DO{bulkItems.length === 1 ? '' : 's'}</div>
               </div>
-              <button type="button" onClick={() => setBulkOpen(false)} disabled={busy} aria-label="Close" className="p-1 text-g400 hover:text-blk"><X size={18} /></button>
+              <button type="button" onClick={() => setBulkStep(null)} disabled={busy} aria-label="Close" className="p-1 text-g400 hover:text-blk"><X size={18} /></button>
             </div>
-            <div className="text-[11.5px] text-g600 mb-3 break-words">{pickedItems.map(it => it.d.doNumber).join(', ')}</div>
-            <SendForm value={bulkForm} onChange={v => { setBulkForm(v); setBulkErr(''); }} disabled={busy} />
+            <div className="text-[11.5px] text-g600 mb-3 break-words">{bulkItems.map(it => it.d.doNumber).join(', ')}</div>
+            <DocStepForm stepNo={bulkStep} value={bulkForm} onChange={v => { setBulkForm(v); setBulkErr(''); }} disabled={busy} />
             {bulkErr && <div className="mt-2 text-[12px] font-semibold text-[#9A0000]">{bulkErr}</div>}
             <div className="flex justify-end gap-2 mt-4">
-              <button type="button" onClick={() => setBulkOpen(false)} disabled={busy} className="text-[12.5px] font-semibold rounded-[5px] px-3 py-[8px] border border-g300 hover:bg-g100 disabled:opacity-50">Cancel</button>
-              <button type="button" onClick={() => void saveBulk()} disabled={busy || pickedItems.length === 0}
-                className="text-[12.5px] font-semibold rounded-[5px] px-3 py-[8px] bg-blk text-white hover:bg-dark disabled:opacity-50">{busy ? 'Saving…' : `Mark sent (${pickedItems.length})`}</button>
+              <button type="button" onClick={() => setBulkStep(null)} disabled={busy} className="text-[12.5px] font-semibold rounded-[5px] px-3 py-[8px] border border-g300 hover:bg-g100 disabled:opacity-50">Cancel</button>
+              <button type="button" onClick={() => void saveBulk()} disabled={busy || bulkItems.length === 0}
+                className="text-[12.5px] font-semibold rounded-[5px] px-3 py-[8px] bg-blk text-white hover:bg-dark disabled:opacity-50">{busy ? 'Saving…' : `${docStepDef(bulkStep).bulkButton} (${bulkItems.length})`}</button>
             </div>
           </div>
         </div>

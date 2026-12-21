@@ -18,6 +18,7 @@
 import { supabase } from './supabase';
 import { fetchAllRows } from './fetchAll';
 import { logActivity } from './activityLog';
+import { fmtIST } from './utils';
 import {
   BHIWANDI_ACT_EMAILS, DUE_SOON_MS, S_LR, isSelfPickupDO, legacyLrDone,
   type BhiwandiDO, type GodownStepRow, type TimeState,
@@ -25,43 +26,53 @@ import {
 
 // ── The steps — ONE place to change names, who can act, TATs and fields ─────
 export type DocStepNo = 1 | 2 | 3;
-/** Inputs a step asks for. sent_by / courier_name / docket_no / sent_date = Step 1's send form. */
-export type DocField = 'sent_by' | 'courier_name' | 'docket_no' | 'sent_date' | 'remark';
+/** Inputs a step asks for (the drawer / bulk forms show them by step, DocStepForm). */
+export type DocField = 'sent_date' | 'medium' | 'courier_name' | 'docket_no' | 'porter_name' | 'other_details' | 'hand_person' | 'received_by' | 'received_date';
 export interface DocStepDef {
   no: DocStepNo;
   title: string;
-  /** Tile / list short name. */
+  /** Pill / tile name: "Step N <short>". */
   short: string;
   /** Logins (lower-case emails) that can click this step and undo it. */
   actors: string[];
-  /** Turnaround from the previous step's done time (Step 1: from the Outward LR upload). */
+  /** Turnaround from the previous step's done time (Step 1: from the Outward LR upload, or go-live). */
   tatHours: number;
   fields: DocField[];
   /** The step's button. */
   button: string;
-  /** History Log wording: "Documentation Step N — <logText> for DO X". */
-  logText: string;
+  /** Bulk button for this step (tick several DOs, one form) — only steps that have one. */
+  bulkButton?: string;
 }
-// 2026-12-21 (user): placeholders — every Bhiwandi act login (incl. bhiwandi@) can do
-// every step for now; the user assigns each step later by changing `actors` here.
+// 2026-12-21 (user): the real steps. Every Bhiwandi act login (incl. bhiwandi@) can do
+// every step for now; assign a step to fewer logins by changing its `actors` here.
 const EVERYONE = BHIWANDI_ACT_EMAILS;
 export const DOC_STEPS: DocStepDef[] = [
-  { no: 1, title: 'Send LR hard copy to office', short: 'Send to office', actors: EVERYONE, tatHours: 24,
-    fields: ['sent_by', 'courier_name', 'docket_no', 'sent_date'], button: 'Mark sent', logText: 'LR hard copy sent' },
-  { no: 2, title: 'Received at office', short: 'Received', actors: EVERYONE, tatHours: 48,
-    fields: [], button: 'Received', logText: 'LR hard copy received at office' },
-  { no: 3, title: 'Filed / handed over', short: 'Filed', actors: EVERYONE, tatHours: 24,
-    fields: ['remark'], button: 'Done', logText: 'LR hard copy filed / handed over' },
+  { no: 1, title: 'Hard copy sent to office', short: 'Sent', actors: EVERYONE, tatHours: 24,
+    fields: ['sent_date'], button: 'Done', bulkButton: 'Mark sent' },
+  { no: 2, title: 'Sent through', short: 'Sent through', actors: EVERYONE, tatHours: 24,
+    fields: ['medium', 'courier_name', 'docket_no', 'porter_name', 'other_details', 'hand_person'], button: 'Done', bulkButton: 'Sent through' },
+  { no: 3, title: 'LR original received', short: 'Received', actors: EVERYONE, tatHours: 48,
+    fields: ['received_by', 'received_date'], button: 'Done' },
 ];
+/** Step 2 "In hand" — who carried it. Add names here. */
+export const DOC_HAND_PERSONS = ['Pradeep Waghare'];
+/** Step 3 "Received by" (Mumbai office). Add names here. */
+export const DOC_RECEIVERS = ['Samata'];
+export type DocMedium = 'courier' | 'porter' | 'other' | 'in_hand';
+export const DOC_MEDIUMS: { key: DocMedium; label: string }[] = [
+  { key: 'courier', label: 'Courier' }, { key: 'porter', label: 'Porter' }, { key: 'other', label: 'Other' }, { key: 'in_hand', label: 'In hand' },
+];
+export const mediumLabel = (m?: string | null) => DOC_MEDIUMS.find(x => x.key === m)?.label ?? '';
+
 export const docStepDef = (n: number) => DOC_STEPS.find(s => s.no === n)!;
 export const canActDocStep = (email: string | null | undefined, stepNo: number) =>
   !!email && !!docStepDef(stepNo)?.actors.map(e => e.toLowerCase()).includes(email.trim().toLowerCase());
-/** Any doc step at all (shows the tick boxes / buttons). */
-export const canActDocs = (email: string | null | undefined) => DOC_STEPS.some(s => canActDocStep(email, s.no));
 export const DOC_LOCKED_TIP = 'Your login cannot update this Documentation step';
-
-export const SENT_BY_LABEL: Record<SentBy, string> = { courier: 'Courier', hand: 'Hand' };
-export type SentBy = 'courier' | 'hand';
+/** Today in India, YYYY-MM-DD (date fields can't be later). */
+export const todayIST = () => fmtIST(new Date(), 'yyyy-MM-dd');
+/** "21 Dec" for log lines / "21 Dec 26" for the drawer. */
+export const fmtDocDate = (ymd?: string | null, withYear = false) =>
+  ymd ? fmtIST(new Date(`${ymd}T12:00:00+05:30`), withYear ? 'd MMM yy' : 'd MMM') : '—';
 
 // ── Rows ────────────────────────────────────────────────────────────────────
 export interface DocStepRow {
@@ -73,10 +84,15 @@ export interface DocStepRow {
   status: 'pending' | 'done';
   done_at: string | null;
   done_by: string | null;
-  sent_by: SentBy | null;
-  courier_name: string | null;
-  docket_no: string | null;
-  sent_date: string | null;       // YYYY-MM-DD
+  sent_date: string | null;       // Step 1, YYYY-MM-DD
+  medium: DocMedium | null;       // Step 2
+  courier_name: string | null;    // Step 2 Courier
+  docket_no: string | null;       // Step 2 Courier (optional)
+  porter_name: string | null;     // Step 2 Porter (optional)
+  other_details: string | null;   // Step 2 Other
+  hand_person: string | null;     // Step 2 In hand
+  received_by: string | null;     // Step 3
+  received_date: string | null;   // Step 3, YYYY-MM-DD
   remark: string | null;
   created_at?: string;
 }
@@ -150,14 +166,20 @@ export function docTimeState(flow: DocFlow, now: number): TimeState {
 /** The step "Undo last step" takes back: the last done one. */
 export const lastDocUndoStep = (flow: DocFlow) => [...flow.steps].reverse().find(s => s.state === 'done');
 
-/** Step 1's send details for the list: "DTDC · 12345", "By hand", or ''. */
-export function courierText(r?: DocStepRow | null): string {
-  if (!r?.sent_by) return '';
-  if (r.sent_by === 'hand') return 'By hand';
-  return [r.courier_name?.trim(), r.docket_no?.trim()].filter(Boolean).join(' · ');
+/** Step 2 in words: "Courier DTDC · Docket 123", "Porter Ramesh", "Other — by bus", "In hand — Pradeep Waghare", or ''. */
+export function sentThroughText(r?: Pick<DocStepRow, 'medium' | 'courier_name' | 'docket_no' | 'porter_name' | 'other_details' | 'hand_person'> | null): string {
+  if (!r?.medium) return '';
+  switch (r.medium) {
+    case 'courier': return [`Courier ${r.courier_name?.trim() || ''}`.trim(), r.docket_no?.trim() ? `Docket ${r.docket_no.trim()}` : ''].filter(Boolean).join(' · ');
+    case 'porter': return r.porter_name?.trim() ? `Porter ${r.porter_name.trim()}` : 'Porter';
+    case 'other': return `Other — ${r.other_details?.trim() || ''}`;
+    case 'in_hand': return `In hand — ${r.hand_person?.trim() || ''}`;
+  }
+  return '';
 }
 
-export interface DocItemBase { d: BhiwandiDO; lr: LrStart; flow: DocFlow; time: TimeState; sent?: DocStepRow }
+/** Done rows of this round, by step (1 = sent date, 2 = sent through, 3 = received). */
+export interface DocItemBase { d: BhiwandiDO; lr: LrStart; flow: DocFlow; time: TimeState; done: Partial<Record<DocStepNo, DocStepRow>> }
 /** Every DO that is in Documentation, with its flow. */
 export function buildDocItems(dos: BhiwandiDO[], godownRows: GodownStepRow[], docRows: DocStepRow[], now: number): DocItemBase[] {
   const gBy = new Map<string, GodownStepRow[]>();
@@ -171,26 +193,49 @@ export function buildDocItems(dos: BhiwandiDO[], godownRows: GodownStepRow[], do
     if (!lr) continue;
     const valid = validDocRows(dBy.get(d.key) || [], lr.at, d.movementIds);
     const flow = deriveDocFlow(lr.at, valid);
-    out.push({ d, lr, flow, time: docTimeState(flow, now), sent: valid.find(r => r.step_no === 1) });
+    const done: DocItemBase['done'] = {};
+    for (const s of flow.steps) if (s.state === 'done' && s.row) done[s.def.no] = s.row;
+    out.push({ d, lr, flow, time: docTimeState(flow, now), done });
   }
   return out;
 }
 
 // ── Writing ─────────────────────────────────────────────────────────────────
 const STALE_MSG = 'Someone else just updated this DO. The list has been refreshed — please check and try again.';
-export interface DocStepInput { sentBy?: SentBy; courierName?: string; docketNo?: string; sentDate?: string; remark?: string }
+export interface DocStepInput {
+  sentDate?: string;                                   // Step 1
+  medium?: DocMedium; courierName?: string; docketNo?: string; porterName?: string; otherDetails?: string; handPerson?: string;   // Step 2
+  receivedBy?: string; receivedDate?: string;          // Step 3
+}
+const isYmd = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
-/** Step 1 form rules (drawer + bulk). '' = fine, else the message to show. */
-export function sendFormError(i: DocStepInput): string {
-  if (i.sentBy !== 'courier' && i.sentBy !== 'hand') return 'Choose how it was sent: Courier or Hand.';
-  if (i.sentBy === 'courier' && !i.courierName?.trim()) return 'Enter the courier name.';
-  if (i.sentBy === 'courier' && !i.docketNo?.trim()) return 'Enter the docket number.';
-  if (!i.sentDate || !/^\d{4}-\d{2}-\d{2}$/.test(i.sentDate)) return 'Enter the sent date.';
+/**
+ * A step's form rules (drawer + bulk). '' = fine, else the message to show.
+ * sentDate = Step 1's sent date (Step 3's received date can't be before it).
+ */
+export function docStepError(stepNo: number, i: DocStepInput, sentDate?: string | null): string {
+  const today = todayIST();
+  if (stepNo === 1) {
+    if (!isYmd(i.sentDate)) return 'Enter the sent date.';
+    if (i.sentDate! > today) return 'The sent date can’t be in the future.';
+  }
+  if (stepNo === 2) {
+    if (!DOC_MEDIUMS.some(m => m.key === i.medium)) return 'Choose the medium: Courier, Porter, Other or In hand.';
+    if (i.medium === 'courier' && !i.courierName?.trim()) return 'Enter the courier name.';
+    if (i.medium === 'other' && !i.otherDetails?.trim()) return 'Enter the details.';
+    if (i.medium === 'in_hand' && !DOC_HAND_PERSONS.includes(i.handPerson || '')) return 'Choose the person who carried it.';
+  }
+  if (stepNo === 3) {
+    if (!DOC_RECEIVERS.includes(i.receivedBy || '')) return 'Choose who received it.';
+    if (!isYmd(i.receivedDate)) return 'Enter the received date.';
+    if (i.receivedDate! > today) return 'The received date can’t be in the future.';
+    if (sentDate && i.receivedDate! < sentDate) return `The received date can’t be before the sent date (${fmtDocDate(sentDate, true)}).`;
+  }
   return '';
 }
 
 /** Fresh state of one DO from the DB (LR upload + its valid doc rows). */
-async function fresh(d: BhiwandiDO): Promise<{ lr: LrStart; flow: DocFlow; valid: DocStepRow[]; all: DocStepRow[] }> {
+async function fresh(d: BhiwandiDO): Promise<{ lr: LrStart; flow: DocFlow }> {
   const [g, r] = await Promise.all([
     supabase.from('godown_steps').select('step_no, status, done_at, file_path, lr_number, removed_at').eq('movement_key', d.key),
     supabase.from('bhiwandi_doc_steps').select('*').eq('movement_key', d.key),
@@ -200,60 +245,82 @@ async function fresh(d: BhiwandiDO): Promise<{ lr: LrStart; flow: DocFlow; valid
   if ((g.data || []).some((x: any) => x.removed_at)) throw new Error('This DO was removed from Bhiwandi. The list has been refreshed.');
   const lr = lrStartOf((g.data || []) as GodownStepRow[]);
   if (!lr) throw new Error(`Outward Step ${S_LR} (LR upload) of DO ${d.doNumber} is not done any more — it left Documentation. The list has been refreshed.`);
-  const all = (r.data || []) as DocStepRow[];
-  const valid = validDocRows(all, lr.at, d.movementIds);
-  return { lr, flow: deriveDocFlow(lr.at, valid), valid, all };
+  const valid = validDocRows((r.data || []) as DocStepRow[], lr.at, d.movementIds);
+  return { lr, flow: deriveDocFlow(lr.at, valid) };
 }
 
 const log = (d: BhiwandiDO, label: string, before: Record<string, any>, after: Record<string, any>) =>
   logActivity({ module: 'godown_steps', recordId: d.doNumber, recordLabel: label, action: 'update', before, after });
 
-/** Detail in brackets for the Step 1 log line: "(DTDC, docket 12345)" / "(by hand)". */
-const sentDetail = (i: DocStepInput) => i.sentBy === 'hand' ? ' (by hand)' : ` (${i.courierName!.trim()}, docket ${i.docketNo!.trim()})`;
+/** Every data column, empty — a step writes only its own. */
+const EMPTY_DATA = {
+  sent_date: null, medium: null, courier_name: null, docket_no: null, porter_name: null, other_details: null,
+  hand_person: null, received_by: null, received_date: null, remark: null,
+} as const;
+/** The step's own columns from the form (trimmed; optional ones null when empty). */
+function stepData(stepNo: DocStepNo, i: DocStepInput): Partial<DocStepRow> {
+  const t = (s?: string) => s?.trim() || null;
+  if (stepNo === 1) return { sent_date: i.sentDate! };
+  if (stepNo === 2) return {
+    medium: i.medium!,
+    courier_name: i.medium === 'courier' ? t(i.courierName) : null,
+    docket_no: i.medium === 'courier' ? t(i.docketNo) : null,
+    porter_name: i.medium === 'porter' ? t(i.porterName) : null,
+    other_details: i.medium === 'other' ? t(i.otherDetails) : null,
+    hand_person: i.medium === 'in_hand' ? t(i.handPerson) : null,
+  };
+  return { received_by: t(i.receivedBy), received_date: i.receivedDate! };
+}
+/** History Log wording after "Documentation Step N — " (user's examples). */
+function logText(stepNo: number, r: Partial<DocStepRow>): string {
+  if (stepNo === 1) return `LR hard copy sent to office on ${fmtDocDate(r.sent_date)}`;
+  if (stepNo === 2) {
+    const m = mediumLabel(r.medium);
+    const detail = r.medium === 'courier' ? [r.courier_name, r.docket_no ? `docket ${r.docket_no}` : ''].filter(Boolean).join(', ')
+      : r.medium === 'porter' ? r.porter_name || '' : r.medium === 'other' ? r.other_details || '' : r.hand_person || '';
+    return `sent through ${m}${detail ? ` (${detail})` : ''}`;
+  }
+  return `LR original received by ${r.received_by} on ${fmtDocDate(r.received_date)}`;
+}
+/** The step's entries for the History Log before/after (only filled ones). */
+const logFields = (r: Partial<DocStepRow>) => Object.fromEntries(
+  (['sent_date', 'medium', 'courier_name', 'docket_no', 'porter_name', 'other_details', 'hand_person', 'received_by', 'received_date'] as const)
+    .filter(k => r[k]).map(k => [k, k === 'medium' ? mediumLabel(r[k]) : r[k]]));
 
 /** One click on the DO's current Documentation step. Re-reads the DO first. */
 export async function completeDocStep(d: BhiwandiDO, stepNo: DocStepNo, input: DocStepInput & { by: string }) {
   if (!canActDocStep(input.by, stepNo)) throw new Error(DOC_LOCKED_TIP);
   if (d.deleted) throw new Error('This DO was deleted from Stock Movements.');
-  if (stepNo === 1) { const e = sendFormError(input); if (e) throw new Error(e); }
+  const pre = docStepError(stepNo, input);
+  if (pre) throw new Error(pre);
   const { flow } = await fresh(d);
   if (flow.current !== stepNo) throw new Error(STALE_MSG);
-  const step1 = stepNo === 1;
-  const courier = step1 && input.sentBy === 'courier';
-  const row: Omit<DocStepRow, 'id' | 'created_at'> = {
+  if (stepNo === 3) { const e = docStepError(3, input, flow.steps[0].row?.sent_date); if (e) throw new Error(e); }
+  const data = stepData(stepNo, input);
+  const row = {
     movement_key: d.key, stock_movement_id: d.movementId ?? null, do_number: d.doNumber, step_no: stepNo,
-    status: 'done', done_at: new Date().toISOString(), done_by: input.by,
-    sent_by: step1 ? input.sentBy! : null,
-    courier_name: courier ? input.courierName!.trim() : null,
-    docket_no: courier ? input.docketNo!.trim() : null,
-    sent_date: step1 ? input.sentDate! : null,
-    remark: input.remark?.trim() || null,
+    status: 'done' as const, done_at: new Date().toISOString(), done_by: input.by, ...EMPTY_DATA, ...data,
   };
   const { error } = await supabase.from('bhiwandi_doc_steps').upsert(row, { onConflict: 'movement_key,step_no' });
   if (error) throw new Error(error.message);
-  const def = docStepDef(stepNo);
-  void log(d, `Documentation Step ${stepNo} — ${def.logText} for DO ${d.doNumber}${step1 ? sentDetail(input) : ''}${row.remark ? ` — “${row.remark}”` : ''}`,
-    { [`doc_step_${stepNo}`]: 'pending' },
-    { [`doc_step_${stepNo}`]: 'done',
-      ...(step1 ? { sent_by: SENT_BY_LABEL[input.sentBy!], sent_date: input.sentDate } : {}),
-      ...(courier ? { courier_name: row.courier_name, docket_no: row.docket_no } : {}),
-      ...(row.remark ? { remark: row.remark } : {}) });
+  void log(d, `Documentation Step ${stepNo} — ${logText(stepNo, data)} for DO ${d.doNumber}`,
+    { [`doc_step_${stepNo}`]: 'pending' }, { [`doc_step_${stepNo}`]: 'done', ...logFields(data) });
 }
 
-/** Step 1 for several DOs at once (one courier = many LRs). Each DO is saved and logged on its own. */
-export async function bulkMarkSent(dos: BhiwandiDO[], input: DocStepInput & { by: string }): Promise<{ ok: string[]; failed: { doNumber: string; message: string }[] }> {
-  const e = sendFormError(input);
+/** One step for several DOs at once (one courier / person carries many LRs). Each DO is saved and logged on its own. */
+export async function bulkCompleteDocStep(dos: BhiwandiDO[], stepNo: DocStepNo, input: DocStepInput & { by: string }): Promise<{ ok: string[]; failed: { doNumber: string; message: string }[] }> {
+  const e = docStepError(stepNo, input);
   if (e) throw new Error(e);
   const ok: string[] = [];
   const failed: { doNumber: string; message: string }[] = [];
   for (const d of dos) {
-    try { await completeDocStep(d, 1, input); ok.push(d.doNumber); }
+    try { await completeDocStep(d, stepNo, input); ok.push(d.doNumber); }
     catch (err: any) { failed.push({ doNumber: d.doNumber, message: err?.message || 'could not save' }); }
   }
   return { ok, failed };
 }
 
-const RESET = { status: 'pending' as const, done_at: null, done_by: null, sent_by: null, courier_name: null, docket_no: null, sent_date: null, remark: null };
+const RESET = { status: 'pending' as const, done_at: null, done_by: null, ...EMPTY_DATA };
 
 /** Takes back the DO's last done Documentation step (it goes back to pending). */
 export async function undoLastDocStep(d: BhiwandiDO, expectedStep: number, by: string) {
@@ -265,9 +332,8 @@ export async function undoLastDocStep(d: BhiwandiDO, expectedStep: number, by: s
   const { data, error } = await supabase.from('bhiwandi_doc_steps').update(RESET).eq('id', target.row.id).eq('status', 'done').select('id');
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error(STALE_MSG);
-  const r = target.row;
   void log(d, `Documentation Undo Step ${target.def.no} — ${target.def.title} back to pending for DO ${d.doNumber}`,
-    { [`doc_step_${target.def.no}`]: 'done', ...(r.sent_by ? { sent: courierText(r) } : {}), ...(r.remark ? { remark: r.remark } : {}) },
+    { [`doc_step_${target.def.no}`]: 'done', ...logFields(target.row) },
     { [`doc_step_${target.def.no}`]: 'pending' });
 }
 

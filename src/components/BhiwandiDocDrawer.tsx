@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Check, Undo2, X } from 'lucide-react';
-import { doerLabel, fmtIST } from '../lib/utils';
+import { doerLabel } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { lrUrl, stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  DOC_LOCKED_TIP, SENT_BY_LABEL, canActDocStep, docClockStart, courierText, lastDocUndoStep, sendFormError,
-  type DocItemBase, type DocStepInput, type DocStepNo, type DocStepView, type SentBy,
+  DOC_HAND_PERSONS, DOC_LOCKED_TIP, DOC_MEDIUMS, DOC_RECEIVERS, canActDocStep, docClockStart, docStepError, fmtDocDate,
+  lastDocUndoStep, sentThroughText, todayIST,
+  type DocItemBase, type DocMedium, type DocStepInput, type DocStepNo, type DocStepRow, type DocStepView,
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import { BhiwandiTimeBar, DoNumberLink, FileLink, SoValue, fmtWhen } from './BhiwandiList';
@@ -18,10 +19,9 @@ import { ConfirmDialog } from './ConfirmDialog';
 export interface DocItem extends DocItemBase { link?: DoLinkInfo }
 
 const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
-export const todayIST = () => fmtIST(new Date(), 'yyyy-MM-dd');
-const fmtDay = (ymd?: string | null) => (ymd ? fmtIST(new Date(`${ymd}T12:00:00+05:30`), 'dd MMM yy') : '—');
 const INPUT = 'w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] h-[34px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:h-11 max-md:text-[16px]';
 const LABEL = 'block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1';
+const Req = () => <span className="text-red-mrt">*</span>;
 
 /** BhiwandiTimeBar reads only d / time / flow.plannedAt / flow.doneAt, which a DocFlow has too. */
 export const DocTimeBar = ({ item, now }: { item: DocItemBase; now: number }) =>
@@ -33,43 +33,105 @@ export const DocLrValue = ({ item }: { item: DocItemBase }) => {
   return item.lr.lrNumber ? <FileLink label={item.lr.lrNumber} files={files} /> : <FileLink label="View LR" files={files} mono={false} />;
 };
 
-/** Step 1 send form — drawer and bulk "Mark sent". Courier name + docket are needed only for Courier. */
-export function SendForm({ value, onChange, disabled }: { value: DocStepInput; onChange: (v: DocStepInput) => void; disabled?: boolean }) {
+/** Fresh form values for a step (dates default to today). */
+export const blankDocForm = (stepNo: number | null): DocStepInput =>
+  stepNo === 1 ? { sentDate: todayIST() } : stepNo === 3 ? { receivedDate: todayIST() } : {};
+
+/**
+ * The inputs of one step — drawer and the bulk forms.
+ * Step 1: sent date · Step 2: medium + its fields · Step 3: received by + received date
+ * (minDate = Step 1's sent date).
+ */
+export function DocStepForm({ stepNo, value, onChange, disabled, minDate }: {
+  stepNo: number; value: DocStepInput; onChange: (v: DocStepInput) => void; disabled?: boolean; minDate?: string | null;
+}) {
   const set = (p: Partial<DocStepInput>) => onChange({ ...value, ...p });
-  return (
-    <div className="space-y-2">
-      <div>
-        <span className={LABEL}>Sent by <span className="text-red-mrt">*</span></span>
-        <div className="flex gap-2">
-          {(['courier', 'hand'] as SentBy[]).map(s => (
-            <label key={s} className={`flex-1 flex items-center gap-2 border rounded-[4px] px-2.5 h-[34px] text-[12.5px] cursor-pointer max-md:h-11 max-md:text-[14px] ${value.sentBy === s ? 'border-red-mrt bg-red-lt' : 'border-g300 bg-white'} ${disabled ? 'opacity-50 pointer-events-none' : ''}`}>
-              <input type="radio" name="doc-sent-by" checked={value.sentBy === s} disabled={disabled} onChange={() => set({ sentBy: s })} className="accent-[#BB0000]" />
-              {SENT_BY_LABEL[s]}
-            </label>
-          ))}
-        </div>
-      </div>
-      {value.sentBy === 'courier' && (
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block">
-            <span className={LABEL}>Courier name <span className="text-red-mrt">*</span></span>
-            <input type="text" value={value.courierName || ''} disabled={disabled} maxLength={60} placeholder="e.g. DTDC"
-              onChange={e => set({ courierName: e.target.value })} className={INPUT} />
-          </label>
-          <label className="block">
-            <span className={LABEL}>Docket no. <span className="text-red-mrt">*</span></span>
-            <input type="text" value={value.docketNo || ''} disabled={disabled} maxLength={40} placeholder="Docket number" autoComplete="off" spellCheck={false}
-              onChange={e => set({ docketNo: e.target.value })} className={`${INPUT} font-mono`} />
-          </label>
-        </div>
-      )}
+  const today = todayIST();
+  if (stepNo === 1) {
+    return (
       <label className="block">
-        <span className={LABEL}>Sent date <span className="text-red-mrt">*</span></span>
-        <input type="date" value={value.sentDate || ''} max={todayIST()} disabled={disabled}
+        <span className={LABEL}>Sent date <Req /></span>
+        <input type="date" value={value.sentDate || ''} max={today} disabled={disabled}
           onChange={e => set({ sentDate: e.target.value })} className={`${INPUT} max-w-[180px] max-md:max-w-none`} />
+      </label>
+    );
+  }
+  if (stepNo === 2) {
+    return (
+      <div className="space-y-2">
+        <label className="block">
+          <span className={LABEL}>Medium <Req /></span>
+          <select value={value.medium || ''} disabled={disabled} onChange={e => onChange({ medium: (e.target.value || undefined) as DocMedium | undefined })}
+            className={`${INPUT} max-w-[220px] max-md:max-w-none`}>
+            <option value="">Choose…</option>
+            {DOC_MEDIUMS.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+          </select>
+        </label>
+        {value.medium === 'courier' && (
+          <div className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+            <label className="block">
+              <span className={LABEL}>Courier name <Req /></span>
+              <input type="text" value={value.courierName || ''} disabled={disabled} maxLength={60} placeholder="e.g. DTDC"
+                onChange={e => set({ courierName: e.target.value })} className={INPUT} />
+            </label>
+            <label className="block">
+              <span className={LABEL}>Docket no. <span className="normal-case tracking-normal font-sans font-normal">(optional)</span></span>
+              <input type="text" value={value.docketNo || ''} disabled={disabled} maxLength={40} placeholder="Docket number" autoComplete="off" spellCheck={false}
+                onChange={e => set({ docketNo: e.target.value })} className={`${INPUT} font-mono`} />
+            </label>
+          </div>
+        )}
+        {value.medium === 'porter' && (
+          <label className="block">
+            <span className={LABEL}>Porter name <span className="normal-case tracking-normal font-sans font-normal">(optional)</span></span>
+            <input type="text" value={value.porterName || ''} disabled={disabled} maxLength={60}
+              onChange={e => set({ porterName: e.target.value })} className={INPUT} />
+          </label>
+        )}
+        {value.medium === 'other' && (
+          <label className="block">
+            <span className={LABEL}>Details <Req /></span>
+            <input type="text" value={value.otherDetails || ''} disabled={disabled} maxLength={200} placeholder="How was it sent?"
+              onChange={e => set({ otherDetails: e.target.value })} className={INPUT} />
+          </label>
+        )}
+        {value.medium === 'in_hand' && (
+          <label className="block">
+            <span className={LABEL}>Person <Req /></span>
+            <select value={value.handPerson || ''} disabled={disabled} onChange={e => set({ handPerson: e.target.value || undefined })}
+              className={`${INPUT} max-w-[260px] max-md:max-w-none`}>
+              <option value="">Choose…</option>
+              {DOC_HAND_PERSONS.map(p => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+      <label className="block">
+        <span className={LABEL}>Received by <Req /></span>
+        <select value={value.receivedBy || ''} disabled={disabled} onChange={e => set({ receivedBy: e.target.value || undefined })} className={INPUT}>
+          <option value="">Choose…</option>
+          {DOC_RECEIVERS.map(p => <option key={p} value={p}>{p}</option>)}
+        </select>
+      </label>
+      <label className="block">
+        <span className={LABEL}>Received date <Req /></span>
+        <input type="date" value={value.receivedDate || ''} min={minDate || undefined} max={today} disabled={disabled}
+          onChange={e => set({ receivedDate: e.target.value })} className={INPUT} />
       </label>
     </div>
   );
+}
+
+/** What was entered on a done step, in words. */
+export function docDoneText(stepNo: number, r?: DocStepRow | null): string {
+  if (!r) return '';
+  if (stepNo === 1) return r.sent_date ? `Sent to office on ${fmtDocDate(r.sent_date, true)}` : '';
+  if (stepNo === 2) return sentThroughText(r);
+  return r.received_by ? `Received by ${r.received_by} on ${fmtDocDate(r.received_date, true)}` : '';
 }
 
 function StepIcon({ s, late }: { s: DocStepView; late: boolean }) {
@@ -90,10 +152,10 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onCom
   onClose: () => void;
 }) {
   const { d, flow } = item;
-  const [form, setForm] = useState<DocStepInput>({ sentDate: todayIST() });
+  const [form, setForm] = useState<DocStepInput>(() => blankDocForm(flow.current));
   const [localErr, setLocalErr] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
-  useEffect(() => { setForm({ sentDate: todayIST() }); setLocalErr(''); }, [d.key, flow.current, flow.state]);
+  useEffect(() => { setForm(blankDocForm(flow.current)); setLocalErr(''); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -103,20 +165,17 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onCom
   const undoStep = lastDocUndoStep(flow);
   const canUndo = !!undoStep && canActDocStep(email, undoStep.def.no);
   const doUndo = async () => { if (!undoStep) return; await onUndo(undoStep.def.no); setConfirmUndo(false); };
+  const sentDate = item.done[1]?.sent_date;
 
   const click = async (stepNo: DocStepNo) => {
     setLocalErr('');
-    if (stepNo === 1) {
-      const e = sendFormError(form);
-      if (e) { setLocalErr(e); return; }
-      await onComplete(1, form);
-      return;
-    }
-    await onComplete(stepNo, { remark: form.remark });
+    const e = docStepError(stepNo, form, sentDate);
+    if (e) { setLocalErr(e); return; }
+    await onComplete(stepNo, form);
   };
 
   const btn = 'text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px]';
-  const sent = courierText(item.sent);
+  const through = sentThroughText(item.done[2]);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -134,7 +193,7 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onCom
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1 text-[11.5px] text-g700 max-md:text-[12.5px]">
                 <span>SO <SoValue link={item.link} /></span><span className="text-g400">·</span>
                 <span className="inline-flex items-center gap-1">LR No <DocLrValue item={item} /></span>
-                {sent && <><span className="text-g400">·</span><span>{sent}</span></>}
+                {through && <><span className="text-g400">·</span><span>{through}</span></>}
               </div>
             </div>
             <button type="button" onClick={onClose} title="Close" aria-label="Close" className="p-1.5 -m-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center"><X size={20} /></button>
@@ -158,6 +217,7 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onCom
               const can = canActDocStep(email, s.def.no);
               const off = busy || !can || d.deleted;
               const tip = can ? undefined : DOC_LOCKED_TIP;
+              const entered = s.state === 'done' ? docDoneText(s.def.no, s.row) : '';
               return (
                 <div key={s.def.no} className={`grid grid-cols-[22px_1fr] gap-2.5 py-2.5 border-b border-g100 last:border-b-0 ${isNow ? 'bg-red-lt -mx-4 px-4' : ''}`}>
                   <div className="pt-[2px]"><StepIcon s={s} late={isLate} /></div>
@@ -179,22 +239,11 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onCom
                         </div></div>
                       </div>
                     )}
+                    {entered && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">{entered}</div>}
                     {s.state === 'done' && s.row?.done_by && <div className="text-[10.5px] text-g500 mt-0.5 max-md:text-[12px]">by {doerLabel(s.row.done_by, roster)}</div>}
-                    {s.state === 'done' && s.row?.sent_by && (
-                      <div className="text-[11px] text-blk mt-0.5 max-md:text-[12.5px]">
-                        {s.row.sent_by === 'hand' ? 'By hand' : <>Courier <b>{s.row.courier_name}</b> · Docket <span className="font-mono font-semibold">{s.row.docket_no}</span></>}
-                        {' · '}sent {fmtDay(s.row.sent_date)}
-                      </div>
-                    )}
-                    {s.state === 'done' && s.row?.remark && <div className="text-[11px] text-g700 mt-0.5 max-md:text-[12.5px]">“{s.row.remark}”</div>}
                     {isNow && !d.deleted && (
                       <div className="mt-2 space-y-2" title={tip}>
-                        {s.def.fields.includes('sent_by') && <SendForm value={form} onChange={v => { setForm(v); setLocalErr(''); }} disabled={off} />}
-                        {s.def.fields.includes('remark') && (
-                          <textarea value={form.remark || ''} onChange={e => setForm(f => ({ ...f, remark: e.target.value }))} rows={2} disabled={off} placeholder="Remark (optional)"
-                            className="w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:text-[16px]" />
-                        )}
-                        {s.def.no === 2 && <div className="text-[11px] text-g600">Press when the LR hard copy has reached the office (date and time are saved automatically).</div>}
+                        <DocStepForm stepNo={s.def.no} value={form} onChange={v => { setForm(v); setLocalErr(''); }} disabled={off} minDate={sentDate} />
                         <div className="flex gap-2">
                           <button type="button" disabled={off} onClick={() => click(s.def.no)} className={`${btn} flex-1 bg-blk text-white hover:bg-dark ${can ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`}>{s.def.button}</button>
                         </div>
