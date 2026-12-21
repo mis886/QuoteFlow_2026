@@ -5,7 +5,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { lrUrl, stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  DOC_LOCKED_TIP, SENT_BY_LABEL, canActDocStep, courierText, lastDocUndoStep, sendFormError,
+  DOC_LOCKED_TIP, SENT_BY_LABEL, canActDocStep, docClockStart, courierText, lastDocUndoStep, sendFormError,
   type DocItemBase, type DocStepInput, type DocStepNo, type DocStepView, type SentBy,
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
@@ -167,7 +167,7 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, onCom
                       <span className={`text-[12.5px] font-semibold ${s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{s.def.title}</span>
                       {s.state !== 'done' && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : 'text-g400'}`}>{isNow ? 'Current' : 'Waiting'}</span>}
                     </div>
-                    <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from {s.def.no === 1 ? 'the LR upload' : `Step ${s.def.no - 1}`}</div>
+                    <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from {s.def.no === 1 ? (docClockStart(item.lr.at) !== item.lr.at ? 'Documentation go-live (LR uploaded before it)' : 'the LR upload') : `Step ${s.def.no - 1}`}</div>
                     {(s.state === 'done' || isNow) && (
                       <div className="grid grid-cols-3 gap-2 mt-1 text-[11px] max-md:text-[12px]">
                         <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Planned</div><div className="text-g700">{fmtWhen(s.plannedAt)}</div></div>

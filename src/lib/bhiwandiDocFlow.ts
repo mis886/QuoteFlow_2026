@@ -108,11 +108,23 @@ export interface DocStepView { def: DocStepDef; state: DocStepState; row?: DocSt
 export interface DocFlow { state: 'open' | 'done'; current: DocStepNo | null; steps: DocStepView[]; plannedAt?: string; doneAt?: string }
 const addHours = (iso: string, h: number) => new Date(Date.parse(iso) + h * 3_600_000).toISOString();
 
+/**
+ * 2026-12-21 (user): when the Documentation tab went live (Cloudflare build of 20a95b0
+ * finished 09:20:31 UTC). DOs whose LR was uploaded BEFORE this start their Step 1 TAT
+ * here, not at the old upload, so they don't open as late. LR uploads after it count
+ * from their own time. (Only the TAT clock — which doc rows count still goes by the real
+ * upload time, validDocRows.)
+ */
+export const DOC_GO_LIVE = '2026-12-21T14:50:31+05:30';
+/** When Step 1's TAT starts: the LR upload, or DOC_GO_LIVE for LRs uploaded before it. */
+export const docClockStart = (lrAt: string) =>
+  Date.parse(lrAt) < Date.parse(DOC_GO_LIVE) ? new Date(DOC_GO_LIVE).toISOString() : lrAt;
+
 /** Steps in order: done ones, then the first not-done step = current, the rest waiting. */
 export function deriveDocFlow(lrAt: string, valid: DocStepRow[]): DocFlow {
   const by = new Map(valid.map(r => [r.step_no, r]));
   const steps: DocStepView[] = [];
-  let prevDone = lrAt;
+  let prevDone = docClockStart(lrAt);
   let current: DocStepNo | null = null;
   let plannedAt: string | undefined;
   for (const def of DOC_STEPS) {
