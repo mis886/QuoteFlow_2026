@@ -163,7 +163,22 @@ export interface GodownStepRow {
   // 2026-12-19: stock_movements ids of the DO's lines when these rows were made (DB trigger
   // fills it on insert). A DO whose current ids share none of them is a NEW DO with a reused number.
   movement_ids?: string[];
+  // 2026-12-21: past holds of this DO, oldest first — on the Step 1 row (see HoldEntry).
+  hold_history?: HoldEntry[];
 }
+/**
+ * One past hold (Outward: Step 1 No → stock now available; Documentation: Hold → Resume),
+ * stored in hold_history on the step row (migration 20261221250000). *_by = the login
+ * email, or "email (Person)" from the shared-login PIN screen.
+ */
+export interface HoldEntry {
+  hold_by: string | null;
+  hold_at: string | null;
+  reason: string | null;
+  resumed_by: string | null;
+  resumed_at: string | null;
+}
+const sameTime = (a?: string | null, b?: string | null) => !!a && !!b && Date.parse(a) === Date.parse(b);
 const isSettled = (r?: GodownStepRow) => !!r && !!r.done_at && (r.status === 'done' || r.status === 'no' || r.status === 'not_ok');
 
 export interface BhiwandiLine { product: string; lot: string; barrels: number }
@@ -637,8 +652,11 @@ export async function markStockAvailable(d: BhiwandiDO, opts: { by: string; rema
   if (deriveFlow(rows, isSelfPickupDO(d)).state !== 'hold') throw new Error(STALE_MSG);
   const now = new Date().toISOString();
   const s1 = rows.find(r => r.step_no === 1);
+  // The hold (Step 1 No: who / when / remark) goes into Step 1's hold_history with who resumed it.
+  const entry: HoldEntry = { hold_by: s1?.done_by ?? null, hold_at: s1?.done_at ?? null, reason: s1?.remark ?? null, resumed_by: opts.by, resumed_at: now };
   await saveRows([
-    { ...blankRow(d, 1), status: 'done', planned_at: s1?.planned_at ?? null, done_at: now, done_by: opts.by, remark: opts.remark?.trim() || null },
+    { ...blankRow(d, 1), status: 'done', planned_at: s1?.planned_at ?? null, done_at: now, done_by: opts.by, remark: opts.remark?.trim() || null,
+      hold_history: [...(s1?.hold_history ?? []), entry] },
     { ...blankRow(d, 3), planned_at: addMin(now, tatFor(3, isSelfPickupDO(d))) },
   ]);
   void log(d, 'Step 1 Confirm stock · Yes (stock now available)', { step_1: 'No (on hold)' }, { step_1: 'Yes' });
@@ -667,8 +685,12 @@ export async function undoLastStep(d: BhiwandiDO, expectedStep?: number): Promis
   const s2 = rows.find(r => r.step_no === 2);
   // Undoing a "Yes after hold": Step 1 goes back to No (its time = Step 2's planned − Step 2 TAT).
   const backToHold = target.step_no === 1 && target.status === 'done' && isSettled(s2);
+  // 2026-12-21: that resume's hold_history entry comes off again, and the hold's who / when / remark go back on Step 1.
+  const hist = target.hold_history ?? [];
+  const lastHold = backToHold && sameTime(hist[hist.length - 1]?.resumed_at, target.done_at) ? hist[hist.length - 1] : undefined;
   const writes: GodownStepRow[] = [backToHold
-    ? { ...target, status: 'no', done_at: s2!.planned_at ? startedAt(s2!.planned_at, 2) : s2!.done_at, done_by: null, remark: null }
+    ? { ...target, status: 'no', done_at: lastHold?.hold_at ?? (s2!.planned_at ? startedAt(s2!.planned_at, 2) : s2!.done_at),
+        done_by: lastHold?.hold_by ?? null, remark: lastHold?.reason ?? null, hold_history: lastHold ? hist.slice(0, -1) : hist }
     : { ...target, status: 'pending', done_at: null, done_by: null, remark: null, file_path: null, sticker_photo_path: null, barrel_photo_path: null, sticker_photo_extra: [], barrel_photo_extra: [], checklist: null, lr_number: null }];
   // Undoing Step 7 (Resolve) → the step it sent back for a re-check (4 or 6) becomes Not OK again
   // (its time = Step 7's planned − Step 7 TAT, the moment Not OK was clicked; its remark was kept).

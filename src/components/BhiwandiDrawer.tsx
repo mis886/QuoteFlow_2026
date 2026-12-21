@@ -6,7 +6,7 @@ import type { TeamMember } from '../lib/types';
 import { fetchInvoiceForDO, type DoInvoice } from '../lib/bhiwandiDispatchLink';
 import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_LR, S_LR_CHECK, StepNo, StepOutcome, StepView, checklistAllOk, checklistItemsFor, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
 import { BhiwandiItem, BhiwandiTimeBar, DoNumberLink, InvoiceValue, LrValue, SoValue, WhoLine, fmtWhen } from './BhiwandiList';
-import { loadHoldEvents, whoName, type HoldEvent } from '../lib/bhiwandiWho';
+import { whoName } from '../lib/bhiwandiWho';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
 import { downloadViaBlob, isSupabaseStorageUrl, withDownloadParam } from './DocFileActions';
@@ -193,14 +193,6 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   onClose: () => void;
 }) {
   const { d, flow } = item;
-  // 2026-12-21: who held / resumed Step 1 — from the History Log (the Step 1 row is overwritten on resume).
-  const [holdEvents, setHoldEvents] = useState<HoldEvent[]>([]);
-  const stepsSig = `${flow.state}|${flow.steps.map(s => `${s.row?.status ?? ''}${s.row?.done_at ?? ''}`).join('|')}`;
-  useEffect(() => {
-    let live = true;
-    loadHoldEvents(d.doNumber, roster).then(e => { if (live) setHoldEvents(e.outward); });
-    return () => { live = false; };
-  }, [d.doNumber, stepsSig, roster]);
   const [remark, setRemark] = useState('');
   const [file, setFile] = useState<File | null>(null);
   // Step 5 photos (optional, 2026-12-03).
@@ -441,16 +433,29 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                     {/* 2026-12-21: who did it — person if saved (PIN screen), else the login name. */}
                     {settled && (() => {
                       const who = whoName(s.row?.done_by, roster);
-                      if (s.state === 'hold') return <WhoLine word="On hold" who={who} at={doneAt} reason={s.row?.remark} tone="warn" />;
-                      // Step 1 Yes after being on hold = "stock now available" (resume); the hold itself is in the History Log.
-                      const resume = s.def.no === 1 && s.state === 'done'
-                        ? [...holdEvents].reverse().find(e => e.kind === 'resume' && Math.abs(ms(e.at) - ms(doneAt)) < 5 * 60_000) : undefined;
-                      const held = resume ? [...holdEvents].reverse().find(e => e.kind === 'hold' && ms(e.at) <= ms(resume.at)) : undefined;
+                      if (s.state === 'hold') return (<>
+                        {(s.row?.hold_history ?? []).map((h, i) => (
+                          <React.Fragment key={i}>
+                            <WhoLine word="On hold" who={whoName(h.hold_by, roster)} at={h.hold_at} reason={h.reason} tone="warn" />
+                            <WhoLine word="Resumed" who={whoName(h.resumed_by, roster)} at={h.resumed_at} />
+                          </React.Fragment>
+                        ))}
+                        <WhoLine word="On hold" who={who} at={doneAt} reason={s.row?.remark} tone="warn" />
+                      </>);
+                      // Past holds (Step 1 No → stock now available), kept in Step 1's hold_history.
+                      const holds = s.def.no === 1 ? s.row?.hold_history ?? [] : [];
+                      // Step 1 Yes that IS the last resume: its line is that entry's "Resumed by".
+                      const isResume = s.state === 'done' && holds.length > 0 && ms(holds[holds.length - 1].resumed_at) === ms(doneAt);
                       const word = s.state === 'no' ? 'No' : s.state === 'not_ok' ? 'Not OK'
                         : s.def.kind === 'yes_no' ? 'Yes' : s.def.kind === 'ok_not_ok' || s.def.kind === 'checklist' ? 'OK' : 'Done';
                       return (<>
-                        {held && <WhoLine word="On hold" who={held.who} at={held.at} reason={held.reason} />}
-                        <WhoLine word={resume ? 'Resumed (stock available)' : word} who={who} at={doneAt} tone={s.state === 'not_ok' || s.state === 'no' ? 'warn' : 'muted'} />
+                        {holds.map((h, i) => (
+                          <React.Fragment key={i}>
+                            <WhoLine word="On hold" who={whoName(h.hold_by, roster)} at={h.hold_at} reason={h.reason} tone="warn" />
+                            <WhoLine word={i === holds.length - 1 && isResume ? 'Resumed (stock available)' : 'Resumed'} who={whoName(h.resumed_by, roster)} at={h.resumed_at} />
+                          </React.Fragment>
+                        ))}
+                        {!isResume && <WhoLine word={word} who={who} at={doneAt} tone={s.state === 'not_ok' || s.state === 'no' ? 'warn' : 'muted'} />}
                       </>);
                     })()}
                     {settled && s.state !== 'hold' && s.row?.remark && <div className="text-[11px] text-g700 mt-0.5 max-md:text-[12.5px]">“{s.row.remark}”</div>}

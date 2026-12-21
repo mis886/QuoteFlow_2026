@@ -20,9 +20,10 @@ import { fetchAllRows } from './fetchAll';
 import { logActivity } from './activityLog';
 import { fmtIST } from './utils';
 import { ADMIN_EMAILS } from '../store';
+import { splitActor } from './loginPerson';
 import {
   BHIWANDI_ACT_EMAILS, DUE_SOON_MS, S_LR, isSelfPickupDO, legacyLrDone,
-  type BhiwandiDO, type GodownStepRow, type TimeState,
+  type BhiwandiDO, type GodownStepRow, type HoldEntry, type TimeState,
 } from './bhiwandiFlow';
 
 // ── The steps — ONE place to change names, who can act, TATs and fields ─────
@@ -66,14 +67,17 @@ export const DOC_MEDIUMS: { key: DocMedium; label: string }[] = [
 export const mediumLabel = (m?: string | null) => DOC_MEDIUMS.find(x => x.key === m)?.label ?? '';
 
 export const docStepDef = (n: number) => DOC_STEPS.find(s => s.no === n)!;
+// The write functions get `by` = actorLabel(): "bhiwandi@… (Kiran More)" for the shared
+// login — the login part (splitActor) is what is checked (2026-12-21 fix).
+const loginOnly = (who: string) => splitActor(who).email.trim().toLowerCase();
 export const canActDocStep = (email: string | null | undefined, stepNo: number) =>
-  !!email && !!docStepDef(stepNo)?.actors.map(e => e.toLowerCase()).includes(email.trim().toLowerCase());
+  !!email && !!docStepDef(stepNo)?.actors.map(e => e.toLowerCase()).includes(loginOnly(email));
 export const DOC_LOCKED_TIP = 'Your login cannot update this Documentation step';
 /**
  * Delete in the drawer (remove the DO from Documentation only) — admins only: ADMIN_EMAILS
  * (store), the same list as public.is_ticket_admin(), which the DB trigger checks too.
  */
-export const canRemoveFromDocs = (email: string | null | undefined) => !!email && ADMIN_EMAILS.includes(email.trim().toLowerCase());
+export const canRemoveFromDocs = (email: string | null | undefined) => !!email && ADMIN_EMAILS.includes(loginOnly(email));
 /** Today in India, YYYY-MM-DD (date fields can't be later). */
 export const todayIST = () => fmtIST(new Date(), 'yyyy-MM-dd');
 /** "21 Dec" for log lines / "21 Dec 26" for the drawer. */
@@ -112,6 +116,8 @@ export interface DocStepRow {
   // TAT pause: minutes this step spent on hold (added on Resume) + when that was.
   paused_min?: number;
   paused_at?: string | null;
+  // 2026-12-21: past holds of this step (Resume appends one), oldest first.
+  hold_history?: HoldEntry[];
   created_at?: string;
 }
 
@@ -135,6 +141,16 @@ export function validDocRows(rows: DocStepRow[], lrAt: string, movementIds: stri
   const from = Date.parse(lrAt);
   return rows.filter(r => r.status === 'done' && !!r.done_at && Date.parse(r.done_at) >= from
     && (!movementIds.length || !r.stock_movement_id || movementIds.includes(r.stock_movement_id)));
+}
+
+/** Resumed holds of THIS cycle (held after the current LR upload), by step, oldest first. */
+export function holdsOf(rows: DocStepRow[], lrAt: string, movementIds: string[]): (HoldEntry & { step: number })[] {
+  const from = Date.parse(lrAt);
+  return rows
+    .filter(r => !movementIds.length || !r.stock_movement_id || movementIds.includes(r.stock_movement_id))
+    .flatMap(r => (r.hold_history ?? []).map(h => ({ ...h, step: r.step_no })))
+    .filter(h => !!h.hold_at && Date.parse(h.hold_at) >= from)
+    .sort((a, b) => Date.parse(a.hold_at!) - Date.parse(b.hold_at!));
 }
 
 /** The DO was removed from Documentation in THIS cycle (after its current LR upload) → that row, else undefined. */
@@ -227,6 +243,8 @@ export function sentThroughText(r?: Pick<DocStepRow, 'medium' | 'courier_name' |
 /** Done rows of this round, by step (1 = sent date, 2 = sent through, 3 = received). */
 export interface DocItemBase {
   d: BhiwandiDO; lr: LrStart; flow: DocFlow; time: TimeState; done: Partial<Record<DocStepNo, DocStepRow>>;
+  /** Past holds (resumed) of this LR cycle, by step, oldest first — from the rows' hold_history. */
+  holds: (HoldEntry & { step: number })[];
   /** Removed from Documentation in this cycle (Delete) → the row with removed_* (only the admin "Removed" pill shows it). */
   removed?: DocStepRow;
 }
@@ -247,7 +265,7 @@ export function buildDocItems(dos: BhiwandiDO[], godownRows: GodownStepRow[], do
     const flow = deriveDocFlow(lr.at, valid, docMetaOf(dBy.get(d.key) || [], lr.at, d.movementIds));
     const done: DocItemBase['done'] = {};
     for (const s of flow.steps) if (s.state === 'done' && s.row) done[s.def.no] = s.row;
-    out.push({ d, lr, flow, time: docTimeState(flow, now), done, removed });
+    out.push({ d, lr, flow, time: docTimeState(flow, now), done, removed, holds: holdsOf(dBy.get(d.key) || [], lr.at, d.movementIds) });
   }
   return out;
 }
@@ -490,9 +508,12 @@ export async function resumeDoc(d: BhiwandiDO, opts: { by: string }) {
   const row = all.find(r => r.id === h.id) ?? h;
   // Earlier pauses of this step in this cycle are kept; this one is added on top.
   const prev = pausedMinOf([row], lr.at, d.movementIds)[row.step_no] ?? 0;
+  // 2026-12-21: the hold + who resumed it are kept on the row (hold_history) before hold_* are cleared.
+  const entry: HoldEntry = { hold_by: h.hold_by ?? null, hold_at: h.hold_at, reason: h.hold_reason ?? null, resumed_by: opts.by, resumed_at: now.toISOString() };
   const { data, error } = await supabase.from('bhiwandi_doc_steps').update({
     hold_at: null, hold_by: null, hold_reason: null,
     paused_min: prev + Math.round(heldMs / 60_000), paused_at: now.toISOString(),
+    hold_history: [...(row.hold_history ?? []), entry],
   }).eq('id', h.id!).not('hold_at', 'is', null).select('id');
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error(`DO ${d.doNumber} is not on hold any more. The list has been refreshed.`);

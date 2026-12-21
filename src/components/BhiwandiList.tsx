@@ -135,7 +135,7 @@ export const fmtWhen = (iso?: string | null) =>
   iso ? `${fmtIST(new Date(iso), 'dd MMM')}, ${fmtIST(new Date(iso), 'hh:mm a').replace(/^0/, '')}` : '—';
 /**
  * "Done by Kiran More · 21 Dec, 4:05 pm" (+ " · reason") under a step in the Outward and
- * Documentation drawers. `who` = whoName() / logWhoName() (src/lib/bhiwandiWho.ts); without
+ * Documentation drawers. `who` = whoName() (src/lib/bhiwandiWho.ts); without
  * a saved name it reads "Done · <time>".
  */
 export function WhoLine({ word, who, at, reason, tone = 'muted' }: { word: string; who?: string; at?: string | null; reason?: string | null; tone?: 'muted' | 'warn' }) {

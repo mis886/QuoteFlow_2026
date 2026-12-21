@@ -11,7 +11,7 @@ import {
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import { BhiwandiTimeBar, DoNumberLink, FileLink, SoValue, WhoLine, fmtWhen } from './BhiwandiList';
-import { loadHoldEvents, whoName, type HoldEvent } from '../lib/bhiwandiWho';
+import { whoName } from '../lib/bhiwandiWho';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './ui';
 
@@ -177,15 +177,6 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
   const [holdReason, setHoldReason] = useState('');
   const [holdErr, setHoldErr] = useState('');
   useEffect(() => { setForm(blankDocForm(flow.current)); setLocalErr(''); setFooterMsg(''); }, [d.key, flow.current, flow.state]);
-  // 2026-12-21: past holds / resumes of this LR cycle (resume clears hold_by) — from the History Log.
-  const [holdEvents, setHoldEvents] = useState<HoldEvent[]>([]);
-  const holdSig = `${flow.state}|${flow.current}|${flow.hold?.hold_at ?? ''}|${flow.steps.map(s => s.row?.done_at ?? '').join('|')}`;
-  useEffect(() => {
-    let live = true;
-    const since = Date.parse(item.lr.at) - 60_000;   // this LR cycle only
-    loadHoldEvents(d.doNumber, roster).then(e => { if (live) setHoldEvents(e.docs.filter(x => Date.parse(x.at) >= since)); });
-    return () => { live = false; };
-  }, [d.doNumber, holdSig, item.lr.at, roster]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove && !confirmHold) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -198,9 +189,8 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
   const canUndo = canActDocStep(email, undoStep?.def.no ?? 1);
   const doUndo = async () => { if (!undoStep) return; await onUndo(undoStep.def.no); setConfirmUndo(false); };
   const onHoldNow = flow.state === 'hold';
-  // The hold going on now is in the banner above the steps — not repeated under its step.
-  const currentHoldLog = onHoldNow ? [...holdEvents].reverse().find(e => e.kind === 'hold') : undefined;
-  const pastHolds = holdEvents.filter(e => e !== currentHoldLog);
+  // Past (resumed) holds of this LR cycle, from the rows' hold_history. The hold going on now is in the banner.
+  const pastHolds = item.holds;
   const askUndo = () => {
     setFooterMsg('');
     if (onHoldNow) { setFooterMsg('This DO is on hold — press Resume first.'); return; }
@@ -298,8 +288,11 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
                     )}
                     {entered && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">{entered}</div>}
                     {/* 2026-12-21: holds / resumes at this step (this LR cycle), then who did the step. */}
-                    {pastHolds.filter(e => e.step === s.def.no).map((e, i) => (
-                      <WhoLine key={`${e.at}${i}`} word={e.kind === 'hold' ? 'On hold' : 'Resumed'} who={e.who} at={e.at} reason={e.reason} tone={e.kind === 'hold' ? 'warn' : 'muted'} />
+                    {pastHolds.filter(h => h.step === s.def.no).map((h, i) => (
+                      <div key={`${h.hold_at}${i}`}>
+                        <WhoLine word="On hold" who={whoName(h.hold_by, roster)} at={h.hold_at} reason={h.reason} tone="warn" />
+                        <WhoLine word="Resumed" who={whoName(h.resumed_by, roster)} at={h.resumed_at} />
+                      </div>
                     ))}
                     {s.state === 'done' && <WhoLine word="Done" who={whoName(s.row?.done_by, roster)} at={doneAt} />}
                     {isNow && !d.deleted && (
