@@ -238,8 +238,8 @@ export function BhiwandiInwardForm() {
                   <table className="w-full border-collapse min-w-[900px] phone-card-table">
                     <thead>
                       <tr>
-                        <th className={`${thCls} md:w-[28px]`}>#</th>
-                        <th className={`${thCls} md:w-[32%]`}>Material Name *</th>
+                        <th className={`${thCls} md:w-[18px]`}>#</th>
+                        <th className={thCls}>Material Name *</th>
                         <th className={`${thCls} md:w-[14%]`}>Quantity * <span className="normal-case tracking-normal font-normal">(barrels / bags)</span></th>
                         <th className={`${thCls} md:w-[12%]`}>Packing *</th>
                         <th className={`${thCls} md:w-[13%]`}>Total Qty *</th>
@@ -254,7 +254,7 @@ export function BhiwandiInwardForm() {
                         const auto = autoTotal(l.quantity, l.packing);
                         return (
                           <tr key={l.key} className="align-top border-b border-g100">
-                            <td className="px-[5px] py-[11px] font-mono text-[11px] text-g500 md:w-[28px] pc-seq">{idx + 1}</td>
+                            <td className="px-[5px] py-[11px] font-mono text-[11px] text-g500 md:w-[18px] pc-seq">{idx + 1}</td>
                             <td className="px-[5px] py-[5px] min-w-[240px] pc-wide" data-label="Material Name *">
                               <ProductSelect value={l.materialName} names={productNames} hsnMap={{}} strict error={!!er('materialName')}
                                 className={cellBox(er('materialName'))} placeholder="Search material…"
