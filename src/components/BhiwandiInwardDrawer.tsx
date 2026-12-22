@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Check, Pause, Pencil, Play, Undo2, X } from 'lucide-react';
+import { Check, FileText, Pause, Pencil, Play, Undo2, X } from 'lucide-react';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  INWARD_LOCKED_TIP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, lastInwardUndoStep, normVehicle,
+  INWARD_FILES, INWARD_LOCKED_TIP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, inwardFileUrl, isPdfPath, lastInwardUndoStep, normVehicle, packingUnit,
   type InwardItem, type InwardStepNo, type InwardStepView,
 } from '../lib/bhiwandiInwardFlow';
 import { BhiwandiTimeBar, WhoLine, fmtWhen } from './BhiwandiList';
@@ -111,8 +111,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                 <span className="font-mono text-[14px] font-bold text-red-mrt">{e.inward_no}</span>
                 <span className="font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500">Inward</span>
               </div>
-              <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 break-words">{e.product_name}</div>
-              <div className="text-[11.5px] text-g700 mt-1 max-md:text-[12.5px]">{e.qty} · from {e.coming_from}</div>
+              <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 break-words">{e.material_name}</div>
+              <div className="text-[11.5px] text-g700 mt-1 max-md:text-[12.5px]">{e.warehouse} · from {e.party_name}</div>
             </div>
             <button type="button" onClick={onClose} title="Close" aria-label="Close" className="p-1.5 -m-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center"><X size={20} /></button>
           </div>
@@ -121,13 +121,38 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
 
         <div className="thick-scroll flex-1 overflow-y-auto">
           <div className="px-4 py-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12px] border-b border-g200 max-md:text-[13px]">
-            <Field label="Date">{fmtInwardDate(e.inward_date)}</Field>
-            <Field label="No. of barrels / qty">{e.qty}</Field>
-            <Field label="Coming from">{e.coming_from}</Field>
-            <Field label="Lot no"><span className="font-mono">{e.lot_no || '—'}</span></Field>
-            <Field label="Transporter">{e.transporter || '—'}</Field>
+            <Field label="Warehouse">{e.warehouse}</Field>
+            <Field label="Party name">{e.party_name}</Field>
+            <Field label="Invoice no">
+              <a href={inwardFileUrl(e.invoice_file)} target="_blank" rel="noreferrer" className="font-mono text-[#2563EB] hover:underline">{e.invoice_no}</a>
+            </Field>
+            <Field label="Invoice date">{fmtInwardDate(e.invoice_date)}</Field>
+            <Field label="Quantity · packing">{e.quantity} × {e.packing}</Field>
+            <Field label="Packing type">{e.packing_type}</Field>
+            <Field label="Total quantity">{e.total_quantity} {packingUnit(e.packing)}</Field>
             <Field label="Vehicle no"><span className="font-mono">{item.vehicle || '—'}</span></Field>
             {e.remark && <Field label="Remark" wide>{e.remark}</Field>}
+            <div className="col-span-2">
+              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-1">Documents</div>
+              <div className="flex flex-wrap gap-2">
+                {INWARD_FILES.map(d => {
+                  const path = e[d.key];
+                  if (!path) return d.required ? null : (
+                    <div key={d.key} className="w-[96px] h-[86px] rounded-[5px] border border-dashed border-g300 flex items-center justify-center text-center text-[10.5px] text-g400 px-1">No {d.label}</div>
+                  );
+                  const url = inwardFileUrl(path);
+                  return (
+                    <a key={d.key} href={url} target="_blank" rel="noreferrer" title={`Open ${d.label}`}
+                      className="w-[96px] rounded-[5px] border border-g200 bg-white hover:border-red-mrt overflow-hidden flex flex-col">
+                      {isPdfPath(path)
+                        ? <div className="h-[62px] flex items-center justify-center bg-g100 text-g600"><FileText size={24} /></div>
+                        : <img src={url} alt={d.label} loading="lazy" className="h-[62px] w-full object-cover bg-g100" />}
+                      <div className="px-1.5 py-1 text-[10px] leading-tight text-g700 truncate">{d.label}</div>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
             <div className="col-span-2 text-[10.5px] text-g500 max-md:text-[12px]">
               <WhoLine word="Created" who={whoName(e.created_by, roster)} at={e.created_at} />
               {e.updated_at && <WhoLine word="Edited" who={whoName(e.updated_by, roster)} at={e.updated_at} />}
@@ -175,7 +200,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                       <span className={`text-[12.5px] font-semibold ${s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{s.def.title}</span>
                       {s.state !== 'done' && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : 'text-g400'}`}>{isNow ? (onHoldNow ? 'On hold' : 'Current') : 'Waiting'}</span>}
                     </div>
-                    <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from {s.def.no === 1 ? 'the inward date' : `Step ${s.def.no - 1}`}</div>
+                    <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from {s.def.no === 1 ? 'when the inward was made' : `Step ${s.def.no - 1}`}</div>
                     {(s.state === 'done' || isNow) && (
                       <div className="grid grid-cols-3 gap-2 mt-1 text-[11px] max-md:text-[12px]">
                         <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Planned</div><div className="text-g700">{fmtWhen(s.plannedAt)}</div></div>

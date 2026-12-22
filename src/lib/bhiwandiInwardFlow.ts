@@ -16,7 +16,8 @@ import { logActivity } from './activityLog';
 import { fmtIST } from './utils';
 import { ADMIN_EMAILS } from '../store';
 import { splitActor } from './loginPerson';
-import { DUE_SOON_MS, type HoldEntry, type TimeState } from './bhiwandiFlow';
+import { DUE_SOON_MS, LR_BUCKET, type HoldEntry, type TimeState } from './bhiwandiFlow';
+import { compressImage, isImageFile } from './compressImage';
 
 // ── Who ─────────────────────────────────────────────────────────────────────
 /**
@@ -78,16 +79,61 @@ export const shortActor = (by: string) => {
   return `${email.split('@')[0]}@${person ? ` (${person})` : ''}`;
 };
 
+// ── The form's lists ────────────────────────────────────────────────────────
+/**
+ * 2026-12-22 (user): Bhiwandi warehouses an inward goes to. Add names here AND in the DB check
+ * bhiwandi_inward_warehouse_check (migration 20261222140000) — change both together.
+ */
+export const INWARD_WAREHOUSES = ['Balaji', 'Swastik', 'Hariom', 'Reliable'] as const;
+export type InwardWarehouse = typeof INWARD_WAREHOUSES[number];
+
+/** Files of an inward — public 'dispatch-documents' bucket, folder bhiwandi-inward/<inward id>/. */
+export const INWARD_BUCKET = LR_BUCKET;
+export type InwardFileField = 'eway_bill_file' | 'invoice_file' | 'sticker_photo' | 'barrel_photo' | 'coa_file';
+export const INWARD_FILES: { key: InwardFileField; label: string; required: boolean; photo: boolean; prefix: string }[] = [
+  { key: 'eway_bill_file', label: 'Eway Bill', required: true, photo: false, prefix: 'eway-bill' },
+  { key: 'invoice_file', label: 'Invoice', required: true, photo: false, prefix: 'invoice' },
+  { key: 'sticker_photo', label: 'Material Sticker Photo', required: true, photo: true, prefix: 'sticker' },
+  { key: 'barrel_photo', label: 'Barrel / Bag Photo', required: true, photo: true, prefix: 'barrel' },
+  { key: 'coa_file', label: 'COA', required: false, photo: false, prefix: 'coa' },
+];
+/** Storage limit per file (bucket file_size_limit). */
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const OK_TYPES = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+export const inwardFileUrl = (path: string) => supabase.storage.from(INWARD_BUCKET).getPublicUrl(path).data.publicUrl;
+export const isPdfPath = (path?: string | null) => !!path && /\.pdf$/i.test(path);
+
+/** Packing as a number ("180", "180 kg" → 180), else null — same rule as the Order form (parseFloat). */
+export function packingNumber(packing?: string | null): number | null {
+  const n = parseFloat(packing || '');
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+/** Unit for Total Qty: the text after the number in Packing ("180 kg" → "kg", "25ltr" → "ltr"), else "kg" ("180", "Loose"). */
+export const packingUnit = (packing?: string | null) => /^\s*\d[\d.,]*\s*([A-Za-z][\w ]*)$/.exec(packing || '')?.[1].trim() || 'kg';
+/** Quantity × Packing when Packing is a number (rounded to 3 decimals), else null (typed by hand). */
+export function autoTotal(quantity: string | number, packing?: string | null): number | null {
+  const q = Number(quantity), p = packingNumber(packing);
+  return p !== null && Number.isFinite(q) && q > 0 ? Math.round(q * p * 1000) / 1000 : null;
+}
+
 // ── Rows ────────────────────────────────────────────────────────────────────
 export interface InwardEntry {
   id: string;
   inward_no: string;
-  inward_date: string;            // YYYY-MM-DD
-  coming_from: string;
-  product_name: string;
-  lot_no: string | null;
-  qty: number;
-  transporter: string | null;
+  warehouse: InwardWarehouse;
+  party_name: string;
+  material_name: string;
+  invoice_no: string;
+  invoice_date: string;           // YYYY-MM-DD
+  quantity: number;               // no. of barrels / bags
+  packing: string;
+  packing_type: string;
+  total_quantity: number;
+  eway_bill_file: string;
+  invoice_file: string;
+  sticker_photo: string;
+  barrel_photo: string;
+  coa_file: string | null;
   vehicle_number: string | null;  // optional at creation; else asked at Step 1 Yes
   remark: string | null;
   created_at: string;
@@ -123,8 +169,10 @@ export async function loadInward(): Promise<{ entries: InwardEntry[]; steps: Inw
   ]);
   if (e.error) throw new Error(`bhiwandi_inward: ${e.error.message}`);
   if (s.error) throw new Error(`bhiwandi_inward_steps: ${s.error.message}`);
-  return { entries: e.data.map(x => ({ ...x, qty: Number(x.qty) })), steps: s.data };
+  return { entries: e.data.map(numbers), steps: s.data };
 }
+/** numeric columns come back as strings from PostgREST. */
+const numbers = (x: InwardEntry): InwardEntry => ({ ...x, quantity: Number(x.quantity), total_quantity: Number(x.total_quantity) });
 
 // ── Where an entry is ───────────────────────────────────────────────────────
 export type InwardStepState = 'done' | 'current' | 'upcoming';
@@ -133,15 +181,14 @@ export interface InwardStepView { def: InwardStepDef; state: InwardStepState; ro
 export interface InwardFlow { state: 'open' | 'hold' | 'done'; current: InwardStepNo | null; steps: InwardStepView[]; plannedAt?: string; doneAt?: string; hold?: InwardStepRow }
 const addHours = (iso: string, h: number) => new Date(Date.parse(iso) + h * 3_600_000).toISOString();
 
-/** Step 1's TAT starts at 00:00 IST of the entry's Date, or when it was created if that is later. */
-export function inwardClockStart(e: Pick<InwardEntry, 'inward_date' | 'created_at'>): string {
-  const day = Date.parse(`${e.inward_date}T00:00:00+05:30`);
-  const made = Date.parse(e.created_at);
-  return new Date(Number.isNaN(made) ? day : Math.max(day, made)).toISOString();
-}
+/**
+ * Step 1's TAT starts when the entry was made (created_at). 2026-12-22: the form's Date field was
+ * replaced by Invoice Date, which can be days before the goods come — so it is not the clock.
+ */
+export const inwardClockStart = (e: Pick<InwardEntry, 'created_at'>): string => new Date(e.created_at).toISOString();
 
 /** Steps in order: done ones, then the first not-done step = current, the rest waiting. */
-export function deriveInwardFlow(e: Pick<InwardEntry, 'inward_date' | 'created_at'>, rows: InwardStepRow[]): InwardFlow {
+export function deriveInwardFlow(e: Pick<InwardEntry, 'created_at'>, rows: InwardStepRow[]): InwardFlow {
   const by = new Map(rows.map(r => [r.step_no, r]));
   const steps: InwardStepView[] = [];
   let prevDone = inwardClockStart(e);
@@ -201,28 +248,93 @@ export function buildInwardItems(entries: InwardEntry[], steps: InwardStepRow[],
 
 // ── The entry form ──────────────────────────────────────────────────────────
 export interface InwardInput {
-  inwardDate: string; comingFrom: string; productName: string; lotNo?: string; qty: string | number;
-  transporter?: string; vehicleNumber?: string; remark?: string;
+  warehouse: string; partyName: string; materialName: string; invoiceNo: string; invoiceDate: string;
+  quantity: string | number; packing: string; packingType: string;
+  /** Used only when Packing is not a number — else Quantity × Packing (autoTotal). */
+  totalQuantity: string | number;
+  vehicleNumber?: string; remark?: string;
+  /** New files picked in the form (a replacement on Edit). */
+  files: Partial<Record<InwardFileField, File | null>>;
 }
 const isYmd = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
-/** '' = fine, else the message. `productNames` = the master list (strict pick), when known. */
-export function inwardInputError(i: InwardInput, productNames?: string[]): string {
-  if (!isYmd(i.inwardDate)) return 'Enter the date.';
-  if (!i.comingFrom?.trim()) return 'Enter where it is coming from (supplier / warehouse).';
-  if (!i.productName?.trim()) return 'Choose the product.';
-  if (productNames && productNames.length && !productNames.includes(i.productName)) return 'Choose the product from the list.';
-  const q = Number(i.qty);
-  if (String(i.qty).trim() === '' || !Number.isFinite(q) || q <= 0) return 'Enter the no. of barrels / qty (more than 0).';
+const posNum = (v: string | number) => String(v).trim() !== '' && Number.isFinite(Number(v)) && Number(v) > 0;
+/** Total Qty that will be saved: auto when Packing is a number, else what was typed. */
+export const totalOf = (i: Pick<InwardInput, 'quantity' | 'packing' | 'totalQuantity'>) => autoTotal(i.quantity, i.packing) ?? Number(i.totalQuantity);
+
+/** A picked file: right type, not too big ('' = fine). Photos are checked again after shrinking. */
+export function inwardFileError(field: InwardFileField, f: File): string {
+  const def = INWARD_FILES.find(x => x.key === field)!;
+  const img = isImageFile(f);
+  if (def.photo && !img) return `${def.label}: choose a photo.`;
+  if (!img && !OK_TYPES.includes(f.type.toLowerCase())) return `${def.label}: only PDF or image files.`;
+  if (!img && f.size > MAX_FILE_BYTES) return `${def.label}: the file is over 10 MB.`;
+  return '';
+}
+
+/**
+ * '' = fine, else the message. `productNames` = the list for a strict pick (left out on Edit when the
+ * material wasn't changed); `existing` = the saved file paths (Edit — a file is then optional to re-pick).
+ */
+export function inwardInputError(i: InwardInput, opts: { productNames?: string[]; existing?: Partial<Record<InwardFileField, string | null>> } = {}): string {
+  if (!(INWARD_WAREHOUSES as readonly string[]).includes(i.warehouse)) return 'Choose the warehouse.';
+  if (!i.partyName?.trim()) return 'Enter the party name.';
+  if (!i.materialName?.trim()) return 'Choose the material.';
+  if (opts.productNames?.length && !opts.productNames.includes(i.materialName)) return 'Choose the material from the list.';
+  if (!i.invoiceNo?.trim()) return 'Enter the invoice no.';
+  if (!isYmd(i.invoiceDate)) return 'Enter the invoice date.';
+  if (i.invoiceDate > todayIST()) return 'The invoice date can’t be in the future.';
+  if (!posNum(i.quantity)) return 'Enter the quantity (more than 0).';
+  if (!i.packing?.trim()) return 'Enter the packing.';
+  if (!i.packingType?.trim()) return 'Choose the packing type.';
+  const total = totalOf(i);
+  if (!Number.isFinite(total) || total <= 0) return 'Enter the total quantity (more than 0).';
+  for (const def of INWARD_FILES) {
+    const f = i.files[def.key];
+    if (f) { const e = inwardFileError(def.key, f); if (e) return e; }
+    else if (def.required && !opts.existing?.[def.key]) return `Upload the ${def.label}.`;
+  }
   const v = normVehicle(i.vehicleNumber);
   if (v && !VEHICLE_RE.test(v)) return 'Vehicle number: letters and digits only, e.g. MH04AB1234.';
   return '';
 }
+
+/** Uploads one file (photos shrunk first) to bhiwandi-inward/<id>/<prefix>-<time>.<ext>; returns the path. */
+export async function uploadInwardFile(inwardId: string, field: InwardFileField, file: File): Promise<string> {
+  const def = INWARD_FILES.find(x => x.key === field)!;
+  const f = isImageFile(file) ? await compressImage(file) : file;
+  if (f.size > MAX_FILE_BYTES) throw new Error(`${def.label}: the file is over 10 MB even after shrinking — choose a smaller one.`);
+  if (!OK_TYPES.includes(f.type.toLowerCase())) throw new Error(`${def.label}: only PDF, JPG, PNG or WebP can be uploaded.`);
+  const ext = (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+  const path = `bhiwandi-inward/${inwardId}/${def.prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const { error } = await supabase.storage.from(INWARD_BUCKET).upload(path, f, { contentType: f.type || undefined, upsert: false });
+  if (error) throw new Error(`${def.label} upload failed: ${error.message}`);
+  return path;
+}
+/** Uploads every picked file; on any failure the ones already uploaded are removed and the error is thrown. */
+async function uploadAll(inwardId: string, files: InwardInput['files']): Promise<Partial<Record<InwardFileField, string>>> {
+  const out: Partial<Record<InwardFileField, string>> = {};
+  try {
+    for (const def of INWARD_FILES) { const f = files[def.key]; if (f) out[def.key] = await uploadInwardFile(inwardId, def.key, f); }
+  } catch (e) { await removeFiles(Object.values(out)); throw e; }
+  return out;
+}
+const removeFiles = async (paths: (string | undefined)[]) => {
+  const p = paths.filter((x): x is string => !!x);
+  if (p.length) { try { await supabase.storage.from(INWARD_BUCKET).remove(p); } catch { /* best effort */ } }
+};
+
 const t = (s?: string) => s?.trim() || null;
 const entryCols = (i: InwardInput) => ({
-  inward_date: i.inwardDate, coming_from: i.comingFrom.trim(), product_name: i.productName.trim(), lot_no: t(i.lotNo),
-  qty: Number(i.qty), transporter: t(i.transporter), vehicle_number: normVehicle(i.vehicleNumber) || null, remark: t(i.remark),
+  warehouse: i.warehouse, party_name: i.partyName.trim(), material_name: i.materialName.trim(), invoice_no: i.invoiceNo.trim(),
+  invoice_date: i.invoiceDate, quantity: Number(i.quantity), packing: i.packing.trim(), packing_type: i.packingType.trim(),
+  total_quantity: totalOf(i), vehicle_number: normVehicle(i.vehicleNumber) || null, remark: t(i.remark),
 });
-const ENTRY_LOG_KEYS = ['inward_date', 'coming_from', 'product_name', 'lot_no', 'qty', 'transporter', 'vehicle_number', 'remark'] as const;
+const ENTRY_LOG_KEYS = ['warehouse', 'party_name', 'material_name', 'invoice_no', 'invoice_date', 'quantity', 'packing', 'packing_type',
+  'total_quantity', 'vehicle_number', 'remark'] as const;
+/** "10 × 180 = 1800 kg" (or "10 · total 500 kg" when Packing is not a number). */
+export const qtyText = (e: Pick<InwardEntry, 'quantity' | 'packing' | 'total_quantity'>) =>
+  packingNumber(e.packing) !== null ? `${e.quantity} × ${e.packing} = ${e.total_quantity} ${packingUnit(e.packing)}`
+    : `${e.quantity} · total ${e.total_quantity} ${packingUnit(e.packing)}`;
 
 const log = (no: string, label: string, action: 'insert' | 'update' | 'delete', before: Record<string, any> | null, after: Record<string, any> | null) =>
   logActivity({ module: 'godown_steps', recordId: no, recordLabel: label, action, before, after });
@@ -239,41 +351,51 @@ async function fresh(id: string): Promise<{ e: InwardEntry; rows: InwardStepRow[
   if (e.error) throw new Error(e.error.message);
   if (r.error) throw new Error(r.error.message);
   if (!e.data) throw new Error('This inward was not found. The list has been refreshed.');
-  const entry = { ...(e.data as InwardEntry), qty: Number((e.data as any).qty) };
+  const entry = numbers(e.data as InwardEntry);
   if (entry.deleted_at) throw new Error(`Inward ${entry.inward_no} was deleted. The list has been refreshed.`);
   const rows = (r.data || []) as InwardStepRow[];
   return { e: entry, rows, flow: deriveInwardFlow(entry, rows) };
 }
 
-/** "+ New Inward". The DB gives the Inward No (IN-0001 …). */
+/** "+ New Inward": files first (folder = the new id), then the row. The DB gives the Inward No (IN-0001 …). */
 export async function createInward(i: InwardInput, by: string, productNames?: string[]): Promise<InwardEntry> {
   if (!canAddInward(by)) throw new Error(INWARD_LOCKED_TIP);
-  const err = inwardInputError(i, productNames);
+  const err = inwardInputError(i, { productNames });
   if (err) throw new Error(err);
-  const cols = entryCols(i);
+  const id = crypto.randomUUID();
+  const paths = await uploadAll(id, i.files);
   // inward_no is replaced by the trigger with the next number from id_counters.
-  const { data, error } = await supabase.from('bhiwandi_inward').insert({ inward_no: 'NEW', ...cols, created_by: by }).select('*').single();
-  if (error) throw new Error(error.message);
-  const e = { ...(data as InwardEntry), qty: Number((data as any).qty) };
-  void log(e.inward_no, `Inward ${e.inward_no} — created (${e.product_name}, ${e.qty} from ${e.coming_from}) by ${shortActor(by)}`, 'insert',
-    null, Object.fromEntries(ENTRY_LOG_KEYS.filter(k => e[k] != null && e[k] !== '').map(k => [k, e[k]])));
+  const { data, error } = await supabase.from('bhiwandi_inward')
+    .insert({ id, inward_no: 'NEW', ...entryCols(i), ...paths, coa_file: paths.coa_file ?? null, created_by: by }).select('*').single();
+  if (error) { await removeFiles(Object.values(paths)); throw new Error(error.message); }
+  const e = numbers(data as InwardEntry);
+  void log(e.inward_no, `Inward ${e.inward_no} — created (${e.material_name}, ${qtyText(e)}, ${e.warehouse}, from ${e.party_name}, invoice ${e.invoice_no}) by ${shortActor(by)}`, 'insert',
+    null, {
+      ...Object.fromEntries(ENTRY_LOG_KEYS.filter(k => e[k] != null && e[k] !== '').map(k => [k, e[k]])),
+      files: INWARD_FILES.filter(d => e[d.key]).map(d => d.label).join(', '),
+    });
   return e;
 }
 
-/** Edit — only while Step 1 is not done. */
+/** Edit — only while Step 1 is not done. A picked file replaces the saved one (the old file stays in storage). */
 export async function editInward(id: string, i: InwardInput, by: string, productNames?: string[]) {
   if (!canAddInward(by)) throw new Error(INWARD_LOCKED_TIP);
-  const err = inwardInputError(i, productNames);
-  if (err) throw new Error(err);
   const { e, flow } = await fresh(id);
+  const err = inwardInputError(i, { productNames, existing: e });
+  if (err) throw new Error(err);
   if (flow.steps[0].state === 'done') throw new Error(`Inward ${e.inward_no} can no longer be edited — Step 1 is done.`);
   const cols = entryCols(i);
   const changed = ENTRY_LOG_KEYS.filter(k => String(e[k] ?? '') !== String(cols[k] ?? ''));
-  if (!changed.length) return;
-  const { error } = await supabase.from('bhiwandi_inward').update({ ...cols, updated_at: new Date().toISOString(), updated_by: by }).eq('id', id);
-  if (error) throw new Error(error.message);
-  void log(e.inward_no, `Inward ${e.inward_no} — edited (${changed.join(', ')}) by ${shortActor(by)}`, 'update',
-    Object.fromEntries(changed.map(k => [k, e[k]])), Object.fromEntries(changed.map(k => [k, cols[k]])));
+  const replaced = INWARD_FILES.filter(d => i.files[d.key]);
+  if (!changed.length && !replaced.length) return;
+  const paths = await uploadAll(id, i.files);
+  const { data, error } = await supabase.from('bhiwandi_inward')
+    .update({ ...cols, ...paths, updated_at: new Date().toISOString(), updated_by: by }).eq('id', id).select('id');
+  if (error || !data?.length) { await removeFiles(Object.values(paths)); throw new Error(error?.message || STALE_MSG); }
+  const what = [...changed, ...replaced.map(d => `${d.label} ${e[d.key] ? 'replaced' : 'added'}`)];
+  void log(e.inward_no, `Inward ${e.inward_no} — edited (${what.join(', ')}) by ${shortActor(by)}`, 'update',
+    { ...Object.fromEntries(changed.map(k => [k, e[k]])), ...Object.fromEntries(replaced.map(d => [d.key, e[d.key] || '—'])) },
+    { ...Object.fromEntries(changed.map(k => [k, cols[k]])), ...Object.fromEntries(replaced.map(d => [d.key, paths[d.key]])) });
 }
 
 /** Step 1: Yes → done (vehicle no. required if the entry has none) · No → on hold at Step 1. */
