@@ -52,10 +52,17 @@ export function Bhiwandi() {
   };
   // 2026-12-21: [ Outward | Documentation ] — Documentation kept in the URL as ?tab=docs.
   const [tab, setTab] = useState<'outward' | 'docs'>(() => (searchParams.get('tab') === 'docs' ? 'docs' : 'outward'));
+  // 2026-12-22: Documentation → [ Outward | Inward ], kept as ?tab=docs&doc=outward|inward.
+  // Old ?tab=docs links (no doc=) open Documentation → Outward.
+  const [docSub, setDocSub] = useState<'outward' | 'inward'>(() => (searchParams.get('doc') === 'inward' ? 'inward' : 'outward'));
   const pickTab = (t: 'outward' | 'docs') => {
     setTab(t);
     setOpenKey(null);
-    setSearchParams(t === 'docs' ? { tab: 'docs' } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
+    setSearchParams(t === 'docs' ? { tab: 'docs', doc: docSub } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
+  };
+  const pickDocSub = (d: 'outward' | 'inward') => {
+    setDocSub(d);
+    setSearchParams({ tab: 'docs', doc: d }, { replace: true });
   };
   const [docRows, setDocRows] = useState<DocStepRow[]>([]);
   const [docError, setDocError] = useState('');
@@ -254,7 +261,9 @@ export function Bhiwandi() {
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Godown</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">Bhiwandi</h1>
-            <p className="text-xs text-g500 mt-1 font-light">{tab === 'docs'
+            <p className="text-xs text-g500 mt-1 font-light">{tab === 'docs' && docSub === 'inward'
+              ? 'Inward documentation at the godown.'
+              : tab === 'docs'
               ? 'LR hard copy from the godown to the main office — every DO whose Outward Step 13 (LR upload) is done.'
               : 'Outward steps for every emailed DO (all warehouses except Wada).'}</p>
           </div>
@@ -264,9 +273,24 @@ export function Bhiwandi() {
             <div className="px-3 py-[5px] text-[11.5px] text-g400 cursor-not-allowed whitespace-nowrap" title="Coming later">Inward (later)</div>
           </div>
         </div>
+        {tab === 'docs' && (
+          // Documentation sub-tabs — small segmented switch, fits on a phone.
+          <div className="mt-3 flex items-center gap-2">
+            <span className="font-mono text-[9px] font-bold tracking-[2px] uppercase text-g400">Documentation</span>
+            <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] w-fit">
+              <div onClick={() => pickDocSub('outward')} className={pillCls(docSub === 'outward')}>Outward</div>
+              <div onClick={() => pickDocSub('inward')} className={pillCls(docSub === 'inward')}>Inward</div>
+            </div>
+          </div>
+        )}
       </div>
 
-      {tab === 'docs' ? (
+      {tab === 'docs' && docSub === 'inward' ? (
+        <div className="mx-4 md:mx-6 mt-4 bg-white border border-g200 rounded px-6 py-12 text-center">
+          <div className="font-serif text-lg text-blk">Inward documentation — coming soon</div>
+          <div className="text-xs text-g500 mt-1 font-light">The steps will be added here later.</div>
+        </div>
+      ) : tab === 'docs' ? (
         <BhiwandiDocView dos={dos} rows={rows} docRows={docRows} docError={loadError || docError} linkInfo={linkInfo} now={now}
           loading={loading} email={email} roster={data.roster} onReload={reload} />
       ) : (<>
