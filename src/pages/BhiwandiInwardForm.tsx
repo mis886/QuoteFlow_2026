@@ -333,7 +333,7 @@ export function BhiwandiInwardForm() {
                   const viewUrl = file ? localUrls[d.key] : saved ? inwardFileUrl(saved) : null;
                   return (
                     <div key={d.key} className="min-w-0">
-                      <label className={topLabelCls}>{label} {d.required ? <Req /> : <span className="normal-case tracking-normal font-normal text-g400">(optional)</span>}</label>
+                      <label className={topLabelCls}>{label} {d.required && <Req />}</label>
                       <input type="file" id={inputId} className="hidden" accept={d.photo ? 'image/*' : 'application/pdf,image/*'}
                         onChange={e => { pickFile(d.key, e.target.files?.[0] ?? null); e.target.value = ''; }} />
                       <div className="flex items-center gap-1.5">
