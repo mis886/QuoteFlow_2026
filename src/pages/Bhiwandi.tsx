@@ -15,11 +15,14 @@ import { BhiwandiItem, BhiwandiList } from '../components/BhiwandiList';
 import { BhiwandiDrawer } from '../components/BhiwandiDrawer';
 import { BhiwandiDocView } from '../components/BhiwandiDocView';
 import { clearDocSteps, loadDocRows, type DocStepRow } from '../lib/bhiwandiDocFlow';
+import { BhiwandiInwardView } from '../components/BhiwandiInwardView';
+import { loadInward, type InwardEntry, type InwardStepRow } from '../lib/bhiwandiInwardFlow';
 
 // /bhiwandi — Bhiwandi godown outward steps per DO (see src/lib/bhiwandiFlow.ts).
 // Standalone: reads DOs from stock_movements, writes only godown_steps.
 
 type Pill = 'open' | 'hold' | 'done';
+type MainTab = 'outward' | 'docs' | 'inward';
 const TIME_RANK = { late: 0, due_soon: 1, on_time: 2, none: 3, hold: 4, done: 5 } as const;
 // max-md: taller, larger pills on phones (≈40px tap target); desktop unchanged.
 const pillCls = (on: boolean) =>
@@ -51,15 +54,19 @@ export function Bhiwandi() {
     setSearchParams(t === 'all' ? {} : { type: t }, { replace: true });
   };
   // 2026-12-21: [ Outward | Documentation ] — Documentation kept in the URL as ?tab=docs.
-  const [tab, setTab] = useState<'outward' | 'docs'>(() => (searchParams.get('tab') === 'docs' ? 'docs' : 'outward'));
+  // 2026-12-22: + Inward (?tab=inward).
+  const [tab, setTab] = useState<MainTab>(() => { const t = searchParams.get('tab'); return t === 'docs' || t === 'inward' ? t : 'outward'; });
   // 2026-12-22: Documentation → [ Outward | Inward ], kept as ?tab=docs&doc=outward|inward.
   // Old ?tab=docs links (no doc=) open Documentation → Outward.
   const [docSub, setDocSub] = useState<'outward' | 'inward'>(() => (searchParams.get('doc') === 'inward' ? 'inward' : 'outward'));
-  const pickTab = (t: 'outward' | 'docs') => {
+  const pickTab = (t: MainTab) => {
     setTab(t);
     setOpenKey(null);
-    setSearchParams(t === 'docs' ? { tab: 'docs', doc: docSub } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
+    setSearchParams(t === 'docs' ? { tab: 'docs', doc: docSub } : t === 'inward' ? { tab: 'inward' } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
   };
+  const [inEntries, setInEntries] = useState<InwardEntry[]>([]);
+  const [inSteps, setInSteps] = useState<InwardStepRow[]>([]);
+  const [inError, setInError] = useState('');
   const pickDocSub = (d: 'outward' | 'inward') => {
     setDocSub(d);
     setSearchParams({ tab: 'docs', doc: d }, { replace: true });
@@ -78,10 +85,14 @@ export function Bhiwandi() {
     setLoading(true);
     try {
       // Documentation rows load next to the Outward ones; a failure there only shows on the Documentation tab.
-      const [res, doc] = await Promise.all([
+      // Inward too (2026-12-22): a failure there only shows on the Inward tab.
+      const [res, doc, inw] = await Promise.all([
         loadBhiwandi(),
         loadDocRows().then(r => ({ r, err: '' }), (e: any) => ({ r: null, err: e?.message || 'Could not load Documentation.' })),
+        loadInward().then(r => ({ r, err: '' }), (e: any) => ({ r: null, err: e?.message || 'Could not load Inward.' })),
       ]);
+      if (inw.r) { setInEntries(inw.r.entries); setInSteps(inw.r.steps); }
+      setInError(inw.err);
       setDos(res.dos);
       setRows(res.rows);
       setLoadError('');
@@ -261,7 +272,9 @@ export function Bhiwandi() {
           <div>
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Godown</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">Bhiwandi</h1>
-            <p className="text-xs text-g500 mt-1 font-light">{tab === 'docs' && docSub === 'inward'
+            <p className="text-xs text-g500 mt-1 font-light">{tab === 'inward'
+              ? 'Goods coming into the Bhiwandi godown — add with “New Inward”, then 5 steps.'
+              : tab === 'docs' && docSub === 'inward'
               ? 'Inward documentation at the godown.'
               : tab === 'docs'
               ? 'LR hard copy from the godown to the main office — every DO whose Outward Step 13 (LR upload) is done.'
@@ -270,7 +283,7 @@ export function Bhiwandi() {
           <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
             <div onClick={() => pickTab('outward')} className={pillCls(tab === 'outward')}>Outward</div>
             <div onClick={() => pickTab('docs')} className={pillCls(tab === 'docs')}>Documentation</div>
-            <div className="px-3 py-[5px] text-[11.5px] text-g400 cursor-not-allowed whitespace-nowrap" title="Coming later">Inward (later)</div>
+            <div onClick={() => pickTab('inward')} className={pillCls(tab === 'inward')}>Inward</div>
           </div>
         </div>
         {tab === 'docs' && (
@@ -285,7 +298,10 @@ export function Bhiwandi() {
         )}
       </div>
 
-      {tab === 'docs' && docSub === 'inward' ? (
+      {tab === 'inward' ? (
+        <BhiwandiInwardView entries={inEntries} steps={inSteps} loadError={loadError || inError} now={now}
+          loading={loading} email={email} roster={data.roster} onReload={reload} />
+      ) : tab === 'docs' && docSub === 'inward' ? (
         <div className="mx-4 md:mx-6 mt-4 bg-white border border-g200 rounded px-6 py-12 text-center">
           <div className="font-serif text-lg text-blk">Inward documentation — coming soon</div>
           <div className="text-xs text-g500 mt-1 font-light">The steps will be added here later.</div>
