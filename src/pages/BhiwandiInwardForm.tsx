@@ -23,7 +23,9 @@ const PRODUCT_NAMES = LINE_ITEM_PRODUCT_NAMES as string[];
 
 const labelCls = 'block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]';
 const topLabelCls = 'block text-[10px] font-bold text-g500 uppercase tracking-[0.5px] mb-[3px]';
-const cardHeaderCls = 'font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt p-[11px_16px] border-b border-g200';
+// Card + section title: same as the DO form (NewStockOutward.tsx).
+const cardCls = 'bg-white border border-g200 p-[18px_20px] max-md:p-[14px_16px]';
+const cardHeaderCls = 'font-mono text-[8.5px] font-bold tracking-[2.5px] uppercase text-red-mrt mb-[12px] pb-[7px] border-b border-g200';
 const inputCls = (bad?: string) =>
   `w-full font-sans text-[13px] text-blk bg-white border ${bad ? 'border-red-mrt' : 'border-g300 focus:border-red-mrt'} rounded-[3px] p-[7px_10px] outline-none focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:h-11 max-md:text-[16px]`;
 const Req = () => <span className="text-red-mrt">*</span>;
@@ -215,9 +217,9 @@ export function BhiwandiInwardForm() {
 
             {/* Party (vehicle no. is asked at Step 1, not here) */}
             <div className="grid grid-cols-12 gap-[12px]">
-              <div className="col-span-12 bg-white border border-g200">
+              <div className={`col-span-12 ${cardCls}`}>
                 <div className={cardHeaderCls}>Party</div>
-                <div className="p-[12px_16px] grid grid-cols-2 gap-[10px] max-md:grid-cols-1">
+                <div className="grid grid-cols-2 gap-[10px] max-md:grid-cols-1">
                   <div>
                     <label className={labelCls}>Party Name <Req /></label>
                     <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
@@ -229,20 +231,20 @@ export function BhiwandiInwardForm() {
             </div>
 
             {/* PRODUCTS — one row per material (same look as the DO form; rows become cards on a phone) */}
-            <div className="bg-white border border-g200">
+            <div className={cardCls}>
               <div className={cardHeaderCls}>Products</div>
-              <div className="p-[12px_16px]">
+              <div>
                 <div className="overflow-x-auto max-md:overflow-visible">
                   <table className="w-full border-collapse min-w-[900px] phone-card-table">
                     <thead>
                       <tr>
                         <th className={`${thCls} md:w-[28px]`}>#</th>
-                        <th className={thCls}>Material Name *</th>
-                        <th className={thCls}>Quantity * <span className="normal-case tracking-normal font-normal">(barrels / bags)</span></th>
-                        <th className={thCls}>Packing *</th>
-                        <th className={thCls}>Total Qty *</th>
-                        <th className={thCls}>Packing Type *</th>
-                        <th className={thCls}>MOU *</th>
+                        <th className={`${thCls} md:w-[32%]`}>Material Name *</th>
+                        <th className={`${thCls} md:w-[14%]`}>Quantity * <span className="normal-case tracking-normal font-normal">(barrels / bags)</span></th>
+                        <th className={`${thCls} md:w-[12%]`}>Packing *</th>
+                        <th className={`${thCls} md:w-[13%]`}>Total Qty *</th>
+                        <th className={`${thCls} md:w-[16%]`}>Packing Type *</th>
+                        <th className={`${thCls} md:w-[8%]`}>MOU *</th>
                         <th className={thCls}></th>
                       </tr>
                     </thead>
@@ -259,17 +261,17 @@ export function BhiwandiInwardForm() {
                                 onChange={name => setLine(idx, { materialName: name }, 'materialName')} />
                               <CellErr msg={er('materialName')} />
                             </td>
-                            <td className="px-[5px] py-[5px] w-[120px]" data-label="Quantity * (barrels / bags)">
+                            <td className="px-[5px] py-[5px]" data-label="Quantity * (barrels / bags)">
                               <input type="number" inputMode="decimal" min={0} step="any" value={l.quantity} className={cellInput(er('quantity'))}
                                 onChange={e => setLine(idx, { quantity: e.target.value }, 'quantity', 'totalQuantity')} />
                               <CellErr msg={er('quantity')} />
                             </td>
-                            <td className="px-[5px] py-[5px] w-[110px]" data-label="Packing *">
+                            <td className="px-[5px] py-[5px]" data-label="Packing *">
                               <input type="text" value={l.packing} maxLength={40} placeholder="e.g. 180" className={cellInput(er('packing'))}
                                 onChange={e => setPacking(idx, e.target.value)} />
                               <CellErr msg={er('packing')} />
                             </td>
-                            <td className="px-[5px] py-[5px] w-[120px]" data-label="Total Qty *">
+                            <td className="px-[5px] py-[5px]" data-label="Total Qty *">
                               {auto !== null
                                 ? <input className={`${cellLocked} font-semibold`} value={String(auto)} readOnly title="= Quantity × Packing" />
                                 : <input type="number" inputMode="decimal" min={0} step="any" value={l.totalQuantity} className={cellInput(er('totalQuantity'))}
@@ -277,13 +279,13 @@ export function BhiwandiInwardForm() {
                                     onChange={e => setLine(idx, { totalQuantity: e.target.value }, 'totalQuantity')} />}
                               <CellErr msg={er('totalQuantity')} />
                             </td>
-                            <td className="px-[5px] py-[5px] w-[150px]" data-label="Packing Type *">
+                            <td className="px-[5px] py-[5px]" data-label="Packing Type *">
                               <div className={cellBox(er('packingType'))}>
                                 <PackingTypeSelect options={packingTypes} value={l.packingType} onChange={v => setLine(idx, { packingType: v }, 'packingType')} />
                               </div>
                               <CellErr msg={er('packingType')} />
                             </td>
-                            <td className="px-[5px] py-[5px] w-[80px]" data-label="MOU *">
+                            <td className="px-[5px] py-[5px]" data-label="MOU *">
                               <select value={l.mou} className={`${cellInput(er('mou'))} cursor-pointer`} onChange={e => setLine(idx, { mou: e.target.value }, 'mou')}>
                                 <option value=""></option>
                                 {INWARD_MOU_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
@@ -319,9 +321,9 @@ export function BhiwandiInwardForm() {
             </div>
 
             {/* Documents & Photos */}
-            <div className="bg-white border border-g200 max-md:[&_label:has(input[type=file])]:min-h-11">
+            <div className={`${cardCls} max-md:[&_label:has(input[type=file])]:min-h-11`}>
               <div className={cardHeaderCls}>Documents & Photos</div>
-              <div className="p-[14px_16px] grid grid-cols-5 gap-[12px] max-lg:grid-cols-3 max-md:grid-cols-1">
+              <div className="grid grid-cols-5 gap-[12px] max-lg:grid-cols-3 max-md:grid-cols-1">
                 {INWARD_FILES.map(d => {
                   const file = form.files[d.key] || null;
                   const saved = entry?.[d.key] || null;
