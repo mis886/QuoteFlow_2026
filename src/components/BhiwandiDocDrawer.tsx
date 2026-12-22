@@ -5,8 +5,8 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { lrUrl, stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  DOC_HAND_PERSONS, DOC_LOCKED_TIP, DOC_MEDIUMS, DOC_RECEIVERS, canActDocStep, docClockStart, docStepError, fmtDocDate,
-  lastDocUndoStep, sentThroughText, todayIST,
+  DOC_HAND_PERSONS, DOC_LOCKED_TIP, DOC_MEDIUMS, DOC_RECEIVERS, canActDocStep, canHoldDoc, docClockStart, docStepDoers, docStepError, fmtDocDate,
+  lastDocUndoStep, normVehicle, sentThroughText, todayIST,
   type DocItemBase, type DocMedium, type DocStepInput, type DocStepNo, type DocStepRow, type DocStepView,
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
@@ -91,11 +91,19 @@ export function DocStepForm({ stepNo, value, onChange, disabled, minDate }: {
           </div>
         )}
         {value.medium === 'porter' && (
-          <label className="block">
-            <span className={LABEL}>Porter name <span className="normal-case tracking-normal font-sans font-normal">(optional)</span></span>
-            <input type="text" value={value.porterName || ''} disabled={disabled} maxLength={60}
-              onChange={e => set({ porterName: e.target.value })} className={INPUT} />
-          </label>
+          <div className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
+            <label className="block">
+              <span className={LABEL}>Vehicle number <Req /></span>
+              {/* Saved without spaces, in capitals (normVehicle) — shown that way as you type. */}
+              <input type="text" value={value.vehicleNumber || ''} disabled={disabled} maxLength={16} placeholder="e.g. MH04AB1234" autoComplete="off" spellCheck={false}
+                onChange={e => set({ vehicleNumber: normVehicle(e.target.value) })} className={`${INPUT} font-mono uppercase`} />
+            </label>
+            <label className="block">
+              <span className={LABEL}>Porter name <span className="normal-case tracking-normal font-sans font-normal">(optional)</span></span>
+              <input type="text" value={value.porterName || ''} disabled={disabled} maxLength={60}
+                onChange={e => set({ porterName: e.target.value })} className={INPUT} />
+            </label>
+          </div>
         )}
         {value.medium === 'other' && (
           <label className="block">
@@ -197,8 +205,8 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
     if (!undoStep) { setFooterMsg('Nothing to undo for this DO'); return; }
     setConfirmUndo(true);
   };
-  // Hold / Resume: the logins that can do the current step.
-  const canHold = !!flow.current && canActDocStep(email, flow.current) && !d.deleted;
+  // Hold / Resume: bhiwandi@, mum@, mis@, shishir@ (DOC_HOLD_ACTORS), 2026-12-22.
+  const canHold = !!flow.current && canHoldDoc(email) && !d.deleted;
   const doHold = async () => {
     if (!holdReason.trim()) { setHoldErr('Enter the reason for the hold.'); return; }
     if (await onHold(holdReason)) { setConfirmHold(false); setHoldReason(''); }
@@ -295,14 +303,17 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
                       </div>
                     ))}
                     {s.state === 'done' && <WhoLine word="Done" who={whoName(s.row?.done_by, roster)} at={doneAt} />}
-                    {isNow && !d.deleted && (
+                    {/* 2026-12-22: logins that can't do this step see who does it — no form, no button. */}
+                    {isNow && !d.deleted && !can && (
+                      <div className="mt-2 text-[11.5px] text-g600 bg-g100 border border-g200 rounded-[4px] px-2.5 py-1.5 max-md:text-[12.5px]">Step {s.def.no} is done by {docStepDoers(s.def.no)}</div>
+                    )}
+                    {isNow && !d.deleted && can && (
                       <div className="mt-2 space-y-2" title={tip}>
                         <DocStepForm stepNo={s.def.no} value={form} onChange={v => { setForm(v); setLocalErr(''); }} disabled={off} minDate={sentDate} />
                         <div className="flex gap-2">
-                          <button type="button" disabled={off} onClick={() => click(s.def.no)} className={`${btn} flex-1 bg-blk text-white hover:bg-dark ${can ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`}>{s.def.button}</button>
+                          <button type="button" disabled={off} onClick={() => click(s.def.no)} className={`${btn} flex-1 bg-blk text-white hover:bg-dark disabled:cursor-wait`}>{s.def.button}</button>
                         </div>
                         {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
-                        {!can && <div className="text-[10.5px] text-g500">{DOC_LOCKED_TIP}.</div>}
                       </div>
                     )}
                   </div>

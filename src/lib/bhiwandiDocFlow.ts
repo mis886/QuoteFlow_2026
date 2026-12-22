@@ -22,14 +22,14 @@ import { fmtIST } from './utils';
 import { ADMIN_EMAILS } from '../store';
 import { splitActor } from './loginPerson';
 import {
-  BHIWANDI_ACT_EMAILS, DUE_SOON_MS, S_LR, isSelfPickupDO, legacyLrDone,
+  DUE_SOON_MS, S_LR, isSelfPickupDO, legacyLrDone,
   type BhiwandiDO, type GodownStepRow, type HoldEntry, type TimeState,
 } from './bhiwandiFlow';
 
 // ── The steps — ONE place to change names, who can act, TATs and fields ─────
 export type DocStepNo = 1 | 2 | 3;
 /** Inputs a step asks for (the drawer / bulk forms show them by step, DocStepForm). */
-export type DocField = 'sent_date' | 'medium' | 'courier_name' | 'docket_no' | 'porter_name' | 'other_details' | 'hand_person' | 'received_by' | 'received_date';
+export type DocField = 'sent_date' | 'medium' | 'courier_name' | 'docket_no' | 'vehicle_number' | 'porter_name' | 'other_details' | 'hand_person' | 'received_by' | 'received_date';
 export interface DocStepDef {
   no: DocStepNo;
   title: string;
@@ -45,17 +45,29 @@ export interface DocStepDef {
   /** Bulk button for this step (tick several DOs, one form) — only steps that have one. */
   bulkButton?: string;
 }
-// 2026-12-21 (user): the real steps. Every Bhiwandi act login (incl. bhiwandi@) can do
-// every step for now; assign a step to fewer logins by changing its `actors` here.
-const EVERYONE = BHIWANDI_ACT_EMAILS;
+// 2026-12-22 (user): who can act on each step. Steps 1–2 at the godown (bhiwandi@ —
+// Kiran More / Sunny Taware via the PIN screen), Step 3 at the Mumbai office (mum@);
+// admins mis@ + shishir@ can do every step. Undo = the actors of the step being undone.
+// The DB enforces the SAME lists (trigger bhiwandi_doc_steps_guard_actors, migration
+// 20261222100000) — change both together.
+const DOC_ADMINS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
+const GODOWN = ['bhiwandi@himalayaterpene.com', ...DOC_ADMINS];
+const OFFICE = ['mum@himalayaterpene.com', ...DOC_ADMINS];
+/** Put on hold / Resume. */
+export const DOC_HOLD_ACTORS = ['bhiwandi@himalayaterpene.com', 'mum@himalayaterpene.com', ...DOC_ADMINS];
 export const DOC_STEPS: DocStepDef[] = [
-  { no: 1, title: 'Hard copy sent to office', short: 'Sent', actors: EVERYONE, tatHours: 24,
+  { no: 1, title: 'Hard copy sent to office', short: 'Sent', actors: GODOWN, tatHours: 24,
     fields: ['sent_date'], button: 'Done', bulkButton: 'Mark sent' },
-  { no: 2, title: 'Sent through', short: 'Sent through', actors: EVERYONE, tatHours: 24,
-    fields: ['medium', 'courier_name', 'docket_no', 'porter_name', 'other_details', 'hand_person'], button: 'Done', bulkButton: 'Sent through' },
-  { no: 3, title: 'LR original received', short: 'Received', actors: EVERYONE, tatHours: 48,
+  { no: 2, title: 'Sent through', short: 'Sent through', actors: GODOWN, tatHours: 24,
+    fields: ['medium', 'courier_name', 'docket_no', 'vehicle_number', 'porter_name', 'other_details', 'hand_person'], button: 'Done', bulkButton: 'Sent through' },
+  { no: 3, title: 'LR original received', short: 'Received', actors: OFFICE, tatHours: 48,
     fields: ['received_by', 'received_date'], button: 'Done' },
 ];
+/** "bhiwandi@ / mum@" — who does a step, for the drawer's view-only text. */
+export const docStepDoers = (stepNo: number) =>
+  docStepDef(stepNo).actors.filter(e => !DOC_ADMINS.includes(e)).map(e => `${e.split('@')[0]}@`).join(' / ');
+/** Vehicle number as saved: no spaces, capitals ("mh 04 ab 1234" → "MH04AB1234"). */
+export const normVehicle = (v?: string | null) => (v || '').replace(/\s+/g, '').toUpperCase();
 /** Step 2 "In hand" — who carried it. Add names here. */
 export const DOC_HAND_PERSONS = ['Pradeep Waghare'];
 /** Step 3 "Received by" (Mumbai office). Add names here. */
@@ -73,6 +85,10 @@ const loginOnly = (who: string) => splitActor(who).email.trim().toLowerCase();
 export const canActDocStep = (email: string | null | undefined, stepNo: number) =>
   !!email && !!docStepDef(stepNo)?.actors.map(e => e.toLowerCase()).includes(loginOnly(email));
 export const DOC_LOCKED_TIP = 'Your login cannot update this Documentation step';
+export const canHoldDoc = (email: string | null | undefined) => !!email && DOC_HOLD_ACTORS.includes(loginOnly(email));
+export const DOC_HOLD_LOCKED = 'Only bhiwandi@, mum@, mis@ and shishir@ can put a DO on hold or resume it.';
+/** Bulk Mark sent / Sent through: the godown + admins (= Steps 1–2 actors). */
+export const canBulkDoc = (email: string | null | undefined) => canActDocStep(email, 1) && canActDocStep(email, 2);
 /**
  * Delete in the drawer (remove the DO from Documentation only) — admins only: ADMIN_EMAILS
  * (store), the same list as public.is_ticket_admin(), which the DB trigger checks too.
@@ -99,6 +115,7 @@ export interface DocStepRow {
   courier_name: string | null;    // Step 2 Courier
   docket_no: string | null;       // Step 2 Courier (optional)
   porter_name: string | null;     // Step 2 Porter (optional)
+  vehicle_number?: string | null; // Step 2 Porter (required since 2026-12-22; no spaces, capitals)
   other_details: string | null;   // Step 2 Other
   hand_person: string | null;     // Step 2 In hand
   received_by: string | null;     // Step 3
@@ -228,12 +245,12 @@ export function docTimeState(flow: DocFlow, now: number): TimeState {
 /** The step "Undo last step" takes back: the last done one. */
 export const lastDocUndoStep = (flow: DocFlow) => [...flow.steps].reverse().find(s => s.state === 'done');
 
-/** Step 2 in words: "Courier DTDC · Docket 123", "Porter Ramesh", "Other — by bus", "In hand — Pradeep Waghare", or ''. */
-export function sentThroughText(r?: Pick<DocStepRow, 'medium' | 'courier_name' | 'docket_no' | 'porter_name' | 'other_details' | 'hand_person'> | null): string {
+/** Step 2 in words: "Courier DTDC · Docket 123", "Porter MH04AB1234 · Ramesh", "Other — by bus", "In hand — Pradeep Waghare", or ''. */
+export function sentThroughText(r?: Pick<DocStepRow, 'medium' | 'courier_name' | 'docket_no' | 'vehicle_number' | 'porter_name' | 'other_details' | 'hand_person'> | null): string {
   if (!r?.medium) return '';
   switch (r.medium) {
     case 'courier': return [`Courier ${r.courier_name?.trim() || ''}`.trim(), r.docket_no?.trim() ? `Docket ${r.docket_no.trim()}` : ''].filter(Boolean).join(' · ');
-    case 'porter': return r.porter_name?.trim() ? `Porter ${r.porter_name.trim()}` : 'Porter';
+    case 'porter': return ['Porter', [r.vehicle_number?.trim(), r.porter_name?.trim()].filter(Boolean).join(' · ')].filter(Boolean).join(' ');
     case 'other': return `Other — ${r.other_details?.trim() || ''}`;
     case 'in_hand': return `In hand — ${r.hand_person?.trim() || ''}`;
   }
@@ -275,7 +292,7 @@ const STALE_MSG = 'Someone else just updated this DO. The list has been refreshe
 const HOLD_MSG = (d: BhiwandiDO) => `DO ${d.doNumber} is on hold — press Resume first.`;
 export interface DocStepInput {
   sentDate?: string;                                   // Step 1
-  medium?: DocMedium; courierName?: string; docketNo?: string; porterName?: string; otherDetails?: string; handPerson?: string;   // Step 2
+  medium?: DocMedium; courierName?: string; docketNo?: string; vehicleNumber?: string; porterName?: string; otherDetails?: string; handPerson?: string;   // Step 2
   receivedBy?: string; receivedDate?: string;          // Step 3
 }
 const isYmd = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -293,6 +310,8 @@ export function docStepError(stepNo: number, i: DocStepInput, sentDate?: string 
   if (stepNo === 2) {
     if (!DOC_MEDIUMS.some(m => m.key === i.medium)) return 'Choose the medium: Courier, Porter, Other or In hand.';
     if (i.medium === 'courier' && !i.courierName?.trim()) return 'Enter the courier name.';
+    if (i.medium === 'porter' && !normVehicle(i.vehicleNumber)) return 'Enter the vehicle number.';
+    if (i.medium === 'porter' && !/^[A-Z0-9]{4,12}$/.test(normVehicle(i.vehicleNumber))) return 'Vehicle number: letters and digits only, e.g. MH04AB1234.';
     if (i.medium === 'other' && !i.otherDetails?.trim()) return 'Enter the details.';
     if (i.medium === 'in_hand' && !DOC_HAND_PERSONS.includes(i.handPerson || '')) return 'Choose the person who carried it.';
   }
@@ -328,7 +347,7 @@ const log = (d: BhiwandiDO, label: string, before: Record<string, any>, after: R
 
 /** Every data column, empty — a step writes only its own. */
 const EMPTY_DATA = {
-  sent_date: null, medium: null, courier_name: null, docket_no: null, porter_name: null, other_details: null,
+  sent_date: null, medium: null, courier_name: null, docket_no: null, vehicle_number: null, porter_name: null, other_details: null,
   hand_person: null, received_by: null, received_date: null, remark: null,
 } as const;
 /** The step's own columns from the form (trimmed; optional ones null when empty). */
@@ -339,6 +358,7 @@ function stepData(stepNo: DocStepNo, i: DocStepInput): Partial<DocStepRow> {
     medium: i.medium!,
     courier_name: i.medium === 'courier' ? t(i.courierName) : null,
     docket_no: i.medium === 'courier' ? t(i.docketNo) : null,
+    vehicle_number: i.medium === 'porter' ? normVehicle(i.vehicleNumber) || null : null,
     porter_name: i.medium === 'porter' ? t(i.porterName) : null,
     other_details: i.medium === 'other' ? t(i.otherDetails) : null,
     hand_person: i.medium === 'in_hand' ? t(i.handPerson) : null,
@@ -351,14 +371,14 @@ function logText(stepNo: number, r: Partial<DocStepRow>): string {
   if (stepNo === 2) {
     const m = mediumLabel(r.medium);
     const detail = r.medium === 'courier' ? [r.courier_name, r.docket_no ? `docket ${r.docket_no}` : ''].filter(Boolean).join(', ')
-      : r.medium === 'porter' ? r.porter_name || '' : r.medium === 'other' ? r.other_details || '' : r.hand_person || '';
+      : r.medium === 'porter' ? [r.vehicle_number, r.porter_name].filter(Boolean).join(', ') : r.medium === 'other' ? r.other_details || '' : r.hand_person || '';
     return `sent through ${m}${detail ? ` (${detail})` : ''}`;
   }
   return `LR original received by ${r.received_by} on ${fmtDocDate(r.received_date)}`;
 }
 /** The step's entries for the History Log before/after (only filled ones). */
 const logFields = (r: Partial<DocStepRow>) => Object.fromEntries(
-  (['sent_date', 'medium', 'courier_name', 'docket_no', 'porter_name', 'other_details', 'hand_person', 'received_by', 'received_date'] as const)
+  (['sent_date', 'medium', 'courier_name', 'docket_no', 'vehicle_number', 'porter_name', 'other_details', 'hand_person', 'received_by', 'received_date'] as const)
     .filter(k => r[k]).map(k => [k, k === 'medium' ? mediumLabel(r[k]) : r[k]]));
 
 /** One click on the DO's current Documentation step. Re-reads the DO first. */
@@ -384,6 +404,7 @@ export async function completeDocStep(d: BhiwandiDO, stepNo: DocStepNo, input: D
 
 /** One step for several DOs at once (one courier / person carries many LRs). Each DO is saved and logged on its own. */
 export async function bulkCompleteDocStep(dos: BhiwandiDO[], stepNo: DocStepNo, input: DocStepInput & { by: string }): Promise<{ ok: string[]; failed: { doNumber: string; message: string }[] }> {
+  if (!canBulkDoc(input.by) || !docStepDef(stepNo).bulkButton) throw new Error('Only bhiwandi@, mis@ and shishir@ can do the bulk steps.');
   const e = docStepError(stepNo, input);
   if (e) throw new Error(e);
   const ok: string[] = [];
@@ -487,7 +508,7 @@ export async function holdDoc(d: BhiwandiDO, opts: { by: string; reason: string 
   const { flow } = await fresh(d);
   if (flow.state === 'hold') throw new Error(`DO ${d.doNumber} is already on hold. The list has been refreshed.`);
   if (flow.state !== 'open' || !flow.current) throw new Error(`DO ${d.doNumber} is done — nothing to hold.`);
-  if (!canActDocStep(opts.by, flow.current)) throw new Error(DOC_LOCKED_TIP);
+  if (!canHoldDoc(opts.by)) throw new Error(DOC_HOLD_LOCKED);
   const { error } = await supabase.from('bhiwandi_doc_steps').upsert({
     movement_key: d.key, stock_movement_id: d.movementId ?? null, do_number: d.doNumber, step_no: flow.current,
     hold_at: new Date().toISOString(), hold_by: opts.by, hold_reason: reason,
@@ -502,7 +523,7 @@ export async function resumeDoc(d: BhiwandiDO, opts: { by: string }) {
   const { lr, flow, all } = await fresh(d);
   const h = flow.hold;
   if (flow.state !== 'hold' || !h?.hold_at || !flow.current) throw new Error(`DO ${d.doNumber} is not on hold any more. The list has been refreshed.`);
-  if (!canActDocStep(opts.by, flow.current)) throw new Error(DOC_LOCKED_TIP);
+  if (!canHoldDoc(opts.by)) throw new Error(DOC_HOLD_LOCKED);
   const now = new Date();
   const heldMs = now.getTime() - Date.parse(h.hold_at);
   const row = all.find(r => r.id === h.id) ?? h;

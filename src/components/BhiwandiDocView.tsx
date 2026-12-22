@@ -4,7 +4,7 @@ import { normalizeSearchText } from '../lib/utils';
 import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiDO, type BhiwandiStepDef, type GodownStepRow } from '../lib/bhiwandiFlow';
 import {
-  DOC_STEPS, bulkCompleteDocStep, buildDocItems, canRemoveFromDocs, docStepDef, docStepError, removeFromDocumentation, holdDoc, resumeDoc, canActDocStep, completeDocStep, undoLastDocStep,
+  DOC_STEPS, bulkCompleteDocStep, buildDocItems, canRemoveFromDocs, docStepDef, docStepError, removeFromDocumentation, holdDoc, resumeDoc, canActDocStep, canBulkDoc, completeDocStep, undoLastDocStep,
   type DocStepInput, type DocStepNo, type DocStepRow,
 } from '../lib/bhiwandiDocFlow';
 import type { DoLinkInfo } from '../lib/bhiwandiDispatchLink';
@@ -69,7 +69,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
   const pickTile = (k: TileKey | null) => { setTile(k === 'done' ? null : k); setPill(k === 'done' ? 'done' : 'all'); };
   const q = normalizeSearchText(search.trim());
   const hit = (it: DocItem) => !q || [it.d.doNumber, it.d.party, it.link?.soNumber, it.lr.lrNumber, it.link?.invoiceNumber,
-    it.done[2]?.courier_name, it.done[2]?.docket_no, it.done[2]?.porter_name, it.done[2]?.hand_person, it.done[2]?.other_details, it.done[3]?.received_by]
+    it.done[2]?.courier_name, it.done[2]?.docket_no, it.done[2]?.vehicle_number, it.done[2]?.porter_name, it.done[2]?.hand_person, it.done[2]?.other_details, it.done[3]?.received_by]
     .some(v => normalizeSearchText(v || '').includes(q));
   const searched = items.filter(hit);
   const pillCount = (p: Pill) => searched.filter(it => inPill(it, p)).length;
@@ -92,7 +92,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
   // and that this login can do. Ticked DOs are grouped by their step — one button per step.
   const BULK_STEPS = DOC_STEPS.filter(s => s.bulkButton).map(s => s.no);
   const tickable = (it: DocItem) => !it.d.deleted && it.flow.state === 'open' && !!it.flow.current
-    && BULK_STEPS.includes(it.flow.current) && canActDocStep(email, it.flow.current);
+    && BULK_STEPS.includes(it.flow.current) && canActDocStep(email, it.flow.current) && canBulkDoc(email);
   const tickableShown = shown.filter(tickable);
   const pickedItems = items.filter(it => picked.has(it.d.key) && tickable(it));
   const pickedAt = (n: DocStepNo) => pickedItems.filter(it => it.flow.current === n);
@@ -175,7 +175,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
         </div>
         <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-8 w-full sm:w-auto sm:min-w-[260px] focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:flex-1 max-md:min-w-0">
           <Search size={11} className="text-g400 shrink-0" />
-          <input type="text" placeholder="DO, SO, LR no., party, docket…" value={search} onChange={e => setSearch(e.target.value)}
+          <input type="text" placeholder="DO, SO, LR no., party, docket, vehicle…" value={search} onChange={e => setSearch(e.target.value)}
             className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]" />
         </div>
         <button type="button" onClick={() => void onReload()} disabled={loading} title="Refresh"
