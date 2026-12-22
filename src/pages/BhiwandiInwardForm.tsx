@@ -5,9 +5,10 @@ import { useAppStore } from '../store';
 import { actorLabel } from '../lib/loginPerson';
 import {
   INWARD_FILES, INWARD_LOCKED_TIP, INWARD_MOU_OPTIONS, INWARD_WAREHOUSES, autoTotal, blankLine, canAddInward, createInward, editInward,
-  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, normVehicle, todayIST, totalOf,
+  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, todayIST, totalOf,
   type InwardEntry, type InwardFieldKey, type InwardFileField, type InwardInput, type InwardLineField, type InwardLineInput,
-} from '../lib/bhiwandiInwardFlow';import { LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
+} from '../lib/bhiwandiInwardFlow';
+import { LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
 import { usePackingTypes } from '../hooks/usePackingTypes';
 import { ProductSelect } from '../components/ProductSelect';
 import { PackingTypeSelect } from '../components/PackingTypeSelect';
@@ -212,9 +213,9 @@ export function BhiwandiInwardForm() {
               </div>
             </div>
 
-            {/* Party + Vehicle / Remark */}
+            {/* Party (vehicle no. is asked at Step 1, not here) */}
             <div className="grid grid-cols-12 gap-[12px]">
-              <div className="col-span-8 bg-white border border-g200 max-lg:col-span-12">
+              <div className="col-span-12 bg-white border border-g200">
                 <div className={cardHeaderCls}>Party</div>
                 <div className="p-[12px_16px] grid grid-cols-2 gap-[10px] max-md:grid-cols-1">
                   <div>
@@ -222,23 +223,6 @@ export function BhiwandiInwardForm() {
                     <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
                       onChange={e => set({ partyName: e.target.value }, 'partyName')} className={inputCls(errors.partyName)} />
                     <Err msg={errors.partyName} />
-                  </div>
-                </div>
-              </div>
-
-              <div className="col-span-4 bg-white border border-g200 max-lg:col-span-12">
-                <div className={cardHeaderCls}>Vehicle / Remark</div>
-                <div className="p-[12px_16px] flex flex-col gap-[10px]">
-                  <div>
-                    <label className={labelCls}>Vehicle Number <span className="normal-case tracking-normal font-normal text-g400">(optional — else asked at Step 1)</span></label>
-                    <input type="text" value={form.vehicleNumber || ''} maxLength={16} placeholder="e.g. MH04AB1234" autoComplete="off" spellCheck={false}
-                      onChange={e => set({ vehicleNumber: normVehicle(e.target.value) }, 'vehicleNumber')} className={`${inputCls(errors.vehicleNumber)} font-mono uppercase`} />
-                    <Err msg={errors.vehicleNumber} />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Remark <span className="normal-case tracking-normal font-normal text-g400">(optional)</span></label>
-                    <textarea value={form.remark || ''} rows={4} maxLength={500} onChange={e => set({ remark: e.target.value })}
-                      className={`${inputCls()} resize-none max-md:h-auto`} />
                   </div>
                 </div>
               </div>
