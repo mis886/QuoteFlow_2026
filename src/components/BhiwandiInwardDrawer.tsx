@@ -4,7 +4,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  INWARD_FILES, INWARD_LOCKED_TIP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, inwardFileUrl, isPdfPath, lastInwardUndoStep, normVehicle, packingUnit,
+  INWARD_FILES, INWARD_LOCKED_TIP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, inwardFileUrl, isPdfPath, lastInwardUndoStep, materialSummary, normVehicle, totalBarrels, totalQtyText,
   type InwardItem, type InwardStepNo, type InwardStepView,
 } from '../lib/bhiwandiInwardFlow';
 import { BhiwandiTimeBar, WhoLine, fmtWhen } from './BhiwandiList';
@@ -111,7 +111,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                 <span className="font-mono text-[14px] font-bold text-red-mrt">{e.inward_no}</span>
                 <span className="font-mono text-[9px] font-bold tracking-[1.5px] uppercase text-g500">Inward</span>
               </div>
-              <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 break-words">{e.material_name}</div>
+              <div className="font-serif text-[19px] text-blk leading-tight mt-0.5 break-words">{materialSummary(e.lines)}</div>
               <div className="text-[11.5px] text-g700 mt-1 max-md:text-[12.5px]">{e.warehouse} · from {e.party_name}</div>
             </div>
             <button type="button" onClick={onClose} title="Close" aria-label="Close" className="p-1.5 -m-1 text-g400 hover:text-blk shrink-0 max-md:w-11 max-md:h-11 max-md:flex max-md:items-center max-md:justify-center"><X size={20} /></button>
@@ -127,10 +127,42 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
               <a href={inwardFileUrl(e.invoice_file)} target="_blank" rel="noreferrer" className="font-mono text-[#2563EB] hover:underline">{e.invoice_no}</a>
             </Field>
             <Field label="Invoice date">{fmtInwardDate(e.invoice_date)}</Field>
-            <Field label="Quantity · packing">{e.quantity} × {e.packing}</Field>
-            <Field label="Packing type">{e.packing_type}</Field>
-            <Field label="Total quantity">{e.total_quantity} {packingUnit(e.packing)}</Field>
             <Field label="Vehicle no"><span className="font-mono">{item.vehicle || '—'}</span></Field>
+            <div className="col-span-2">
+              <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-1">Products</div>
+              <div className="overflow-x-auto border border-g200 rounded-[4px]">
+                <table className="w-full border-collapse text-[11.5px] max-md:text-[12.5px]">
+                  <thead>
+                    <tr className="bg-g100 text-left font-mono text-[8.5px] font-bold uppercase tracking-[1px] text-g500">
+                      <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Material</th><th className="px-2 py-1.5 text-right">Qty</th>
+                      <th className="px-2 py-1.5">Packing</th><th className="px-2 py-1.5 text-right">Total Qty</th><th className="px-2 py-1.5">Packing Type</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {e.lines.map(l => (
+                      <tr key={l.seq} className="border-t border-g100 align-top">
+                        <td className="px-2 py-1.5 font-mono text-g500">{l.seq}</td>
+                        <td className="px-2 py-1.5 text-blk break-words">{l.material_name}</td>
+                        <td className="px-2 py-1.5 text-right">{l.quantity}</td>
+                        <td className="px-2 py-1.5">{l.packing}</td>
+                        <td className="px-2 py-1.5 text-right whitespace-nowrap">{l.total_qty} {l.mou}</td>
+                        <td className="px-2 py-1.5">{l.packing_type}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  {e.lines.length > 1 && (
+                    <tfoot>
+                      <tr className="border-t border-g200 font-semibold">
+                        <td className="px-2 py-1.5" colSpan={2}>Total</td>
+                        <td className="px-2 py-1.5 text-right">{totalBarrels(e.lines)}</td>
+                        <td />
+                        <td className="px-2 py-1.5 text-right whitespace-nowrap" colSpan={2}>{totalQtyText(e.lines).detail}</td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
             {e.remark && <Field label="Remark" wide>{e.remark}</Field>}
             <div className="col-span-2">
               <div className="font-mono text-[8.5px] font-bold uppercase tracking-[1.5px] text-g400 mb-1">Documents</div>

@@ -6,7 +6,7 @@ import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
   INWARD_STEPS, INWARD_WAREHOUSES, answerStep1, buildInwardItems, canAddInward, canDeleteInward, completeInwardStep,
-  deleteInward, inwardFileUrl, packingUnit, resumeInward, undoLastInwardStep,
+  deleteInward, inwardFileUrl, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
   type InwardEntry, type InwardItem, type InwardStepNo, type InwardStepRow,
 } from '../lib/bhiwandiInwardFlow';
 import type { TeamMember } from '../lib/types';
@@ -61,7 +61,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
   const pickPill = (p: Pill) => { setPill(p); setTile(null); };
   const pickTile = (k: TileKey | null) => { setTile(k === 'done' ? null : k); setPill(k === 'done' ? 'done' : 'all'); };
   const q = normalizeSearchText(search.trim());
-  const hit = (it: InwardItem) => !q || [it.e.inward_no, it.e.party_name, it.e.material_name, it.e.invoice_no, it.vehicle]
+  const hit = (it: InwardItem) => !q || [it.e.inward_no, it.e.party_name, ...it.e.lines.map(l => l.material_name), it.e.invoice_no, it.vehicle]
     .some(v => normalizeSearchText(v || '').includes(q));
   const searchHit = items.filter(hit);
   // Warehouse pill counts = entries of that warehouse in the current status pill.
@@ -170,6 +170,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
               {shown.length === 0 && <div className="text-center text-[12px] text-g400 py-12">No inwards here.{canAdd ? ' Use “New Inward” to add one.' : ''}</div>}
               {shown.map(it => {
                 const { e, flow } = it;
+                const tq = totalQtyText(e.lines);
                 const cur = flow.state === 'done' ? { top: 'DONE', title: 'Inward done' } : { top: stepLabel(flow.current!), title: INWARD_STEPS[flow.current! - 1].title };
                 const open = () => { setOpenId(e.id); setActionError(''); };
                 return (
@@ -179,14 +180,18 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
                     <div className="font-mono text-[12px] font-bold text-red-mrt">{e.inward_no}</div>
                     <div className="text-[12px] text-g700"><span className="md:hidden text-g500">Warehouse: </span>{e.warehouse}</div>
                     <div className="min-w-0 text-[12px] text-g700 leading-snug break-words"><span className="md:hidden text-g500">Party: </span>{e.party_name}</div>
-                    <div className="min-w-0 text-[12px] text-blk leading-snug break-words"><span className="md:hidden text-g500">Material: </span>{e.material_name}</div>
+                    <div className="min-w-0 text-[12px] text-blk leading-snug break-words"><span className="md:hidden text-g500">Material: </span>
+                      <span title={e.lines.length > 1 ? e.lines.map(l => l.material_name).join('\n') : undefined}>{materialSummary(e.lines)}</span>
+                    </div>
                     <div className="min-w-0 text-[11.5px] break-words">
                       <span className="md:hidden text-g500">Invoice No: </span>
                       <a href={inwardFileUrl(e.invoice_file)} target="_blank" rel="noreferrer" onClick={ev => ev.stopPropagation()}
                         className="font-mono text-[#2563EB] hover:underline" title="Open the invoice">{e.invoice_no}</a>
                     </div>
-                    <div className="text-[12px] text-g700"><span className="md:hidden text-g500">Qty: </span>{e.quantity}</div>
-                    <div className="text-[12px] text-g700"><span className="md:hidden text-g500">Total Qty: </span>{e.total_quantity} {packingUnit(e.packing)}</div>
+                    <div className="text-[12px] text-g700"><span className="md:hidden text-g500">Qty: </span>{totalBarrels(e.lines)}</div>
+                    <div className="text-[12px] text-g700"><span className="md:hidden text-g500">Total Qty: </span>
+                      <span title={tq.mixed ? tq.detail : undefined} className={tq.mixed ? 'italic text-g500' : ''}>{tq.text}</span>
+                    </div>
                     <div className="min-w-0 text-[11.5px] text-g700 font-mono break-words"><span className="md:hidden text-g500 font-sans">Vehicle No: </span>{it.vehicle || '—'}</div>
                     <div className="min-w-0 md:overflow-hidden flex md:flex-col items-center md:items-start gap-2 md:gap-1">
                       <div className="min-w-0 md:w-full flex items-baseline gap-1.5">

@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ExternalLink, Loader2, Upload } from 'lucide-react';
+import { ExternalLink, Loader2, Plus, Upload, X } from 'lucide-react';
 import { useAppStore } from '../store';
 import { actorLabel } from '../lib/loginPerson';
 import {
-  INWARD_FILES, INWARD_LOCKED_TIP, INWARD_WAREHOUSES, autoTotal, canAddInward, createInward, editInward, inwardFieldErrors, inwardFileError,
-  inwardFileUrl, loadInwardForEdit, normVehicle, packingUnit, todayIST,
-  type InwardEntry, type InwardFieldKey, type InwardFileField, type InwardInput,
-} from '../lib/bhiwandiInwardFlow';
-import { LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
+  INWARD_FILES, INWARD_LOCKED_TIP, INWARD_MOU_OPTIONS, INWARD_WAREHOUSES, autoTotal, blankLine, canAddInward, createInward, editInward,
+  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, normVehicle, todayIST, totalOf,
+  type InwardEntry, type InwardFieldKey, type InwardFileField, type InwardInput, type InwardLineField, type InwardLineInput,
+} from '../lib/bhiwandiInwardFlow';import { LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
 import { usePackingTypes } from '../hooks/usePackingTypes';
 import { ProductSelect } from '../components/ProductSelect';
 import { PackingTypeSelect } from '../components/PackingTypeSelect';
@@ -29,17 +28,29 @@ const inputCls = (bad?: string) =>
 const Req = () => <span className="text-red-mrt">*</span>;
 const Err = ({ msg }: { msg?: string }) => (msg ? <p className="text-red-mrt text-[10px] mt-1 max-md:text-[12px]">{msg}</p> : null);
 
+// PRODUCTS table cells — same look as the DO form's table (NewStockOutward.tsx).
+const cellInput = (bad?: string) =>
+  `w-full font-sans text-[12.5px] text-blk bg-white border ${bad ? 'border-red-mrt ring-[2px] ring-red-lt' : 'border-g300'} rounded-[3px] px-[7px] py-[6px] outline-none focus:border-red-mrt focus:ring-[2px] focus:ring-red-lt disabled:bg-g50`;
+const cellBox = (bad?: string) =>
+  `w-full font-sans text-[12.5px] text-blk bg-white border ${bad ? 'border-red-mrt ring-[2px] ring-red-lt' : 'border-g300'} rounded-[3px] px-[7px] py-[6px] focus-within:border-red-mrt focus-within:ring-[2px] focus-within:ring-red-lt`;
+const cellLocked = `${cellInput()} bg-g100 text-g600 cursor-not-allowed`;
+const thCls = 'font-mono text-[8.5px] font-bold tracking-[1px] uppercase text-g500 text-left px-[5px] py-[6px] whitespace-nowrap border-b border-g200';
+/** A cell's message without the "Product N: " prefix (the prefix is for the footer line). */
+const CellErr = ({ msg }: { msg?: string }) => (msg ? <p className="text-red-mrt text-[10px] mt-0.5 leading-tight max-md:text-[12px]">{msg.replace(/^Product \d+: /, '')}</p> : null);
+
 const blankInput = (): InwardInput => ({
-  warehouse: '', partyName: '', materialName: '', invoiceNo: '', invoiceDate: todayIST(), quantity: '', packing: '', packingType: '',
-  totalQuantity: '', vehicleNumber: '', remark: '', files: {},
+  warehouse: '', partyName: '', invoiceNo: '', invoiceDate: todayIST(), lines: [blankLine()], vehicleNumber: '', remark: '', files: {},
 });
 const inputOf = (e: InwardEntry): InwardInput => ({
-  warehouse: e.warehouse, partyName: e.party_name, materialName: e.material_name, invoiceNo: e.invoice_no, invoiceDate: e.invoice_date,
-  quantity: String(e.quantity), packing: e.packing, packingType: e.packing_type, totalQuantity: String(e.total_quantity),
+  warehouse: e.warehouse, partyName: e.party_name, invoiceNo: e.invoice_no, invoiceDate: e.invoice_date,
+  lines: e.lines.length ? e.lines.map(lineInputOf) : [blankLine()],
   vehicleNumber: e.vehicle_number || '', remark: e.remark || '', files: {},
 });
-/** Comparable form state (files by name + size) — "unsaved changes" when it differs from the start. */
-const snap = (i: InwardInput) => JSON.stringify({ ...i, files: Object.fromEntries(Object.entries(i.files).map(([k, f]) => [k, f ? `${f.name}:${f.size}` : null])) });
+/** Comparable form state (files by name + size, row keys left out) — "unsaved changes" when it differs from the start. */
+const snap = (i: InwardInput) => JSON.stringify({
+  ...i, lines: i.lines.map(({ key: _k, ...l }) => l),
+  files: Object.fromEntries(Object.entries(i.files).map(([k, f]) => [k, f ? `${f.name}:${f.size}` : null])),
+});
 
 export function BhiwandiInwardForm() {
   const { id } = useParams<{ id?: string }>();
@@ -95,10 +106,37 @@ export function BhiwandiInwardForm() {
     setSaveErr('');
   };
 
-  const auto = autoTotal(form.quantity, form.packing);
-  const unit = packingUnit(form.packing);
+  // ── PRODUCTS rows ──
+  /** Clears the row's errors for `fields`, and every row error when rows move (add / remove). */
+  const clearLineErrors = (idx: number | null, fields: InwardLineField[]) => setErrors(er => {
+    const n = { ...er };
+    for (const k of Object.keys(n) as InwardFieldKey[]) {
+      if (k === 'lines') delete n[k];
+      else if (k.startsWith('line') && (idx === null || fields.some(f => k === lineKey(idx, f)))) delete n[k];
+    }
+    return n;
+  });
+  const setLine = (idx: number, p: Partial<InwardLineInput>, ...fields: InwardLineField[]) => {
+    setForm(f => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...p } : l)) }));
+    clearLineErrors(idx, fields);
+    setSaveErr('');
+  };
+  /** Packing typed: a unit word ("180 kg", "25 ltr") prefills MOU. */
+  const setPacking = (idx: number, packing: string) => {
+    const m = mouFromPacking(packing);
+    setLine(idx, m ? { packing, mou: m } : { packing }, 'packing', 'totalQuantity', ...(m ? ['mou' as const] : []));
+  };
+  const addLine = () => { setForm(f => ({ ...f, lines: [...f.lines, blankLine()] })); clearLineErrors(null, []); setSaveErr(''); };
+  const removeLine = (idx: number) => {
+    setForm(f => (f.lines.length <= 1 ? f : { ...f, lines: f.lines.filter((_, i) => i !== idx) }));
+    clearLineErrors(null, []);
+    setSaveErr('');
+  };
+  const rowTotal = (l: InwardLineInput) => { const t = totalOf(l); return Number.isFinite(t) && t > 0 ? t : 0; };
+  const sumBarrels = Math.round(form.lines.reduce((s, l) => s + (Number(l.quantity) > 0 ? Number(l.quantity) : 0), 0) * 1000) / 1000;
+  const sumQty = Math.round(form.lines.reduce((s, l) => s + rowTotal(l), 0) * 1000) / 1000;
   // Edit: a material saved before the list changed may stay as it is.
-  const productNames = entry && form.materialName === entry.material_name ? undefined : PRODUCT_NAMES;
+  const productNames = entry ? [...new Set([...PRODUCT_NAMES, ...entry.lines.map(l => l.material_name)])] : PRODUCT_NAMES;
 
   const save = async () => {
     const errs = inwardFieldErrors(form, { productNames, existing: entry ?? undefined });
@@ -174,54 +212,16 @@ export function BhiwandiInwardForm() {
               </div>
             </div>
 
-            {/* Party & Material + Vehicle / Remark */}
+            {/* Party + Vehicle / Remark */}
             <div className="grid grid-cols-12 gap-[12px]">
               <div className="col-span-8 bg-white border border-g200 max-lg:col-span-12">
-                <div className={cardHeaderCls}>Party & Material</div>
-                <div className="p-[12px_16px] grid grid-cols-3 gap-[10px] max-md:grid-cols-1">
+                <div className={cardHeaderCls}>Party</div>
+                <div className="p-[12px_16px] grid grid-cols-2 gap-[10px] max-md:grid-cols-1">
                   <div>
                     <label className={labelCls}>Party Name <Req /></label>
                     <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
                       onChange={e => set({ partyName: e.target.value }, 'partyName')} className={inputCls(errors.partyName)} />
                     <Err msg={errors.partyName} />
-                  </div>
-                  <div className="col-span-2 max-md:col-span-1">
-                    <label className={labelCls}>Material Name <Req /></label>
-                    <ProductSelect value={form.materialName} names={PRODUCT_NAMES} hsnMap={{}} strict error={!!errors.materialName}
-                      className={inputCls(errors.materialName)} placeholder="Search material…"
-                      onChange={name => set({ materialName: name }, 'materialName')} />
-                    <Err msg={errors.materialName} />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Quantity <Req /> <span className="normal-case tracking-normal font-normal text-g400">(barrels / bags)</span></label>
-                    <input type="number" inputMode="decimal" min={0} step="any" value={form.quantity}
-                      onChange={e => set({ quantity: e.target.value }, 'quantity', 'totalQuantity')} className={inputCls(errors.quantity)} />
-                    <Err msg={errors.quantity} />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Packing <Req /></label>
-                    <input type="text" value={form.packing} maxLength={40} placeholder="e.g. 180"
-                      onChange={e => set({ packing: e.target.value }, 'packing', 'totalQuantity')} className={inputCls(errors.packing)} />
-                    <Err msg={errors.packing} />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Packing Type <Req /></label>
-                    <div className={`${inputCls(errors.packingType)} flex items-center`}>
-                      <PackingTypeSelect options={packingTypes} value={form.packingType} onChange={v => set({ packingType: v }, 'packingType')} />
-                    </div>
-                    <Err msg={errors.packingType} />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Total Quantity <Req /> {auto !== null && <span className="normal-case tracking-normal font-normal text-g400">(qty × packing)</span>}</label>
-                    <div className="flex items-center gap-2">
-                      {auto !== null
-                        ? <div className={`${inputCls()} bg-g50 text-g700 font-mono`}>{auto}</div>
-                        : <input type="number" inputMode="decimal" min={0} step="any" value={form.totalQuantity} placeholder="Type the total"
-                            onChange={e => set({ totalQuantity: e.target.value }, 'totalQuantity')} className={inputCls(errors.totalQuantity)} />}
-                      <span className="text-[12px] text-g600 shrink-0">{unit}</span>
-                    </div>
-                    {auto === null && !errors.totalQuantity && form.packing.trim() && <p className="text-g400 text-[10px] mt-1">Packing is not a number — type the total.</p>}
-                    <Err msg={errors.totalQuantity} />
                   </div>
                 </div>
               </div>
@@ -241,6 +241,96 @@ export function BhiwandiInwardForm() {
                       className={`${inputCls()} resize-none max-md:h-auto`} />
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* PRODUCTS — one row per material (same look as the DO form; rows become cards on a phone) */}
+            <div className="bg-white border border-g200">
+              <div className={cardHeaderCls}>Products</div>
+              <div className="p-[12px_16px]">
+                <div className="overflow-x-auto max-md:overflow-visible">
+                  <table className="w-full border-collapse min-w-[900px] phone-card-table">
+                    <thead>
+                      <tr>
+                        <th className={thCls}>#</th>
+                        <th className={thCls}>Material Name *</th>
+                        <th className={thCls}>Quantity * <span className="normal-case tracking-normal font-normal">(barrels / bags)</span></th>
+                        <th className={thCls}>Packing *</th>
+                        <th className={thCls}>Total Qty *</th>
+                        <th className={thCls}>Packing Type *</th>
+                        <th className={thCls}>MOU *</th>
+                        <th className={thCls}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {form.lines.map((l, idx) => {
+                        const er = (f: InwardLineField) => errors[lineKey(idx, f)];
+                        const auto = autoTotal(l.quantity, l.packing);
+                        return (
+                          <tr key={l.key} className="align-top border-b border-g100">
+                            <td className="px-[5px] py-[11px] font-mono text-[11px] text-g500 pc-seq">{idx + 1}</td>
+                            <td className="px-[5px] py-[5px] min-w-[240px] pc-wide" data-label="Material Name *">
+                              <ProductSelect value={l.materialName} names={productNames} hsnMap={{}} strict error={!!er('materialName')}
+                                className={cellBox(er('materialName'))} placeholder="Search material…"
+                                onChange={name => setLine(idx, { materialName: name }, 'materialName')} />
+                              <CellErr msg={er('materialName')} />
+                            </td>
+                            <td className="px-[5px] py-[5px] w-[120px]" data-label="Quantity * (barrels / bags)">
+                              <input type="number" inputMode="decimal" min={0} step="any" value={l.quantity} className={cellInput(er('quantity'))}
+                                onChange={e => setLine(idx, { quantity: e.target.value }, 'quantity', 'totalQuantity')} />
+                              <CellErr msg={er('quantity')} />
+                            </td>
+                            <td className="px-[5px] py-[5px] w-[110px]" data-label="Packing *">
+                              <input type="text" value={l.packing} maxLength={40} placeholder="e.g. 180" className={cellInput(er('packing'))}
+                                onChange={e => setPacking(idx, e.target.value)} />
+                              <CellErr msg={er('packing')} />
+                            </td>
+                            <td className="px-[5px] py-[5px] w-[120px]" data-label="Total Qty *">
+                              {auto !== null
+                                ? <input className={`${cellLocked} font-semibold`} value={String(auto)} readOnly title="= Quantity × Packing" />
+                                : <input type="number" inputMode="decimal" min={0} step="any" value={l.totalQuantity} className={cellInput(er('totalQuantity'))}
+                                    placeholder={l.packing.trim() ? 'Type the total' : ''} title="Packing is not a number — type the total"
+                                    onChange={e => setLine(idx, { totalQuantity: e.target.value }, 'totalQuantity')} />}
+                              <CellErr msg={er('totalQuantity')} />
+                            </td>
+                            <td className="px-[5px] py-[5px] w-[150px]" data-label="Packing Type *">
+                              <div className={cellBox(er('packingType'))}>
+                                <PackingTypeSelect options={packingTypes} value={l.packingType} onChange={v => setLine(idx, { packingType: v }, 'packingType')} />
+                              </div>
+                              <CellErr msg={er('packingType')} />
+                            </td>
+                            <td className="px-[5px] py-[5px] w-[80px]" data-label="MOU *">
+                              <select value={l.mou} className={`${cellInput(er('mou'))} cursor-pointer`} onChange={e => setLine(idx, { mou: e.target.value }, 'mou')}>
+                                <option value=""></option>
+                                {INWARD_MOU_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+                                {l.mou && !INWARD_MOU_OPTIONS.includes(l.mou) && <option value={l.mou}>{l.mou}</option>}
+                              </select>
+                              <CellErr msg={er('mou')} />
+                            </td>
+                            <td className="px-[5px] py-[9px] w-[28px] pc-remove">
+                              <button type="button" onClick={() => removeLine(idx)} disabled={form.lines.length <= 1}
+                                title={form.lines.length <= 1 ? 'An inward needs at least one product' : 'Remove this product'}
+                                className="p-1 text-g400 hover:text-red-mrt disabled:opacity-30 disabled:cursor-not-allowed">
+                                <X size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="flex items-center gap-4 mt-3 flex-wrap">
+                  <Button size="sm" variant="secondary" onClick={addLine}><Plus size={12} className="mr-1 inline" /> Add product</Button>
+                  <div className="ml-auto text-[12px] text-g600 max-md:ml-0 max-md:basis-full">
+                    Total: <strong className="text-blk">{sumBarrels.toLocaleString('en-IN')} barrel{sumBarrels === 1 ? '' : 's'}</strong>
+                    <span className="mx-2 text-g300">·</span>
+                    <strong className="text-blk">{sumQty.toLocaleString('en-IN')}</strong> total quantity
+                    <span className="mx-2 text-g300">·</span>
+                    {form.lines.length} product{form.lines.length === 1 ? '' : 's'}
+                  </div>
+                </div>
+                <Err msg={errors.lines} />
               </div>
             </div>
 

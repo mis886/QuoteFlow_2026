@@ -108,8 +108,17 @@ export function packingNumber(packing?: string | null): number | null {
   const n = parseFloat(packing || '');
   return Number.isFinite(n) && n > 0 ? n : null;
 }
-/** Unit for Total Qty: the text after the number in Packing ("180 kg" → "kg", "25ltr" → "ltr"), else "kg" ("180", "Loose"). */
-export const packingUnit = (packing?: string | null) => /^\s*\d[\d.,]*\s*([A-Za-z][\w ]*)$/.exec(packing || '')?.[1].trim() || 'kg';
+/** The unit word after the number in Packing ("180 kg" → "kg", "25ltr" → "ltr"), else ''. */
+export const packingUnit = (packing?: string | null) => /^\s*\d[\d.,]*\s*([A-Za-z][\w ]*)$/.exec(packing || '')?.[1].trim() || '';
+/** MOU options — the SAME pair as the DO form (MOU_OPTIONS in NewStockOutward.tsx). */
+export const INWARD_MOU_OPTIONS = ['KG', 'LTR'];
+/** MOU from Packing's unit word ("180 kg" → KG, "25 ltr" / "200 L" → LTR), else '' (nothing to prefill). */
+export function mouFromPacking(packing?: string | null): string {
+  const u = packingUnit(packing).toLowerCase().replace(/[^a-z]/g, '');
+  if (/^(kg|kgs|kilo|kilos|kilogram|kilograms)$/.test(u)) return 'KG';
+  if (/^(l|lt|ltr|ltrs|litre|litres|liter|liters)$/.test(u)) return 'LTR';
+  return '';
+}
 /** Quantity × Packing when Packing is a number (rounded to 3 decimals), else null (typed by hand). */
 export function autoTotal(quantity: string | number, packing?: string | null): number | null {
   const q = Number(quantity), p = packingNumber(packing);
@@ -122,13 +131,10 @@ export interface InwardEntry {
   inward_no: string;
   warehouse: InwardWarehouse;
   party_name: string;
-  material_name: string;
   invoice_no: string;
   invoice_date: string;           // YYYY-MM-DD
-  quantity: number;               // no. of barrels / bags
-  packing: string;
-  packing_type: string;
-  total_quantity: number;
+  /** The products (bhiwandi_inward_lines, by seq) — always ≥ 1 (DB-checked). */
+  lines: InwardLine[];
   eway_bill_file: string;
   invoice_file: string;
   sticker_photo: string;
@@ -162,17 +168,56 @@ export interface InwardStepRow {
   created_at?: string;
 }
 
+/** One product of an inward (bhiwandi_inward_lines, migration 20261222160000). */
+export interface InwardLine {
+  id?: string;
+  inward_id: string;
+  seq: number;
+  material_name: string;
+  quantity: number;               // no. of barrels / bags
+  packing: string;
+  packing_type: string;
+  total_qty: number;
+  mou: string;                    // KG / LTR
+}
+type EntryRow = Omit<InwardEntry, 'lines'>;
+
 export async function loadInward(): Promise<{ entries: InwardEntry[]; steps: InwardStepRow[] }> {
-  const [e, s] = await Promise.all([
-    fetchAllRows<InwardEntry>(() => supabase.from('bhiwandi_inward').select('*').order('created_at')),
+  const [e, l, s] = await Promise.all([
+    fetchAllRows<EntryRow>(() => supabase.from('bhiwandi_inward').select('*').order('created_at')),
+    fetchAllRows<InwardLine>(() => supabase.from('bhiwandi_inward_lines').select('*').order('id')),
     fetchAllRows<InwardStepRow>(() => supabase.from('bhiwandi_inward_steps').select('*').order('id')),
   ]);
   if (e.error) throw new Error(`bhiwandi_inward: ${e.error.message}`);
+  if (l.error) throw new Error(`bhiwandi_inward_lines: ${l.error.message}`);
   if (s.error) throw new Error(`bhiwandi_inward_steps: ${s.error.message}`);
-  return { entries: e.data.map(numbers), steps: s.data };
+  return { entries: withLines(e.data, l.data), steps: s.data };
 }
 /** numeric columns come back as strings from PostgREST. */
-const numbers = (x: InwardEntry): InwardEntry => ({ ...x, quantity: Number(x.quantity), total_quantity: Number(x.total_quantity) });
+const lineNumbers = (x: InwardLine): InwardLine => ({ ...x, seq: Number(x.seq), quantity: Number(x.quantity), total_qty: Number(x.total_qty) });
+/** Attaches each entry's lines (by seq). */
+export function withLines(entries: EntryRow[], lines: InwardLine[]): InwardEntry[] {
+  const by = new Map<string, InwardLine[]>();
+  for (const r of lines) by.set(r.inward_id, [...(by.get(r.inward_id) || []), lineNumbers(r)]);
+  return entries.map(e => ({ ...e, lines: (by.get(e.id) || []).sort((a, b) => a.seq - b.seq) }));
+}
+
+// ── Products summary (list / drawer / History Log) ─────────────────────────
+/** "Pine Oil" or "Pine Oil +2 more". */
+export const materialSummary = (lines: Pick<InwardLine, 'material_name'>[]) =>
+  !lines.length ? '—' : lines.length === 1 ? lines[0].material_name : `${lines[0].material_name} +${lines.length - 1} more`;
+/** Sum of barrels / bags. */
+export const totalBarrels = (lines: Pick<InwardLine, 'quantity'>[]) => Math.round(lines.reduce((s, l) => s + (Number(l.quantity) || 0), 0) * 1000) / 1000;
+/** Total Qty for the list: "1,800 KG" — or { mixed } when the lines have different MOUs (detail = "1,800 KG + 500 LTR"). */
+export function totalQtyText(lines: Pick<InwardLine, 'total_qty' | 'mou'>[]): { text: string; mixed: boolean; detail: string } {
+  const by = new Map<string, number>();
+  for (const l of lines) { const m = (l.mou || '').trim().toUpperCase(); by.set(m, (by.get(m) || 0) + (Number(l.total_qty) || 0)); }
+  const parts = [...by].map(([m, v]) => `${(Math.round(v * 1000) / 1000).toLocaleString('en-IN')}${m ? ` ${m}` : ''}`);
+  return by.size > 1 ? { text: 'mixed', mixed: true, detail: parts.join(' + ') } : { text: parts[0] ?? '—', mixed: false, detail: parts[0] ?? '' };
+}
+/** One line as text: "Pine Oil — 10 × 180 = 1800 KG (HDPE)" (or "2 · total 500 LTR" when Packing is not a number). */
+export const lineText = (l: Pick<InwardLine, 'material_name' | 'quantity' | 'packing' | 'packing_type' | 'total_qty' | 'mou'>) =>
+  `${l.material_name} — ${packingNumber(l.packing) !== null ? `${l.quantity} × ${l.packing} = ${l.total_qty} ${l.mou}` : `${l.quantity} × ${l.packing} · total ${l.total_qty} ${l.mou}`} (${l.packing_type})`;
 
 // ── Where an entry is ───────────────────────────────────────────────────────
 export type InwardStepState = 'done' | 'current' | 'upcoming';
@@ -247,19 +292,41 @@ export function buildInwardItems(entries: InwardEntry[], steps: InwardStepRow[],
 }
 
 // ── The entry form ──────────────────────────────────────────────────────────
-export interface InwardInput {
-  warehouse: string; partyName: string; materialName: string; invoiceNo: string; invoiceDate: string;
-  quantity: string | number; packing: string; packingType: string;
+/** One row of the form's PRODUCTS table. */
+export interface InwardLineInput {
+  /** React key only (not saved). */
+  key: string;
+  materialName: string;
+  quantity: string | number;
+  packing: string;
+  packingType: string;
   /** Used only when Packing is not a number — else Quantity × Packing (autoTotal). */
   totalQuantity: string | number;
+  mou: string;
+}
+export interface InwardInput {
+  warehouse: string; partyName: string; invoiceNo: string; invoiceDate: string;
+  /** PRODUCTS table — at least one row. */
+  lines: InwardLineInput[];
   vehicleNumber?: string; remark?: string;
   /** New files picked in the form (a replacement on Edit). */
   files: Partial<Record<InwardFileField, File | null>>;
 }
+let lineKeySeq = 0;
+export const blankLine = (): InwardLineInput => ({ key: `l${++lineKeySeq}`, materialName: '', quantity: '', packing: '', packingType: '', totalQuantity: '', mou: '' });
+export const lineInputOf = (l: InwardLine): InwardLineInput => ({
+  key: `l${++lineKeySeq}`, materialName: l.material_name, quantity: String(l.quantity), packing: l.packing, packingType: l.packing_type,
+  totalQuantity: String(l.total_qty), mou: l.mou,
+});
 const isYmd = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
 const posNum = (v: string | number) => String(v).trim() !== '' && Number.isFinite(Number(v)) && Number(v) > 0;
 /** Total Qty that will be saved: auto when Packing is a number, else what was typed. */
-export const totalOf = (i: Pick<InwardInput, 'quantity' | 'packing' | 'totalQuantity'>) => autoTotal(i.quantity, i.packing) ?? Number(i.totalQuantity);
+export const totalOf = (l: Pick<InwardLineInput, 'quantity' | 'packing' | 'totalQuantity'>) => autoTotal(l.quantity, l.packing) ?? Number(l.totalQuantity);
+/** A row as it is saved (bhiwandi_inward_lines columns, without ids). */
+export const lineCols = (l: InwardLineInput) => ({
+  material_name: l.materialName.trim(), quantity: Number(l.quantity), packing: l.packing.trim(), packing_type: l.packingType.trim(),
+  total_qty: totalOf(l), mou: l.mou.trim(),
+});
 
 /** A picked file: right type, not too big ('' = fine). Photos are checked again after shrinking. */
 export function inwardFileError(field: InwardFileField, f: File): string {
@@ -271,15 +338,33 @@ export function inwardFileError(field: InwardFileField, f: File): string {
   return '';
 }
 
-/** Form field keys — the per-field errors (shown under each field) use these. */
-export type InwardFieldKey = 'warehouse' | 'partyName' | 'materialName' | 'invoiceNo' | 'invoiceDate' | 'quantity' | 'packing'
-  | 'packingType' | 'totalQuantity' | 'vehicleNumber' | InwardFileField;
+/** Product-row field keys; a row's error key is `line<idx>.<field>` (idx from 0). */
+export type InwardLineField = 'materialName' | 'quantity' | 'packing' | 'packingType' | 'totalQuantity' | 'mou';
+export type InwardLineKey = `line${number}.${InwardLineField}`;
+export const lineKey = (idx: number, f: InwardLineField): InwardLineKey => `line${idx}.${f}`;
+/** Form field keys — the per-field errors (shown under each field / in each cell) use these. 'lines' = the table as a whole. */
+export type InwardFieldKey = 'warehouse' | 'partyName' | 'invoiceNo' | 'invoiceDate' | 'lines' | InwardLineKey
+  | 'vehicleNumber' | InwardFileField;
 export type InwardInputOpts = { productNames?: string[]; existing?: Partial<Record<InwardFileField, string | null>> };
+
+/** Problems of one product row ({} = fine). `productNames` = the list for a strict pick. */
+export function inwardLineErrors(l: InwardLineInput, productNames?: string[]): Partial<Record<InwardLineField, string>> {
+  const e: Partial<Record<InwardLineField, string>> = {};
+  if (!l.materialName?.trim()) e.materialName = 'Choose the material.';
+  else if (productNames?.length && !productNames.includes(l.materialName)) e.materialName = 'Choose the material from the list.';
+  if (!posNum(l.quantity)) e.quantity = 'Enter the quantity (more than 0).';
+  if (!l.packing?.trim()) e.packing = 'Enter the packing.';
+  const total = totalOf(l);
+  if (!e.quantity && (!Number.isFinite(total) || total <= 0)) e.totalQuantity = 'Enter the total quantity (more than 0).';
+  if (!l.packingType?.trim()) e.packingType = 'Choose the packing type.';
+  if (!l.mou?.trim()) e.mou = 'Choose the MOU.';
+  return e;
+}
 
 /**
  * Every problem of the form, by field, in form order ({} = fine). `productNames` = the list for a strict
- * pick (left out on Edit when the material wasn't changed); `existing` = the saved file paths (Edit — a
- * file is then optional to re-pick).
+ * pick (on Edit the form adds the saved materials, so an old name may stay); `existing` = the saved file
+ * paths (Edit — a file is then optional to re-pick).
  */
 export function inwardFieldErrors(i: InwardInput, opts: InwardInputOpts = {}): Partial<Record<InwardFieldKey, string>> {
   const e: Partial<Record<InwardFieldKey, string>> = {};
@@ -288,13 +373,10 @@ export function inwardFieldErrors(i: InwardInput, opts: InwardInputOpts = {}): P
   if (!isYmd(i.invoiceDate)) e.invoiceDate = 'Enter the invoice date.';
   else if (i.invoiceDate > todayIST()) e.invoiceDate = 'The invoice date can’t be in the future.';
   if (!i.partyName?.trim()) e.partyName = 'Enter the party name.';
-  if (!i.materialName?.trim()) e.materialName = 'Choose the material.';
-  else if (opts.productNames?.length && !opts.productNames.includes(i.materialName)) e.materialName = 'Choose the material from the list.';
-  if (!posNum(i.quantity)) e.quantity = 'Enter the quantity (more than 0).';
-  if (!i.packing?.trim()) e.packing = 'Enter the packing.';
-  if (!i.packingType?.trim()) e.packingType = 'Choose the packing type.';
-  const total = totalOf(i);
-  if (!e.quantity && (!Number.isFinite(total) || total <= 0)) e.totalQuantity = 'Enter the total quantity (more than 0).';
+  if (!i.lines?.length) e.lines = 'Add at least one product.';
+  (i.lines || []).forEach((l, idx) => {
+    for (const [f, m] of Object.entries(inwardLineErrors(l, opts.productNames))) e[lineKey(idx, f as InwardLineField)] = `Product ${idx + 1}: ${m}`;
+  });
   const v = normVehicle(i.vehicleNumber);
   if (v && !VEHICLE_RE.test(v)) e.vehicleNumber = 'Letters and digits only, e.g. MH04AB1234.';
   for (const def of INWARD_FILES) {
@@ -335,16 +417,12 @@ const removeFiles = async (paths: (string | undefined)[]) => {
 
 const t = (s?: string) => s?.trim() || null;
 const entryCols = (i: InwardInput) => ({
-  warehouse: i.warehouse, party_name: i.partyName.trim(), material_name: i.materialName.trim(), invoice_no: i.invoiceNo.trim(),
-  invoice_date: i.invoiceDate, quantity: Number(i.quantity), packing: i.packing.trim(), packing_type: i.packingType.trim(),
-  total_quantity: totalOf(i), vehicle_number: normVehicle(i.vehicleNumber) || null, remark: t(i.remark),
+  warehouse: i.warehouse, party_name: i.partyName.trim(), invoice_no: i.invoiceNo.trim(),
+  invoice_date: i.invoiceDate, vehicle_number: normVehicle(i.vehicleNumber) || null, remark: t(i.remark),
 });
-const ENTRY_LOG_KEYS = ['warehouse', 'party_name', 'material_name', 'invoice_no', 'invoice_date', 'quantity', 'packing', 'packing_type',
-  'total_quantity', 'vehicle_number', 'remark'] as const;
-/** "10 × 180 = 1800 kg" (or "10 · total 500 kg" when Packing is not a number). */
-export const qtyText = (e: Pick<InwardEntry, 'quantity' | 'packing' | 'total_quantity'>) =>
-  packingNumber(e.packing) !== null ? `${e.quantity} × ${e.packing} = ${e.total_quantity} ${packingUnit(e.packing)}`
-    : `${e.quantity} · total ${e.total_quantity} ${packingUnit(e.packing)}`;
+const ENTRY_LOG_KEYS = ['warehouse', 'party_name', 'invoice_no', 'invoice_date', 'vehicle_number', 'remark'] as const;
+/** The products as one History Log value: "Pine Oil — 10 × 180 = 1800 KG (HDPE); Rosin — …". */
+const productsText = (lines: Parameters<typeof lineText>[0][]) => lines.map(lineText).join('; ');
 
 const log = (no: string, label: string, action: 'insert' | 'update' | 'delete', before: Record<string, any> | null, after: Record<string, any> | null) =>
   logActivity({ module: 'godown_steps', recordId: no, recordLabel: label, action, before, after });
@@ -354,14 +432,16 @@ const STALE_MSG = 'Someone else just updated this inward. The list has been refr
 
 /** Fresh entry + its steps from the DB. */
 async function fresh(id: string): Promise<{ e: InwardEntry; rows: InwardStepRow[]; flow: InwardFlow }> {
-  const [e, r] = await Promise.all([
+  const [e, l, r] = await Promise.all([
     supabase.from('bhiwandi_inward').select('*').eq('id', id).maybeSingle(),
+    supabase.from('bhiwandi_inward_lines').select('*').eq('inward_id', id),
     supabase.from('bhiwandi_inward_steps').select('*').eq('inward_id', id),
   ]);
   if (e.error) throw new Error(e.error.message);
+  if (l.error) throw new Error(l.error.message);
   if (r.error) throw new Error(r.error.message);
   if (!e.data) throw new Error('This inward was not found. The list has been refreshed.');
-  const entry = numbers(e.data as InwardEntry);
+  const entry = withLines([e.data as EntryRow], (l.data || []) as InwardLine[])[0];
   if (entry.deleted_at) throw new Error(`Inward ${entry.inward_no} was deleted. The list has been refreshed.`);
   const rows = (r.data || []) as InwardStepRow[];
   return { e: entry, rows, flow: deriveInwardFlow(entry, rows) };
@@ -380,14 +460,17 @@ export async function createInward(i: InwardInput, by: string, productNames?: st
   if (err) throw new Error(err);
   const id = crypto.randomUUID();
   const paths = await uploadAll(id, i.files);
-  // inward_no is replaced by the trigger with the next number from id_counters.
-  const { data, error } = await supabase.from('bhiwandi_inward')
-    .insert({ id, inward_no: 'NEW', ...entryCols(i), ...paths, coa_file: paths.coa_file ?? null, created_by: by }).select('*').single();
-  if (error) { await removeFiles(Object.values(paths)); throw new Error(error.message); }
-  const e = numbers(data as InwardEntry);
-  void log(e.inward_no, `Inward ${e.inward_no} — created (${e.material_name}, ${qtyText(e)}, ${e.warehouse}, from ${e.party_name}, invoice ${e.invoice_no}) by ${shortActor(by)}`, 'insert',
+  const lines = i.lines.map(lineCols);
+  // One transaction (save_bhiwandi_inward, migration 20261222160000): entry + lines; the DB gives the Inward No.
+  const { data, error } = await supabase.rpc('save_bhiwandi_inward', {
+    p_id: id, p_create: true, p_entry: { ...entryCols(i), ...paths, created_by: by }, p_lines: lines,
+  });
+  if (error || !data) { await removeFiles(Object.values(paths)); throw new Error(error?.message || 'Could not save the inward.'); }
+  const e: InwardEntry = { ...(data as EntryRow), lines: lines.map((l, n) => ({ ...l, inward_id: id, seq: n + 1 })) };
+  void log(e.inward_no, `Inward ${e.inward_no} — created (${e.lines.map(l => l.material_name).join(', ')}; ${e.warehouse}, from ${e.party_name}, invoice ${e.invoice_no}) by ${shortActor(by)}`, 'insert',
     null, {
       ...Object.fromEntries(ENTRY_LOG_KEYS.filter(k => e[k] != null && e[k] !== '').map(k => [k, e[k]])),
+      products: productsText(e.lines),
       files: INWARD_FILES.filter(d => e[d.key]).map(d => d.label).join(', '),
     });
   return e;
@@ -401,17 +484,22 @@ export async function editInward(id: string, i: InwardInput, by: string, product
   if (err) throw new Error(err);
   if (flow.steps[0].state === 'done') throw new Error(`Inward ${e.inward_no} can no longer be edited — Step 1 is done.`);
   const cols = entryCols(i);
+  const lines = i.lines.map(lineCols);
   const changed = ENTRY_LOG_KEYS.filter(k => String(e[k] ?? '') !== String(cols[k] ?? ''));
+  const before = productsText(e.lines), after = productsText(lines);
+  const linesChanged = before !== after;
   const replaced = INWARD_FILES.filter(d => i.files[d.key]);
-  if (!changed.length && !replaced.length) return;
+  if (!changed.length && !linesChanged && !replaced.length) return;
   const paths = await uploadAll(id, i.files);
-  const { data, error } = await supabase.from('bhiwandi_inward')
-    .update({ ...cols, ...paths, updated_at: new Date().toISOString(), updated_by: by }).eq('id', id).select('id');
-  if (error || !data?.length) { await removeFiles(Object.values(paths)); throw new Error(error?.message || STALE_MSG); }
-  const what = [...changed, ...replaced.map(d => `${d.label} ${e[d.key] ? 'replaced' : 'added'}`)];
+  // One transaction: entry columns (files only when a new one was picked) + all lines replaced.
+  const { data, error } = await supabase.rpc('save_bhiwandi_inward', {
+    p_id: id, p_create: false, p_entry: { ...cols, ...paths, updated_by: by }, p_lines: lines,
+  });
+  if (error || !data) { await removeFiles(Object.values(paths)); throw new Error(error?.message || STALE_MSG); }
+  const what = [...changed, ...(linesChanged ? ['products'] : []), ...replaced.map(d => `${d.label} ${e[d.key] ? 'replaced' : 'added'}`)];
   void log(e.inward_no, `Inward ${e.inward_no} — edited (${what.join(', ')}) by ${shortActor(by)}`, 'update',
-    { ...Object.fromEntries(changed.map(k => [k, e[k]])), ...Object.fromEntries(replaced.map(d => [d.key, e[d.key] || '—'])) },
-    { ...Object.fromEntries(changed.map(k => [k, cols[k]])), ...Object.fromEntries(replaced.map(d => [d.key, paths[d.key]])) });
+    { ...Object.fromEntries(changed.map(k => [k, e[k]])), ...(linesChanged ? { products: before } : {}), ...Object.fromEntries(replaced.map(d => [d.key, e[d.key] || '—'])) },
+    { ...Object.fromEntries(changed.map(k => [k, cols[k]])), ...(linesChanged ? { products: after } : {}), ...Object.fromEntries(replaced.map(d => [d.key, paths[d.key]])) });
 }
 
 /** Step 1: Yes → done (vehicle no. required if the entry has none) · No → on hold at Step 1. */
