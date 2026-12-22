@@ -64,6 +64,9 @@ export function Bhiwandi() {
     setOpenKey(null);
     setSearchParams(t === 'docs' ? { tab: 'docs', doc: docSub } : t === 'inward' ? { tab: 'inward' } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
   };
+  // 2026-12-22: back from the Inward form page (?tab=inward&open=<id>) → that entry's drawer opens; the param is then dropped.
+  const [inOpenId] = useState(() => (searchParams.get('tab') === 'inward' ? searchParams.get('open') : null));
+  useEffect(() => { if (inOpenId) setSearchParams({ tab: 'inward' }, { replace: true }); }, [inOpenId, setSearchParams]);
   const [inEntries, setInEntries] = useState<InwardEntry[]>([]);
   const [inSteps, setInSteps] = useState<InwardStepRow[]>([]);
   const [inError, setInError] = useState('');
@@ -300,7 +303,7 @@ export function Bhiwandi() {
 
       {tab === 'inward' ? (
         <BhiwandiInwardView entries={inEntries} steps={inSteps} loadError={loadError || inError} now={now}
-          loading={loading} email={email} roster={data.roster} onReload={reload} />
+          loading={loading} email={email} roster={data.roster} onReload={reload} initialOpenId={inOpenId} />
       ) : tab === 'docs' && docSub === 'inward' ? (
         <div className="mx-4 md:mx-6 mt-4 bg-white border border-g200 rounded px-6 py-12 text-center">
           <div className="font-serif text-lg text-blk">Inward documentation — coming soon</div>

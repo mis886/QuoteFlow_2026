@@ -9,6 +9,7 @@ import { Quotes } from './pages/Quotes';
 import { NewQuote } from './pages/NewQuote';
 import { Orders } from './pages/Orders';
 import { NewOrder } from './pages/NewOrder';
+import { BhiwandiInwardForm } from './pages/BhiwandiInwardForm';
 import { Dispatch } from './pages/Dispatch';
 import { NewDispatchEntry } from './pages/NewDispatchEntry';
 import { Customers } from './pages/Customers';
@@ -55,7 +56,8 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
   // Bhiwandi-only login (docs/bhiwandi_only_login.md): every path except the
   // Bhiwandi page — including "/" after login and the /fms workspace, which
   // sits outside Layout — goes to the Bhiwandi page.
-  if (user && isBhiwandiOnly && location.pathname !== BHIWANDI_PATH) {
+  // 2026-12-22: + the Inward New / Edit pages (/bhiwandi/inward/…).
+  if (user && isBhiwandiOnly && location.pathname !== BHIWANDI_PATH && !location.pathname.startsWith(`${BHIWANDI_PATH}/inward/`)) {
     return <Navigate to={BHIWANDI_PATH} replace />;
   }
 
@@ -115,6 +117,9 @@ export default function App() {
                   <Route path="dispatch/new" element={<NewDispatchEntry />} />
                   {/* 2026-12-01: Bhiwandi godown outward steps — standalone, reads DOs only. */}
                   <Route path="bhiwandi" element={<Bhiwandi />} />
+                  {/* 2026-12-22: Bhiwandi → Inward New / Edit as full pages. */}
+                  <Route path="bhiwandi/inward/new" element={<BhiwandiInwardForm />} />
+                  <Route path="bhiwandi/inward/:id/edit" element={<BhiwandiInwardForm />} />
                   <Route path="customers" element={<Customers />} />
                   <Route path="customers/new" element={<NewCustomer />} />
                   <Route path="customers/leads" element={<CustomerLeads />} />

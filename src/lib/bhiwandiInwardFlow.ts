@@ -271,32 +271,42 @@ export function inwardFileError(field: InwardFileField, f: File): string {
   return '';
 }
 
+/** Form field keys — the per-field errors (shown under each field) use these. */
+export type InwardFieldKey = 'warehouse' | 'partyName' | 'materialName' | 'invoiceNo' | 'invoiceDate' | 'quantity' | 'packing'
+  | 'packingType' | 'totalQuantity' | 'vehicleNumber' | InwardFileField;
+export type InwardInputOpts = { productNames?: string[]; existing?: Partial<Record<InwardFileField, string | null>> };
+
 /**
- * '' = fine, else the message. `productNames` = the list for a strict pick (left out on Edit when the
- * material wasn't changed); `existing` = the saved file paths (Edit — a file is then optional to re-pick).
+ * Every problem of the form, by field, in form order ({} = fine). `productNames` = the list for a strict
+ * pick (left out on Edit when the material wasn't changed); `existing` = the saved file paths (Edit — a
+ * file is then optional to re-pick).
  */
-export function inwardInputError(i: InwardInput, opts: { productNames?: string[]; existing?: Partial<Record<InwardFileField, string | null>> } = {}): string {
-  if (!(INWARD_WAREHOUSES as readonly string[]).includes(i.warehouse)) return 'Choose the warehouse.';
-  if (!i.partyName?.trim()) return 'Enter the party name.';
-  if (!i.materialName?.trim()) return 'Choose the material.';
-  if (opts.productNames?.length && !opts.productNames.includes(i.materialName)) return 'Choose the material from the list.';
-  if (!i.invoiceNo?.trim()) return 'Enter the invoice no.';
-  if (!isYmd(i.invoiceDate)) return 'Enter the invoice date.';
-  if (i.invoiceDate > todayIST()) return 'The invoice date can’t be in the future.';
-  if (!posNum(i.quantity)) return 'Enter the quantity (more than 0).';
-  if (!i.packing?.trim()) return 'Enter the packing.';
-  if (!i.packingType?.trim()) return 'Choose the packing type.';
+export function inwardFieldErrors(i: InwardInput, opts: InwardInputOpts = {}): Partial<Record<InwardFieldKey, string>> {
+  const e: Partial<Record<InwardFieldKey, string>> = {};
+  if (!(INWARD_WAREHOUSES as readonly string[]).includes(i.warehouse)) e.warehouse = 'Choose the warehouse.';
+  if (!i.invoiceNo?.trim()) e.invoiceNo = 'Enter the invoice no.';
+  if (!isYmd(i.invoiceDate)) e.invoiceDate = 'Enter the invoice date.';
+  else if (i.invoiceDate > todayIST()) e.invoiceDate = 'The invoice date can’t be in the future.';
+  if (!i.partyName?.trim()) e.partyName = 'Enter the party name.';
+  if (!i.materialName?.trim()) e.materialName = 'Choose the material.';
+  else if (opts.productNames?.length && !opts.productNames.includes(i.materialName)) e.materialName = 'Choose the material from the list.';
+  if (!posNum(i.quantity)) e.quantity = 'Enter the quantity (more than 0).';
+  if (!i.packing?.trim()) e.packing = 'Enter the packing.';
+  if (!i.packingType?.trim()) e.packingType = 'Choose the packing type.';
   const total = totalOf(i);
-  if (!Number.isFinite(total) || total <= 0) return 'Enter the total quantity (more than 0).';
+  if (!e.quantity && (!Number.isFinite(total) || total <= 0)) e.totalQuantity = 'Enter the total quantity (more than 0).';
+  const v = normVehicle(i.vehicleNumber);
+  if (v && !VEHICLE_RE.test(v)) e.vehicleNumber = 'Letters and digits only, e.g. MH04AB1234.';
   for (const def of INWARD_FILES) {
     const f = i.files[def.key];
-    if (f) { const e = inwardFileError(def.key, f); if (e) return e; }
-    else if (def.required && !opts.existing?.[def.key]) return `Upload the ${def.label}.`;
+    if (f) { const m = inwardFileError(def.key, f); if (m) e[def.key] = m; }
+    else if (def.required && !opts.existing?.[def.key]) e[def.key] = `Upload the ${def.label}.`;
   }
-  const v = normVehicle(i.vehicleNumber);
-  if (v && !VEHICLE_RE.test(v)) return 'Vehicle number: letters and digits only, e.g. MH04AB1234.';
-  return '';
+  return e;
 }
+/** '' = fine, else the first problem (same rules as inwardFieldErrors). */
+export const inwardInputError = (i: InwardInput, opts: InwardInputOpts = {}): string =>
+  Object.values(inwardFieldErrors(i, opts))[0] ?? '';
 
 /** Uploads one file (photos shrunk first) to bhiwandi-inward/<id>/<prefix>-<time>.<ext>; returns the path. */
 export async function uploadInwardFile(inwardId: string, field: InwardFileField, file: File): Promise<string> {
@@ -355,6 +365,12 @@ async function fresh(id: string): Promise<{ e: InwardEntry; rows: InwardStepRow[
   if (entry.deleted_at) throw new Error(`Inward ${entry.inward_no} was deleted. The list has been refreshed.`);
   const rows = (r.data || []) as InwardStepRow[];
   return { e: entry, rows, flow: deriveInwardFlow(entry, rows) };
+}
+
+/** One entry for the Edit page: the row + whether it can still be edited (Step 1 not done). */
+export async function loadInwardForEdit(id: string): Promise<{ e: InwardEntry; editable: boolean }> {
+  const { e, flow } = await fresh(id);
+  return { e, editable: flow.steps[0].state !== 'done' };
 }
 
 /** "+ New Inward": files first (folder = the new id), then the row. The DB gives the Inward No (IN-0001 …). */
