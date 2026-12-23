@@ -2072,6 +2072,23 @@ function OutwardForm() {
                 <label className={labelCls}>DO Date</label>
                 <input type="date" className={inputCls} value={header.doDate} onChange={setH('doDate')} />
               </div>
+              {/* 2026-12-23 (user): Factory Lot No sits next to DO Date, not in the Products
+                  table. It belongs to each product's lot, so a DO with more than one product
+                  shows one box per product, numbered like the # in the table. */}
+              <div>
+                <label className={labelCls}>Factory Lot No</label>
+                <div className="flex flex-col gap-[6px]">
+                  {lines.map((l, idx) => (
+                    <div key={l.key} className="flex items-center gap-[8px]">
+                      {lines.length > 1 && <span className="font-mono text-[11px] text-g500 w-[16px] shrink-0">{idx + 1}</span>}
+                      <input className={inputCls} value={l.factLotNo} maxLength={40}
+                        aria-label={lines.length > 1 ? `Factory Lot No, product ${idx + 1}` : 'Factory Lot No'}
+                        title={l.lotNo.trim() ? `Lot ${l.lotNo.trim()}` : undefined}
+                        onChange={e => updateLine(l.key, { factLotNo: e.target.value })} />
+                    </div>
+                  ))}
+                </div>
+              </div>
               </>)}
             </div>
           </div>
@@ -2080,7 +2097,7 @@ function OutwardForm() {
           <div className={cardCls}>
             <div className={sectionHeaderCls}>Products</div>
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse min-w-[1210px]">
+              <table className="w-full border-collapse min-w-[1100px]">
                 <thead>
                   <tr>
                     <th className={thCls}>#</th>
@@ -2090,7 +2107,6 @@ function OutwardForm() {
                     {!isWada && <th className={thCls}>Product Name</th>}
                     <th className={thCls}>Lot No *</th>
                     <th className={thCls}>Lot Date</th>
-                    <th className={thCls}>Factory Lot No</th>
                     {isWada && <th className={thCls}>Product Name *</th>}
                     <th className={thCls}>Product Code</th>
                     <th className={thCls}>Billing Name{isWada && ' *'}</th>
@@ -2161,9 +2177,6 @@ function OutwardForm() {
                         </td>
                         <td className="px-[5px] py-[5px] w-[130px]">
                           <input type="date" className={cellInput} value={l.lotDate} onChange={e => updateLine(l.key, { lotDate: e.target.value })} />
-                        </td>
-                        <td className="px-[5px] py-[5px] w-[110px]">
-                          <input className={cellInput} value={l.factLotNo} maxLength={40} title={fromLot} onChange={e => updateLine(l.key, { factLotNo: e.target.value })} />
                         </td>
                         {isWada && (
                           <td className="px-[5px] py-[5px] min-w-[170px]">
