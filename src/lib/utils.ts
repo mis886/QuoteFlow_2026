@@ -133,7 +133,7 @@ export const outwardDoLines = (m: OutwardDO): OutwardDoLine[] => m.lines?.length
 
 export const PAY_OPTIONS = [
   '1 Day', '3 Days', '7 Days', '10 Days', '14 Days', '18 Days', '30 Days Net', '45 Days',
-  '60 Days', '90 Days', '120 Days', '50% Advance, 50% on Delivery', '100% Advance',
+  '60 Days', '70 Days', '90 Days', '120 Days', '50% Advance, 50% on Delivery', '100% Advance',
   'LC at Sight', 'Advance',
 ] as const;
 
@@ -160,12 +160,13 @@ export function normalizePayTerms(raw: string | undefined): string {
   if (/^1\D/.test(lower)) return '1 Day';
   if (/120/.test(lower)) return '120 Days';
   if (/90/.test(lower)) return '90 Days';
+  if (/70/.test(lower)) return '70 Days';
   if (/60/.test(lower)) return '60 Days';
   if (/45/.test(lower)) return '45 Days';
   if (/30/.test(lower)) return '30 Days Net';
   if (/14/.test(lower)) return '14 Days';
   if (/10/.test(lower)) return '10 Days';
-  if (/7/.test(lower)) return '7 Days';
+  if (/(^|\D)7(\D|$)/.test(lower)) return '7 Days';  // only a plain 7, not 75 or 17
   if (/3/.test(lower)) return '3 Days';
   if (/adv/.test(lower)) return 'Advance';
   return '';
