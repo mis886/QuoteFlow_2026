@@ -4,7 +4,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  INWARD_FILES, INWARD_LOCKED_TIP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, inwardFileUrl, isPdfPath, lastInwardUndoStep, materialSummary, normVehicle, totalBarrels, totalQtyText,
+  INWARD_FILES, INWARD_LOCKED_TIP, VEHICLE_STEP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, inwardFileUrl, isPdfPath, lastInwardUndoStep, materialSummary, normVehicle, totalBarrels, totalQtyText,
   type InwardItem, type InwardStepNo, type InwardStepView,
 } from '../lib/bhiwandiInwardFlow';
 import { BhiwandiTimeBar, WhoLine, fmtWhen } from './BhiwandiList';
@@ -43,7 +43,7 @@ const Field = ({ label, children, wide }: { label: string; children: ReactNode; 
   </div>
 );
 
-export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onStep1, onComplete, onResume, onUndo, onDelete, onEdit, onClose }: {
+export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onVehicle, onComplete, onResume, onUndo, onDelete, onEdit, onClose }: {
   item: InwardItem;
   now: number;
   roster: TeamMember[];
@@ -51,7 +51,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   busy: boolean;
   error: string;
   canDelete: boolean;
-  onStep1: (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) => Promise<boolean>;
+  onVehicle: (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) => Promise<boolean>;
   onComplete: (stepNo: InwardStepNo) => Promise<boolean>;
   onResume: () => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
@@ -77,7 +77,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
 
   const onHoldNow = flow.state === 'hold';
   const undoStep = lastInwardUndoStep(flow);
-  const canUndo = canActInwardStep(email, undoStep?.def.no ?? 1);
+  const canUndo = canActInwardStep(email, undoStep?.def.no ?? VEHICLE_STEP);
   const canResume = onHoldNow && canHoldInward(email);
   const canEdit = item.editable && canAddInward(email);
   const askUndo = () => {
@@ -94,9 +94,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
     const v = normVehicle(vehicle);
     if (needVehicle && !v) { setLocalErr('Enter the vehicle number.'); return; }
     if (needVehicle && !/^[A-Z0-9]{4,12}$/.test(v)) { setLocalErr('Vehicle number: letters and digits only, e.g. MH04AB1234.'); return; }
-    await onStep1('yes', { vehicleNumber: needVehicle ? v : undefined });
+    await onVehicle('yes', { vehicleNumber: needVehicle ? v : undefined });
   };
-  const doNo = async () => { if (await onStep1('no', { reason: noReason })) { setConfirmNo(false); setNoReason(''); } };
+  const doNo = async () => { if (await onVehicle('no', { reason: noReason })) { setConfirmNo(false); setNoReason(''); } };
 
   const btn = 'text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px]';
 
@@ -195,7 +195,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                   className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-g700 border border-g300 rounded-[4px] px-2.5 py-[4px] hover:bg-g100 disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
                   <Pencil size={11} /> Edit details
                 </button>
-                <span className="ml-2 text-[10.5px] text-g400 max-md:text-[12px]">until Step 1 is done</span>
+                <span className="ml-2 text-[10.5px] text-g400 max-md:text-[12px]">until Step {VEHICLE_STEP} is done</span>
               </div>
             )}
           </div>
@@ -232,8 +232,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                       <span className={`text-[12.5px] font-semibold ${s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{s.def.title}</span>
                       {s.state !== 'done' && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : 'text-g400'}`}>{isNow ? (onHoldNow ? 'On hold' : 'Current') : 'Waiting'}</span>}
                     </div>
-                    <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from {s.def.no === 1 ? 'when the inward was made' : `Step ${s.def.no - 1}`}</div>
-                    {(s.state === 'done' || isNow) && (
+                    {s.def.kind !== 'form' && <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from Step {s.def.no - 1}</div>}
+                    {s.def.kind !== 'form' && (s.state === 'done' || isNow) && (
                       <div className="grid grid-cols-3 gap-2 mt-1 text-[11px] max-md:text-[12px]">
                         <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Planned</div><div className="text-g700">{fmtWhen(s.plannedAt)}</div></div>
                         <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Actual</div><div className="text-g700">{fmtWhen(doneAt)}</div></div>
@@ -244,14 +244,14 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                         </div></div>
                       </div>
                     )}
-                    {s.state === 'done' && s.def.no === 1 && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">Yes — vehicle arrived{item.vehicle ? ` (${item.vehicle})` : ''}</div>}
+                    {s.state === 'done' && s.def.no === VEHICLE_STEP && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">Yes — vehicle arrived{item.vehicle ? ` (${item.vehicle})` : ''}</div>}
                     {item.holds.filter(h => h.step === s.def.no).map((h, i) => (
                       <div key={`${h.hold_at}${i}`}>
                         <WhoLine word="No — on hold" who={whoName(h.hold_by, roster)} at={h.hold_at} reason={h.reason} tone="warn" />
                         <WhoLine word="Resumed" who={whoName(h.resumed_by, roster)} at={h.resumed_at} />
                       </div>
                     ))}
-                    {s.state === 'done' && <WhoLine word="Done" who={whoName(s.row?.done_by, roster)} at={doneAt} />}
+                    {s.state === 'done' && <WhoLine word={s.def.kind === 'form' ? 'Filled' : 'Done'} who={whoName(s.row?.done_by, roster)} at={doneAt} />}
                     {isNow && !onHoldNow && !can && (
                       <div className="mt-2 text-[11.5px] text-g600 bg-g100 border border-g200 rounded-[4px] px-2.5 py-1.5 max-md:text-[12.5px]">{INWARD_LOCKED_TIP}</div>
                     )}
@@ -311,13 +311,13 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
         <ConfirmDialog title={`Undo Step ${undoStep.def.no} — ${undoStep.def.title} for ${e.inward_no}?`} confirmLabel="Yes, undo" busy={busy}
           onConfirm={doUndo} onCancel={() => setConfirmUndo(false)}>
           This step goes back to pending{undoStep.row?.done_by ? ` (done by ${whoName(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
-          {undoStep.def.no === 1 && ' The inward details can be edited again.'}
+          {undoStep.def.no === VEHICLE_STEP && ' The inward details can be edited again.'}
         </ConfirmDialog>
       )}
       {confirmNo && (
         <ConfirmDialog title={`Vehicle not arrived — put ${e.inward_no} on hold?`} confirmLabel="Put on hold" busy={busy}
           onConfirm={() => void doNo()} onCancel={() => setConfirmNo(false)}>
-          <p>The TAT timer stops until Resume; Step 1 is then asked again.</p>
+          <p>The TAT timer stops until Resume; Step {VEHICLE_STEP} is then asked again.</p>
           <textarea value={noReason} onChange={ev => setNoReason(ev.target.value)} rows={2} placeholder="Reason (optional), e.g. vehicle delayed" autoFocus
             className="mt-2 w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
           {error && <p className="mt-1 text-[12px] font-semibold text-[#9A0000]">{error}</p>}

@@ -5,7 +5,7 @@ import { normalizeSearchText } from '../lib/utils';
 import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
-  INWARD_STEPS, INWARD_WAREHOUSES, answerStep1, buildInwardItems, canAddInward, canDeleteInward, completeInwardStep,
+  INWARD_STEPS, INWARD_WAREHOUSES, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardStep,
   deleteInward, inwardFileUrl, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
   type InwardEntry, type InwardItem, type InwardStepNo, type InwardStepRow,
 } from '../lib/bhiwandiInwardFlow';
@@ -24,7 +24,8 @@ const TIME_RANK = { late: 0, due_soon: 1, on_time: 2, none: 3, hold: 4, done: 5 
 const pillCls = (on: boolean) =>
   `px-3 py-[5px] rounded-[3px] text-[11.5px] cursor-pointer whitespace-nowrap transition-colors max-md:py-[9px] max-md:text-[13px] ${on ? 'bg-white text-blk font-semibold shadow-sm' : 'text-g500 hover:text-blk'}`;
 // The tiles component takes Outward step defs — only no / title / short are read.
-const TILE_STEPS = INWARD_STEPS.map(s => ({ no: s.no, title: s.title, short: s.short, tatMin: s.tatHours * 60, kind: 'done' })) as BhiwandiStepDef[];
+// Step 1 (the form) has no tile: an entry is past it the moment it is made.
+const TILE_STEPS = INWARD_STEPS.filter(s => s.kind !== 'form').map(s => ({ no: s.no, title: s.title, short: s.short, tatMin: s.tatHours * 60, kind: 'done' })) as BhiwandiStepDef[];
 // Inward No · Warehouse · Party Name · Material · Invoice No · Qty · Total Qty · Vehicle No · Current step · Time
 const GRID = 'md:grid md:grid-cols-[minmax(70px,90px)_minmax(70px,90px)_minmax(110px,1.2fr)_minmax(120px,1.2fr)_minmax(80px,1fr)_minmax(40px,60px)_minmax(70px,100px)_minmax(90px,110px)_minmax(140px,1.2fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
 
@@ -95,8 +96,8 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
     catch (e: any) { setActionError(e?.message || 'Could not save — check your connection.'); await onReload(); return false; }
     finally { setBusy(false); }
   };
-  const onStep1 = (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) =>
-    run(async () => { if (openItem) await answerStep1(openItem.e.id, answer, { by, ...o }); });
+  const onVehicle = (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) =>
+    run(async () => { if (openItem) await answerVehicleStep(openItem.e.id, answer, { by, ...o }); });
   const onComplete = (stepNo: InwardStepNo) => run(async () => { if (openItem) await completeInwardStep(openItem.e.id, stepNo, by); });
   const onResume = () => run(async () => { if (openItem) await resumeInward(openItem.e.id, by); });
   const onUndo = (stepNo: number) => run(async () => { if (openItem) await undoLastInwardStep(openItem.e.id, stepNo, by); });
@@ -127,7 +128,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:basis-full max-md:w-fit">
           {pills.map(p => (
             <div key={p.key} onClick={() => pickPill(p.key)} className={pillCls(pill === p.key)}
-              title={p.key === 'hold' ? 'Inwards on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : 'All inwards in process (Steps 1–5), not on hold'}>
+              title={p.key === 'hold' ? 'Inwards on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : 'All inwards in process (Steps 2–5), not on hold'}>
               {p.label} ({pillCount(p.key)})
             </div>
           ))}
@@ -215,7 +216,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
 
       {openItem && (
         <BhiwandiInwardDrawer item={openItem} now={now} roster={roster} email={email} busy={busy} error={actionError}
-          canDelete={canDeleteInward(email)} onStep1={onStep1} onComplete={onComplete} onResume={onResume} onUndo={onUndo}
+          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onComplete={onComplete} onResume={onResume} onUndo={onUndo}
           onDelete={onDelete} onEdit={() => openEdit(openItem.e)} onClose={closeDrawer} />
       )}
     </>

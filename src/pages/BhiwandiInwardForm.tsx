@@ -15,7 +15,7 @@ import { PackingTypeSelect } from '../components/PackingTypeSelect';
 import { Button } from '../components/ui';
 
 // Bhiwandi → Inward: New / Edit as a full page (2026-12-22), same look as Create Order.
-//   /bhiwandi/inward/new  ·  /bhiwandi/inward/<id>/edit (until Step 1 is done)
+//   /bhiwandi/inward/new  ·  /bhiwandi/inward/<id>/edit (until Step 2 is done)
 // All rules, uploads, permissions and History Log lines live in src/lib/bhiwandiInwardFlow.ts.
 
 export const INWARD_HOME = '/bhiwandi?tab=inward';
@@ -161,7 +161,7 @@ export function BhiwandiInwardForm() {
   const title = isEdit ? <>Edit Inward <em className="italic text-red-mrt">{entry?.inward_no ?? ''}</em></> : <>New <em className="italic text-red-mrt">Inward</em></>;
   const blocked = !canAdd ? INWARD_LOCKED_TIP
     : loadErr ? loadErr
-    : isEdit && !loading && !editable ? `Inward ${entry?.inward_no ?? ''} can no longer be edited — Step 1 is done.` : '';
+    : isEdit && !loading && !editable ? `Inward ${entry?.inward_no ?? ''} can no longer be edited — Step 2 is done.` : '';
   const off = saving || !!blocked || loading;
 
   return (
@@ -186,7 +186,7 @@ export function BhiwandiInwardForm() {
         ) : (
           <fieldset disabled={off} className="flex flex-col gap-[12px] min-w-0 border-0 p-0 m-0">
 
-            {/* Inward Details: Warehouse · Invoice No · Invoice Date · Party Name in one card (vehicle no. is asked at Step 1, not here) */}
+            {/* Inward Details: Warehouse · Invoice No · Invoice Date · Party Name in one card (vehicle no. is asked at Step 2, not here) */}
             <div className={cardCls}>
               <div className={`${cardHeaderCls} flex items-center justify-between gap-3`}>
                 <span>Inward Details</span>

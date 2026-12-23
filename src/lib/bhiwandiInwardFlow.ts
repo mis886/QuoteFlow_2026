@@ -7,8 +7,12 @@
 // only when a step is done or held, Undo sets the row back to pending, hold time pauses the TAT,
 // past holds kept in hold_history, done_by / hold_by = actorLabel() ("bhiwandi@… (Kiran More)").
 //
-// Step 1 "Vehicle arrived at warehouse?" Yes → done (vehicle no. required here if the entry has
-// none). No → the entry goes ON HOLD at Step 1 (reason optional); Resume → Step 1 asks again.
+// Step 1 "Inward form filled" (2026-12-23, user): done by itself when the entry is created — no row in
+// bhiwandi_inward_steps, its time and person are the entry's created_at / created_by. Never undone.
+// Step 2 "Vehicle arrived at warehouse?" Yes → done, on to Step 3 (vehicle no. required here if the
+// entry has none). No → the entry goes ON HOLD at Step 2 (reason optional); Resume → asks again.
+// The entry can be edited until Step 2 is done. The DB checks the same (step_no = 2), migration
+// 20261223103000_bhiwandi_inward_form_step.sql.
 
 import { supabase } from './supabase';
 import { fetchAllRows } from './fetchAll';
@@ -41,17 +45,19 @@ export interface InwardStepDef {
   short: string;
   /** Logins (lower-case emails) that can do this step and undo it. */
   actors: string[];
-  /** Turnaround from the previous step's done time (Step 1: from the entry's Date, see inwardClockStart). */
+  /** Turnaround from the previous step's done time (Step 1 has none: it is done when the entry is made). */
   tatHours: number;
-  /** yes_no = Yes / No buttons (No → on hold); done = one Done button. */
-  kind: 'yes_no' | 'done';
+  /** form = the entry form itself (done on create); yes_no = Yes / No buttons (No → on hold); done = one Done button. */
+  kind: 'form' | 'yes_no' | 'done';
   fields: InwardField[];
 }
+/** The "Vehicle arrived?" step: Yes / No, hold and the edit lock all hang on it. */
+export const VEHICLE_STEP: InwardStepNo = 2;
 export const INWARD_STEPS: InwardStepDef[] = [
-  // TAT 24h from the entry's Date — placeholder (user, 2026-12-22).
-  { no: 1, title: 'Vehicle arrived at warehouse?', short: 'Vehicle arrived', actors: INWARD_ACTORS, tatHours: 24, kind: 'yes_no', fields: ['vehicle_number'] },
-  // Steps 2–5: placeholders until the user gives the real steps.
-  { no: 2, title: 'Step 2 (to be defined)', short: 'Step 2', actors: INWARD_ACTORS, tatHours: 1, kind: 'done', fields: [] },
+  { no: 1, title: 'Inward form filled', short: 'Form filled', actors: INWARD_ACTORS, tatHours: 0, kind: 'form', fields: [] },
+  // TAT 24h from the entry being made — placeholder (user, 2026-12-22).
+  { no: 2, title: 'Vehicle arrived at warehouse?', short: 'Vehicle arrived', actors: INWARD_ACTORS, tatHours: 24, kind: 'yes_no', fields: ['vehicle_number'] },
+  // Steps 3–5: placeholders until the user gives the real steps.
   { no: 3, title: 'Step 3 (to be defined)', short: 'Step 3', actors: INWARD_ACTORS, tatHours: 1, kind: 'done', fields: [] },
   { no: 4, title: 'Step 4 (to be defined)', short: 'Step 4', actors: INWARD_ACTORS, tatHours: 1, kind: 'done', fields: [] },
   { no: 5, title: 'Step 5 (to be defined)', short: 'Step 5', actors: INWARD_ACTORS, tatHours: 1, kind: 'done', fields: [] },
@@ -62,8 +68,8 @@ const LAST_STEP = INWARD_STEPS[INWARD_STEPS.length - 1].no;
 export const canAddInward = (email: string | null | undefined) => !!email && INWARD_ACTORS.includes(loginOnly(email));
 export const canActInwardStep = (email: string | null | undefined, stepNo: number) =>
   !!email && !!inwardStepDef(stepNo)?.actors.includes(loginOnly(email));
-/** Hold / Resume = the Step 1 actors (an entry only goes on hold through Step 1 "No"). */
-export const canHoldInward = (email: string | null | undefined) => canActInwardStep(email, 1);
+/** Hold / Resume = the Step 2 actors (an entry only goes on hold through Step 2 "No"). */
+export const canHoldInward = (email: string | null | undefined) => canActInwardStep(email, VEHICLE_STEP);
 /** Delete (soft) — admins: ADMIN_EMAILS, the same list as public.is_ticket_admin(), which the DB checks. */
 export const canDeleteInward = (email: string | null | undefined) => !!email && ADMIN_EMAILS.includes(loginOnly(email));
 export const INWARD_LOCKED_TIP = 'Only bhiwandi@, mum@, accounts@, mis@ and shishir@ can update Inward.';
@@ -140,7 +146,7 @@ export interface InwardEntry {
   sticker_photo: string;
   barrel_photo: string;
   coa_file: string | null;
-  vehicle_number: string | null;  // optional at creation; else asked at Step 1 Yes
+  vehicle_number: string | null;  // optional at creation; else asked at Step 2 Yes
   remark: string | null;
   created_at: string;
   created_by: string | null;
@@ -157,7 +163,7 @@ export interface InwardStepRow {
   status: 'pending' | 'done';
   done_at: string | null;
   done_by: string | null;
-  vehicle_number: string | null;  // Step 1 Yes, when the entry had none
+  vehicle_number: string | null;  // Step 2 Yes, when the entry had none
   remark: string | null;
   hold_at: string | null;
   hold_by: string | null;
@@ -227,14 +233,23 @@ export interface InwardFlow { state: 'open' | 'hold' | 'done'; current: InwardSt
 const addHours = (iso: string, h: number) => new Date(Date.parse(iso) + h * 3_600_000).toISOString();
 
 /**
- * Step 1's TAT starts when the entry was made (created_at). 2026-12-22: the form's Date field was
+ * Step 1 is done — and Step 2's TAT starts — when the entry was made (created_at). 2026-12-22: the form's Date field was
  * replaced by Invoice Date, which can be days before the goods come — so it is not the clock.
  */
 export const inwardClockStart = (e: Pick<InwardEntry, 'created_at'>): string => new Date(e.created_at).toISOString();
 
+/** Step 1 (the form) as a step row: done when and by whom the entry was created. Not in the DB. */
+const formStepRow = (e: Pick<InwardEntry, 'id' | 'created_at' | 'created_by'>): InwardStepRow => ({
+  inward_id: e.id, step_no: 1, status: 'done', done_at: inwardClockStart(e), done_by: e.created_by, vehicle_number: null, remark: null,
+  hold_at: null, hold_by: null, hold_reason: null, paused_min: 0, paused_at: null, hold_history: [],
+});
+/** Edit allowed: until the vehicle step is done. */
+const isEditable = (flow: InwardFlow) => flow.steps.find(s => s.def.no === VEHICLE_STEP)?.state !== 'done';
+
 /** Steps in order: done ones, then the first not-done step = current, the rest waiting. */
-export function deriveInwardFlow(e: Pick<InwardEntry, 'created_at'>, rows: InwardStepRow[]): InwardFlow {
+export function deriveInwardFlow(e: Pick<InwardEntry, 'id' | 'created_at' | 'created_by'>, rows: InwardStepRow[]): InwardFlow {
   const by = new Map(rows.map(r => [r.step_no, r]));
+  by.set(1, formStepRow(e));
   const steps: InwardStepView[] = [];
   let prevDone = inwardClockStart(e);
   let current: InwardStepNo | null = null;
@@ -262,11 +277,11 @@ export function inwardTimeState(flow: InwardFlow, now: number): TimeState {
   return left < 0 ? 'late' : left <= DUE_SOON_MS ? 'due_soon' : 'on_time';
 }
 
-/** The step "Undo last step" takes back: the last done one. */
-export const lastInwardUndoStep = (flow: InwardFlow) => [...flow.steps].reverse().find(s => s.state === 'done');
-/** Vehicle no. to show: the entry's, else the one given at Step 1 Yes. */
+/** The step "Undo last step" takes back: the last done one (never Step 1, the form itself). */
+export const lastInwardUndoStep = (flow: InwardFlow) => [...flow.steps].reverse().find(s => s.state === 'done' && s.def.kind !== 'form');
+/** Vehicle no. to show: the entry's, else the one given at Step 2 Yes. */
 export const vehicleOf = (e: InwardEntry, rows: InwardStepRow[]) =>
-  e.vehicle_number || rows.find(r => r.step_no === 1 && r.status === 'done')?.vehicle_number || '';
+  e.vehicle_number || rows.find(r => r.step_no === VEHICLE_STEP && r.status === 'done')?.vehicle_number || '';
 
 export interface InwardItem {
   e: InwardEntry;
@@ -276,7 +291,7 @@ export interface InwardItem {
   vehicle: string;
   /** Past (resumed) holds, by step, oldest first — from hold_history. */
   holds: (HoldEntry & { step: number })[];
-  /** Edit allowed: Step 1 not done yet. */
+  /** Edit allowed: Step 2 (vehicle arrived) not done yet. */
   editable: boolean;
 }
 export function buildInwardItems(entries: InwardEntry[], steps: InwardStepRow[], now: number): InwardItem[] {
@@ -287,7 +302,7 @@ export function buildInwardItems(entries: InwardEntry[], steps: InwardStepRow[],
     const flow = deriveInwardFlow(e, rows);
     const holds = rows.flatMap(r => (r.hold_history ?? []).map(h => ({ ...h, step: r.step_no })))
       .sort((a, b) => Date.parse(a.hold_at || '') - Date.parse(b.hold_at || ''));
-    return { e, rows, flow, time: inwardTimeState(flow, now), vehicle: vehicleOf(e, rows), holds, editable: flow.steps[0].state !== 'done' };
+    return { e, rows, flow, time: inwardTimeState(flow, now), vehicle: vehicleOf(e, rows), holds, editable: isEditable(flow) };
   });
 }
 
@@ -447,10 +462,10 @@ async function fresh(id: string): Promise<{ e: InwardEntry; rows: InwardStepRow[
   return { e: entry, rows, flow: deriveInwardFlow(entry, rows) };
 }
 
-/** One entry for the Edit page: the row + whether it can still be edited (Step 1 not done). */
+/** One entry for the Edit page: the row + whether it can still be edited (Step 2 not done). */
 export async function loadInwardForEdit(id: string): Promise<{ e: InwardEntry; editable: boolean }> {
   const { e, flow } = await fresh(id);
-  return { e, editable: flow.steps[0].state !== 'done' };
+  return { e, editable: isEditable(flow) };
 }
 
 /** "+ New Inward": files first (folder = the new id), then the row. The DB gives the Inward No (IN-0001 …). */
@@ -476,13 +491,13 @@ export async function createInward(i: InwardInput, by: string, productNames?: st
   return e;
 }
 
-/** Edit — only while Step 1 is not done. A picked file replaces the saved one (the old file stays in storage). */
+/** Edit — only while Step 2 is not done. A picked file replaces the saved one (the old file stays in storage). */
 export async function editInward(id: string, i: InwardInput, by: string, productNames?: string[]) {
   if (!canAddInward(by)) throw new Error(INWARD_LOCKED_TIP);
   const { e, flow } = await fresh(id);
   const err = inwardInputError(i, { productNames, existing: e });
   if (err) throw new Error(err);
-  if (flow.steps[0].state === 'done') throw new Error(`Inward ${e.inward_no} can no longer be edited — Step 1 is done.`);
+  if (!isEditable(flow)) throw new Error(`Inward ${e.inward_no} can no longer be edited — Step ${VEHICLE_STEP} is done.`);
   const cols = entryCols(i);
   const lines = i.lines.map(lineCols);
   const changed = ENTRY_LOG_KEYS.filter(k => String(e[k] ?? '') !== String(cols[k] ?? ''));
@@ -502,38 +517,38 @@ export async function editInward(id: string, i: InwardInput, by: string, product
     { ...Object.fromEntries(changed.map(k => [k, cols[k]])), ...(linesChanged ? { products: after } : {}), ...Object.fromEntries(replaced.map(d => [d.key, paths[d.key]])) });
 }
 
-/** Step 1: Yes → done (vehicle no. required if the entry has none) · No → on hold at Step 1. */
-export async function answerStep1(id: string, answer: 'yes' | 'no', opts: { by: string; vehicleNumber?: string; reason?: string }) {
-  if (!canActInwardStep(opts.by, 1)) throw new Error(INWARD_LOCKED_TIP);
+/** Step 2 "Vehicle arrived?": Yes → done (vehicle no. required if the entry has none) · No → on hold at Step 2. */
+export async function answerVehicleStep(id: string, answer: 'yes' | 'no', opts: { by: string; vehicleNumber?: string; reason?: string }) {
+  if (!canActInwardStep(opts.by, VEHICLE_STEP)) throw new Error(INWARD_LOCKED_TIP);
   const { e, flow } = await fresh(id);
   if (flow.state === 'hold') throw new Error(`Inward ${e.inward_no} is on hold — press Resume first.`);
-  if (flow.current !== 1) throw new Error(STALE_MSG);
+  if (flow.current !== VEHICLE_STEP) throw new Error(STALE_MSG);
   const now = new Date().toISOString();
   if (answer === 'yes') {
     const v = e.vehicle_number ? null : normVehicle(opts.vehicleNumber);
     if (!e.vehicle_number && !v) throw new Error('Enter the vehicle number.');
     if (v && !VEHICLE_RE.test(v)) throw new Error('Vehicle number: letters and digits only, e.g. MH04AB1234.');
     const { error } = await supabase.from('bhiwandi_inward_steps').upsert({
-      inward_id: id, step_no: 1, status: 'done', done_at: now, done_by: opts.by, vehicle_number: v || null,
+      inward_id: id, step_no: VEHICLE_STEP, status: 'done', done_at: now, done_by: opts.by, vehicle_number: v || null,
     }, { onConflict: 'inward_id,step_no' });
     if (error) throw new Error(error.message);
     const veh = e.vehicle_number || v;
-    void log(e.inward_no, `Inward ${e.inward_no} — Step 1 vehicle arrived (${veh}) by ${shortActor(opts.by)}`, 'update',
-      { inward_step_1: 'pending' }, { inward_step_1: 'done', vehicle_number: veh });
+    void log(e.inward_no, `Inward ${e.inward_no} — Step ${VEHICLE_STEP} vehicle arrived (${veh}) by ${shortActor(opts.by)}`, 'update',
+      { [`inward_step_${VEHICLE_STEP}`]: 'pending' }, { [`inward_step_${VEHICLE_STEP}`]: 'done', vehicle_number: veh });
     return;
   }
   const reason = opts.reason?.trim() || null;
   const { error } = await supabase.from('bhiwandi_inward_steps').upsert({
-    inward_id: id, step_no: 1, hold_at: now, hold_by: opts.by, hold_reason: reason,
+    inward_id: id, step_no: VEHICLE_STEP, hold_at: now, hold_by: opts.by, hold_reason: reason,
   }, { onConflict: 'inward_id,step_no' });
   if (error) throw new Error(error.message);
-  void log(e.inward_no, `Inward ${e.inward_no} — Step 1 vehicle not arrived, on hold${reason ? ` (${reason})` : ''} by ${shortActor(opts.by)}`, 'update',
-    { on_hold: false }, { on_hold: true, step: 1, ...(reason ? { reason } : {}) });
+  void log(e.inward_no, `Inward ${e.inward_no} — Step ${VEHICLE_STEP} vehicle not arrived, on hold${reason ? ` (${reason})` : ''} by ${shortActor(opts.by)}`, 'update',
+    { on_hold: false }, { on_hold: true, step: VEHICLE_STEP, ...(reason ? { reason } : {}) });
 }
 
-/** Steps 2–5: one Done click. Step 5 → the entry is Done. */
+/** Steps 3–5: one Done click. Step 5 → the entry is Done. */
 export async function completeInwardStep(id: string, stepNo: InwardStepNo, by: string) {
-  if (stepNo === 1) throw new Error('Step 1 is answered with Yes / No.');
+  if (inwardStepDef(stepNo).kind !== 'done') throw new Error(`Step ${stepNo} has no Done button.`);
   if (!canActInwardStep(by, stepNo)) throw new Error(INWARD_LOCKED_TIP);
   const { e, flow } = await fresh(id);
   if (flow.state === 'hold') throw new Error(`Inward ${e.inward_no} is on hold — press Resume first.`);
@@ -548,7 +563,7 @@ export async function completeInwardStep(id: string, stepNo: InwardStepNo, by: s
 
 const fmtHeld = (ms: number) => { const m = Math.max(0, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`; };
 
-/** Resume: back at the same step (Step 1 asks again); the time on hold is added to that step's TAT. */
+/** Resume: back at the same step (Step 2 asks again); the time on hold is added to that step's TAT. */
 export async function resumeInward(id: string, by: string) {
   if (!canHoldInward(by)) throw new Error(INWARD_LOCKED_TIP);
   const { e, flow } = await fresh(id);
