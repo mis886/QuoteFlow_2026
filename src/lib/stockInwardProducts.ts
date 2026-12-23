@@ -23,6 +23,9 @@ export interface StockInwardProduct {
   code: string;
   name: string;
   billingName: string;
+  /** 2026-12-23 (user): the master list gives no HSN for this product, so its HSN stays blank
+   *  even when its billing name has one in product_catalog. */
+  noHsn?: true;
 }
 
 export const PRODUCTS: StockInwardProduct[] = [
@@ -59,7 +62,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT00510', name: 'Camphor Powder Green', billingName: 'Camphor Powder' },
   { code: 'HT00511', name: 'Camphor Powder BQ OAL', billingName: 'Camphor Powder' },
   { code: 'HT00512', name: 'Camphor Powder Privi Sticky 25kg', billingName: 'Camphor Powder' },
-  { code: 'HT00513', name: 'Camphor Powder MOL', billingName: 'Camphor Powder' },
+  { code: 'HT00513', name: 'Camphor Powder MOL', billingName: 'Camphor Powder', noHsn: true },
   { code: 'HT00520', name: 'Camphor Powder Red', billingName: 'Camphor Powder' },
   { code: 'HT00530', name: 'Camphor NATURAL 98%', billingName: 'Camphor Powder' },
   { code: 'HT00531', name: 'Camphor NATURAL 99%', billingName: 'Camphor Powder' },
@@ -86,9 +89,9 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT00912', name: 'Dipentene CT-OAL', billingName: 'Dipentene' },
   { code: 'HT00914', name: 'Dipentene CT-HTPL', billingName: 'Dipentene' },
   { code: 'HT00915', name: 'Dipentene CT-MOL-OAL', billingName: 'Dipentene' },
-  { code: 'HT00916', name: 'Dipentene Brady 200', billingName: 'Dipentene' },
-  { code: 'HT00917', name: 'Dipentene ZEST', billingName: 'Dipentene' },
-  { code: 'HT00918', name: 'Dipentene Brady 201', billingName: 'Dipentene' },
+  { code: 'HT00916', name: 'Dipentene Brady 200', billingName: 'Dipentene', noHsn: true },
+  { code: 'HT00917', name: 'Dipentene ZEST', billingName: 'Dipentene', noHsn: true },
+  { code: 'HT00918', name: 'Dipentene Brady 201', billingName: 'Dipentene', noHsn: true },
   { code: 'HT00920', name: 'Dipentene GTOVie-RM', billingName: 'Dipentene' },
   { code: 'HT00921', name: 'Dipentene GTOIndo-RM', billingName: 'Dipentene' },
   { code: 'HT00922', name: 'Dipentene GTOBra-RM', billingName: 'Dipentene' },
@@ -111,7 +114,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01212', name: 'Gum Rosin WG Mount', billingName: 'Rosin' },
   { code: 'HT01213', name: 'Gum Rosin WG JBR', billingName: 'Rosin' },
   { code: 'HT01214', name: 'Gum Rosin WG GANPATI', billingName: 'Rosin' },
-  { code: 'HT01215', name: 'Gum Rosin WG HIMAL', billingName: 'Rosin' },
+  { code: 'HT01215', name: 'Gum Rosin WG HIMAL', billingName: 'Rosin', noHsn: true },
   { code: 'HT01220', name: 'Gum Rosin  N', billingName: 'Rosin' },
   { code: 'HT01230', name: 'Gum Rosin  K', billingName: 'Rosin' },
   { code: 'HT01240', name: 'Gum Rosin Indo PHT', billingName: 'Rosin' },
@@ -121,8 +124,8 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01280', name: 'Gum Rosin Latin America', billingName: 'Rosin' },
   { code: 'HT01290', name: 'Gum Rosin Brazil', billingName: 'Rosin' },
   { code: 'HT01300', name: 'Gum Rosin X Mount', billingName: 'Gum Rosin' },
-  { code: 'HT01310', name: 'Tall Oil Rosin', billingName: 'Rosin' },
-  { code: 'HT01320', name: 'Gum Rosin M', billingName: 'Gum Rosin' },
+  { code: 'HT01310', name: 'Tall Oil Rosin', billingName: 'Rosin', noHsn: true },
+  { code: 'HT01320', name: 'Gum Rosin M', billingName: 'Gum Rosin', noHsn: true },
   { code: 'HT01400', name: 'Isoborneol (HTPL)', billingName: 'Isoborneol' },
   { code: 'HT01410', name: 'Isoborneol (GP)', billingName: 'Isoborneol' },
   { code: 'HT01420', name: 'Isoborneol (PSCL)', billingName: 'Isoborneol' },
@@ -188,7 +191,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01880', name: 'PINE OIL 80(OTHPTerpi)', billingName: 'PINE OIL 80' },
   { code: 'HT01890', name: 'Pine Oil', billingName: 'Pine Oil' }, // 2026-12-02 user: plain Pine Oil in line items
   { code: 'HT01899', name: 'Pine Oil Special', billingName: 'Pine Oil' },
-  { code: 'HT01900', name: 'PINE OIL 90 (HP Terpi)', billingName: 'PINE OIL 90' },
+  { code: 'HT01900', name: 'PINE OIL 90 (HP Terpi)', billingName: 'PINE OIL 90', noHsn: true },
   { code: 'HT01910', name: 'Pine Tar 100 (GTO)', billingName: 'Pine Tar' },
   { code: 'HT01920', name: 'Pine Tar 200 (TerpGPI)', billingName: 'Pine Tar' },
   { code: 'HT01930', name: 'Pine Tar 300 (DIP)', billingName: 'Pine Tar' },
@@ -196,7 +199,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01950', name: 'Pine Tar 500 (IBA)', billingName: 'Pine Tar' },
   { code: 'HT01960', name: 'Pine Tar 600 (Camphor)', billingName: 'Pine Tar' },
   { code: 'HT01970', name: 'Pine Tar 700 (Gamma)', billingName: 'Pine Tar' },
-  { code: 'HT01980', name: 'Pine Tar 800 (UNK MIX)', billingName: 'Pine Tar' },
+  { code: 'HT01980', name: 'Pine Tar 800 (UNK MIX)', billingName: 'Pine Tar', noHsn: true },
   { code: 'HT02000', name: 'SODIUM ACETATE TRIHYDRATE', billingName: 'SODIUM ACETATE TRIHYDRATE' },
   { code: 'HT02100', name: 'Terpene 100', billingName: 'Terpene' },
   { code: 'HT02101', name: 'Mixed Terpenes', billingName: 'Terpene' },
@@ -209,7 +212,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT02250', name: 'Terpineol EP / Alpha Terpineol 92 % GPI', billingName: 'Terpineol' },
   { code: 'HT02251', name: 'Terpineol EP Super / Alpha Terpineol Super', billingName: 'Terpineol' },
   { code: 'HT02252', name: 'Terpineol EP ex CST', billingName: 'Terpineol EP' },
-  { code: 'HT02253', name: 'Terpineol EP CST', billingName: 'Terpineol EP' },
+  { code: 'HT02253', name: 'Terpineol EP CST', billingName: 'Terpineol EP', noHsn: true },
   { code: 'HT02260', name: 'Terpineol CP GPI', billingName: 'Terpineol' },
   { code: 'HT02261', name: 'Terpineol CP Import', billingName: 'Terpineol' },
   { code: 'HT02280', name: 'Terpineol MG', billingName: 'Terpineol' },
@@ -228,7 +231,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT02233', name: 'Terpineol 85 (OTHPTM)', billingName: 'Terpineol' },
   { code: 'HT02234', name: 'Terpineol 85 (CST)', billingName: 'Terpineol' },
   { code: 'HT02240', name: 'Terpineol PG 85% GPI', billingName: 'Terpineol' },
-  { code: 'HT02241', name: 'Terpineol PG CST', billingName: 'Terpineol' },
+  { code: 'HT02241', name: 'Terpineol PG CST', billingName: 'Terpineol', noHsn: true },
   { code: 'HT02300', name: 'Terpinyl Acetate +ve 12', billingName: 'Terpinyl Acetate' },
   { code: 'HT02301', name: 'Terpinyl Acetate +ve 14', billingName: 'Terpinyl Acetate' },
   { code: 'HT02302', name: 'Terpinyl Acetate +ve 18-20', billingName: 'Terpinyl Acetate' },
@@ -242,7 +245,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT02420', name: 'Terpinolene 90 (PFG)', billingName: 'Terpinolene' },
   { code: 'HT02421', name: 'Terpinolene 90 (CAM)', billingName: 'Terpinolene' },
   { code: 'HT02422', name: 'Terpinolene 90 (Dual)', billingName: 'Terpinolene' },
-  { code: 'HT02423', name: 'Terpinolene 90 (BHT)', billingName: 'Terpinolene' },
+  { code: 'HT02423', name: 'Terpinolene 90 (BHT)', billingName: 'Terpinolene', noHsn: true },
   { code: 'HT02430', name: 'Terpinolene SPL', billingName: 'Terpinolene' },
   { code: 'HT02500', name: 'Anthamber Residue / Dhoop Residue Brown Black', billingName: 'Anthamber Residue' },
   { code: 'HT02501', name: 'PCM Residue PSCL', billingName: 'Anthamber Residue' },
