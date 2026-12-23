@@ -7,7 +7,7 @@ import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow'
 import {
   INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeLotStep, completeThroughStep,
   deleteInward, inwardFileUrl, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
-  type InwardEntry, type InwardItem, type InwardStepRow,
+  type InwardEntry, type InwardItem, type InwardStepRow, type SampleTo,
 } from '../lib/bhiwandiInwardFlow';
 import type { DocStepInput } from '../lib/bhiwandiDocFlow';
 import type { TeamMember } from '../lib/types';
@@ -101,7 +101,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
     run(async () => { if (openItem) await answerVehicleStep(openItem.e.id, answer, { by, ...o }); });
   const onLots = (lots: Record<number, string>, remark: string) =>
     run(async () => { if (openItem) await completeLotStep(openItem.e.id, lots, remark, by); });
-  const onSample = (answer: 'yes' | 'no', o: { sentDate?: string; reason?: string }) =>
+  const onSample = (answer: 'yes' | 'no', o: { sentTo?: SampleTo; sentDate?: string; reason?: string }) =>
     run(async () => { if (openItem) await answerSampleStep(openItem.e.id, answer, { by, ...o }); });
   const onThrough = (input: DocStepInput) => run(async () => { if (openItem) await completeThroughStep(openItem.e.id, input, by); });
   const onResume = () => run(async () => { if (openItem) await resumeInward(openItem.e.id, by); });

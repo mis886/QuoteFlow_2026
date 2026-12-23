@@ -51,8 +51,10 @@ export const blankDocForm = (stepNo: number | null): DocStepInput =>
  * Step 1: sent date · Step 2: medium + its fields · Step 3: received by + received date
  * (minDate = Step 1's sent date).
  */
-export function DocStepForm({ stepNo, value, onChange, disabled, minDate }: {
+export function DocStepForm({ stepNo, value, onChange, disabled, minDate, handPersons = DOC_HAND_PERSONS }: {
   stepNo: number; value: DocStepInput; onChange: (v: DocStepInput) => void; disabled?: boolean; minDate?: string | null;
+  /** Step 2 In hand names; an empty list = type the name (Inward, sample to the factory). */
+  handPersons?: string[];
 }) {
   const set = (p: Partial<DocStepInput>) => onChange({ ...value, ...p });
   const today = todayIST();
@@ -115,11 +117,16 @@ export function DocStepForm({ stepNo, value, onChange, disabled, minDate }: {
         {value.medium === 'in_hand' && (
           <label className="block">
             <span className={LABEL}>Person <Req /></span>
-            <select value={value.handPerson || ''} disabled={disabled} onChange={e => set({ handPerson: e.target.value || undefined })}
-              className={`${INPUT} max-w-[260px] max-md:max-w-none`}>
-              <option value="">Choose…</option>
-              {DOC_HAND_PERSONS.map(p => <option key={p} value={p}>{p}</option>)}
-            </select>
+            {handPersons.length ? (
+              <select value={value.handPerson || ''} disabled={disabled} onChange={e => set({ handPerson: e.target.value || undefined })}
+                className={`${INPUT} max-w-[260px] max-md:max-w-none`}>
+                <option value="">Choose…</option>
+                {handPersons.map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+            ) : (
+              <input type="text" value={value.handPerson || ''} disabled={disabled} maxLength={60} placeholder="Name of the person"
+                onChange={e => set({ handPerson: e.target.value })} className={`${INPUT} max-w-[260px] max-md:max-w-none`} />
+            )}
           </label>
         )}
       </div>

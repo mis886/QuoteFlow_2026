@@ -4,8 +4,8 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  INWARD_FILES, INWARD_LOCKED_TIP, MAX_LOT_LEN, THROUGH_STEP, VEHICLE_STEP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, materialSummary, normLot, normVehicle, totalBarrels, totalQtyText,
-  type InwardItem, type InwardStepView,
+  INWARD_FILES, INWARD_LOCKED_TIP, MAX_LOT_LEN, SAMPLE_STEP, SAMPLE_TO, SAMPLE_TO_MSG, THROUGH_STEP, VEHICLE_STEP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, materialSummary, normLot, normVehicle, sampleToOf, totalBarrels, totalQtyText,
+  type InwardItem, type InwardStepView, type SampleTo,
 } from '../lib/bhiwandiInwardFlow';
 import { docStepError, sentThroughText, type DocStepInput } from '../lib/bhiwandiDocFlow';
 import { DocStepForm, blankDocForm } from './BhiwandiDocDrawer';
@@ -56,7 +56,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   onVehicle: (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) => Promise<boolean>;
   /** Step 3: lot number by product seq + remark. */
   onLots: (lots: Record<number, string>, remark: string) => Promise<boolean>;
-  onSample: (answer: 'yes' | 'no', o: { sentDate?: string; reason?: string }) => Promise<boolean>;
+  onSample: (answer: 'yes' | 'no', o: { sentTo?: SampleTo; sentDate?: string; reason?: string }) => Promise<boolean>;
   onThrough: (input: DocStepInput) => Promise<boolean>;
   onResume: () => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
@@ -71,6 +71,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [lotTried, setLotTried] = useState(false);
   /** Steps 4–5: sent date, then medium + its fields (the Documentation form). */
   const [sample, setSample] = useState<DocStepInput>(() => blankDocForm(1));
+  /** Step 4: Office / Factory — nothing chosen at first. */
+  const [sentTo, setSentTo] = useState<SampleTo | ''>('');
   const [localErr, setLocalErr] = useState('');
   const [footerMsg, setFooterMsg] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
@@ -78,7 +80,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [noReason, setNoReason] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
-  useEffect(() => { setVehicle(''); setLots({}); setLotRemark(''); setLotTried(false); setSample(blankDocForm(flow.current === THROUGH_STEP ? 2 : 1)); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
+  useEffect(() => { setVehicle(''); setLots({}); setLotRemark(''); setLotTried(false); setSample(blankDocForm(flow.current === THROUGH_STEP ? 2 : 1)); setSentTo(''); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !confirmUndo && !confirmNo && !confirmDelete) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -113,12 +115,14 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
     await onLots(lots, lotRemark);
   };
   const sampleYes = async () => {
-    const err = docStepError(1, sample);
+    const err = !sentTo ? SAMPLE_TO_MSG : docStepError(1, sample);
     setLocalErr(err);
-    if (!err) await onSample('yes', { sentDate: sample.sentDate });
+    if (!err && sentTo) await onSample('yes', { sentTo, sentDate: sample.sentDate });
   };
+  /** Where Step 4 sent the sample: Step 5's In hand names depend on it. */
+  const goingTo = sampleToOf(flow.steps.find(s => s.def.no === SAMPLE_STEP)?.row);
   const saveThrough = async () => {
-    const err = docStepError(2, sample);
+    const err = docStepError(2, sample, null, handPersonsFor(goingTo));
     setLocalErr(err);
     if (!err) await onThrough(sample);
   };
@@ -283,7 +287,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                         {s.row?.remark && <div className="text-g600 break-words whitespace-pre-wrap">Remark: {s.row.remark}</div>}
                       </div>
                     )}
-                    {s.state === 'done' && s.def.kind === 'sample' && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">Yes — sent to office on {fmtInwardDate(s.row?.sent_date)}</div>}
+                    {s.state === 'done' && s.def.kind === 'sample' && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">Yes — sent to {sampleToOf(s.row)} on {fmtInwardDate(s.row?.sent_date)}</div>}
                     {s.state === 'done' && s.def.kind === 'through' && s.row && <div className="text-[11.5px] text-blk font-medium mt-1 break-words max-md:text-[12.5px]">{sentThroughText(s.row)}</div>}
                     {item.holds.filter(h => h.step === s.def.no).map((h, i) => (
                       <div key={`${h.hold_at}${i}`}>
@@ -333,6 +337,15 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                     )}
                     {isNow && !onHoldNow && can && s.def.kind === 'sample' && (
                       <div className="mt-2 space-y-2">
+                        <div>
+                          <span className={LABEL}>Sent to <span className="text-red-mrt">*</span></span>
+                          <div className="flex gap-2">
+                            {SAMPLE_TO.map(t => (
+                              <button key={t.key} type="button" disabled={off} aria-pressed={sentTo === t.key} onClick={() => { setSentTo(t.key); setLocalErr(''); }}
+                                className={`${btn} flex-1 border ${sentTo === t.key ? 'border-red-mrt bg-red-lt text-red-mrt' : 'border-g300 text-g600 hover:border-g400'}`}>{t.label}</button>
+                            ))}
+                          </div>
+                        </div>
                         <DocStepForm stepNo={1} value={sample} onChange={v => { setSample(v); setLocalErr(''); }} disabled={off} />
                         <div className="flex gap-2">
                           <button type="button" disabled={off} onClick={() => void sampleYes()} className={`${btn} flex-1 bg-blk text-white hover:bg-dark`}>Yes — sent</button>
@@ -343,7 +356,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                     )}
                     {isNow && !onHoldNow && can && s.def.kind === 'through' && (
                       <div className="mt-2 space-y-2">
-                        <DocStepForm stepNo={2} value={sample} onChange={v => { setSample(v); setLocalErr(''); }} disabled={off} />
+                        <div className="text-[11.5px] text-g600 max-md:text-[12.5px]">Sample going to: <span className="font-semibold text-blk capitalize">{goingTo}</span></div>
+                        <DocStepForm stepNo={2} handPersons={handPersonsFor(goingTo)} value={sample} onChange={v => { setSample(v); setLocalErr(''); }} disabled={off} />
                         <button type="button" disabled={off} onClick={() => void saveThrough()} className={`${btn} w-full bg-blk text-white hover:bg-dark`}>Done</button>
                         {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
                       </div>

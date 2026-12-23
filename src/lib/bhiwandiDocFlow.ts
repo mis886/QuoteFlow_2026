@@ -300,8 +300,9 @@ const isYmd = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 /**
  * A step's form rules (drawer + bulk). '' = fine, else the message to show.
  * sentDate = Step 1's sent date (Step 3's received date can't be before it).
+ * handPersons = Step 2's In hand names; an empty list = the name is typed (Inward, sample to the factory).
  */
-export function docStepError(stepNo: number, i: DocStepInput, sentDate?: string | null): string {
+export function docStepError(stepNo: number, i: DocStepInput, sentDate?: string | null, handPersons: string[] = DOC_HAND_PERSONS): string {
   const today = todayIST();
   if (stepNo === 1) {
     if (!isYmd(i.sentDate)) return 'Enter the sent date.';
@@ -313,7 +314,8 @@ export function docStepError(stepNo: number, i: DocStepInput, sentDate?: string 
     if (i.medium === 'porter' && !normVehicle(i.vehicleNumber)) return 'Enter the vehicle number.';
     if (i.medium === 'porter' && !/^[A-Z0-9]{4,12}$/.test(normVehicle(i.vehicleNumber))) return 'Vehicle number: letters and digits only, e.g. MH04AB1234.';
     if (i.medium === 'other' && !i.otherDetails?.trim()) return 'Enter the details.';
-    if (i.medium === 'in_hand' && !DOC_HAND_PERSONS.includes(i.handPerson || '')) return 'Choose the person who carried it.';
+    if (i.medium === 'in_hand' && !handPersons.length && !i.handPerson?.trim()) return 'Enter the name of the person who carried it.';
+    if (i.medium === 'in_hand' && handPersons.length && !handPersons.includes(i.handPerson || '')) return 'Choose the person who carried it.';
   }
   if (stepNo === 3) {
     if (!DOC_RECEIVERS.includes(i.receivedBy || '')) return 'Choose who received it.';
