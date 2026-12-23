@@ -15,6 +15,10 @@
 // Synced with the user's master list docs/product_list_2026-11-19.tsv: added
 // HT00111, HT00203, HT00204, HT00301, HT00960, HT00970, HT01880, HT02226,
 // HT02252, HT02253, HT05000 (existing rows unchanged).
+// 2026-12-23: synced again with the user's new master list: added HT00905, HT01980,
+// HT02241, HT05200 (existing rows unchanged). HT00901 is in that list without a product
+// name, so it is not here. A NEW billing name also needs a product_catalog row (HSN,
+// Sampling's Product dropdown).
 export interface StockInwardProduct {
   code: string;
   name: string;
@@ -75,6 +79,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT00902', name: 'Dipentene (DDINDIAN)', billingName: 'Dipentene' },
   { code: 'HT00903', name: 'Dipentene (DDHTPLCST)', billingName: 'Dipentene' },
   { code: 'HT00904', name: 'DIpentene HC (DDIMP)', billingName: 'Dipentene' },
+  { code: 'HT00905', name: 'Dipentene Dertosol', billingName: 'Dipentene' },
   { code: 'HT00906', name: 'Dipentene (DDBrazil)', billingName: 'Dipentene' },
   { code: 'HT00910', name: 'Dipentene CT-MOL', billingName: 'Dipentene' },
   { code: 'HT00911', name: 'Dipentene CT-PSCL', billingName: 'Dipentene' },
@@ -191,6 +196,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01950', name: 'Pine Tar 500 (IBA)', billingName: 'Pine Tar' },
   { code: 'HT01960', name: 'Pine Tar 600 (Camphor)', billingName: 'Pine Tar' },
   { code: 'HT01970', name: 'Pine Tar 700 (Gamma)', billingName: 'Pine Tar' },
+  { code: 'HT01980', name: 'Pine Tar 800 (UNK MIX)', billingName: 'Pine Tar' },
   { code: 'HT02000', name: 'SODIUM ACETATE TRIHYDRATE', billingName: 'SODIUM ACETATE TRIHYDRATE' },
   { code: 'HT02100', name: 'Terpene 100', billingName: 'Terpene' },
   { code: 'HT02101', name: 'Mixed Terpenes', billingName: 'Terpene' },
@@ -222,6 +228,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT02233', name: 'Terpineol 85 (OTHPTM)', billingName: 'Terpineol' },
   { code: 'HT02234', name: 'Terpineol 85 (CST)', billingName: 'Terpineol' },
   { code: 'HT02240', name: 'Terpineol PG 85% GPI', billingName: 'Terpineol' },
+  { code: 'HT02241', name: 'Terpineol PG CST', billingName: 'Terpineol' },
   { code: 'HT02300', name: 'Terpinyl Acetate +ve 12', billingName: 'Terpinyl Acetate' },
   { code: 'HT02301', name: 'Terpinyl Acetate +ve 14', billingName: 'Terpinyl Acetate' },
   { code: 'HT02302', name: 'Terpinyl Acetate +ve 18-20', billingName: 'Terpinyl Acetate' },
@@ -287,6 +294,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   // 2026-12-03 user: Para Menthane added for Enquiry / Quotation / Order line items (no HSN yet).
   { code: 'HT05100', name: 'Para Menthane 90', billingName: 'Para Menthane' },
   { code: 'HT05101', name: 'Para Menthane 80', billingName: 'Para Menthane' },
+  { code: 'HT05200', name: 'MIX PINENE CST', billingName: 'BETA PINENE CST' },
   // 2026-12-07 user: Gum Damar added for Enquiry / Quotation / Order line items (no HSN yet).
   { code: 'HT06000', name: 'GUM DAMAR - ABX', billingName: 'GUM DAMAR' },
 ];
