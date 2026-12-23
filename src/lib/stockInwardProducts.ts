@@ -19,6 +19,8 @@
 // HT02241, HT05200 (existing rows unchanged). HT00901 is in that list without a product
 // name, so it is not here. A NEW billing name also needs a product_catalog row (HSN,
 // Sampling's Product dropdown).
+// 2026-12-23 (user): HT01890 plain "Pine Oil" removed, it is not in the master list. Saved
+// records that use it stay as they are; the BILLING name Pine Oil stays (HT01821-24, HT01899).
 export interface StockInwardProduct {
   code: string;
   name: string;
@@ -192,7 +194,6 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01876', name: 'PINE OIL 85 (CST)', billingName: 'PINE OIL 85' },
   { code: 'HT01877', name: 'PINE OIL Super 85', billingName: 'PINE OIL 85' },
   { code: 'HT01880', name: 'PINE OIL 80(OTHPTerpi)', billingName: 'PINE OIL 80' },
-  { code: 'HT01890', name: 'Pine Oil', billingName: 'Pine Oil' }, // 2026-12-02 user: plain Pine Oil in line items
   { code: 'HT01899', name: 'Pine Oil Special', billingName: 'Pine Oil', hsn: '38059090' },
   { code: 'HT01900', name: 'PINE OIL 90 (HP Terpi)', billingName: 'PINE OIL 90', noHsn: true },
   { code: 'HT01910', name: 'Pine Tar 100 (GTO)', billingName: 'Pine Tar' },
