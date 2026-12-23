@@ -350,8 +350,8 @@ const EMPTY_DATA = {
   sent_date: null, medium: null, courier_name: null, docket_no: null, vehicle_number: null, porter_name: null, other_details: null,
   hand_person: null, received_by: null, received_date: null, remark: null,
 } as const;
-/** The step's own columns from the form (trimmed; optional ones null when empty). */
-function stepData(stepNo: DocStepNo, i: DocStepInput): Partial<DocStepRow> {
+/** The step's own columns from the form (trimmed; optional ones null when empty). Step 2's are also used by Inward Step 5. */
+export function stepData(stepNo: DocStepNo, i: DocStepInput): Partial<DocStepRow> {
   const t = (s?: string) => s?.trim() || null;
   if (stepNo === 1) return { sent_date: i.sentDate! };
   if (stepNo === 2) return {

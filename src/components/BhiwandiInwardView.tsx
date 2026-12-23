@@ -5,10 +5,11 @@ import { normalizeSearchText } from '../lib/utils';
 import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
-  INWARD_STEPS, INWARD_WAREHOUSES, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardStep, completeLotStep,
+  INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeLotStep, completeThroughStep,
   deleteInward, inwardFileUrl, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
-  type InwardEntry, type InwardItem, type InwardStepNo, type InwardStepRow,
+  type InwardEntry, type InwardItem, type InwardStepRow,
 } from '../lib/bhiwandiInwardFlow';
+import type { DocStepInput } from '../lib/bhiwandiDocFlow';
 import type { TeamMember } from '../lib/types';
 import { BhiwandiTiles, type TileCount, type TileKey } from './BhiwandiTiles';
 import { BhiwandiInwardDrawer, InwardTimeBar } from './BhiwandiInwardDrawer';
@@ -100,7 +101,9 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
     run(async () => { if (openItem) await answerVehicleStep(openItem.e.id, answer, { by, ...o }); });
   const onLots = (lots: Record<number, string>, remark: string) =>
     run(async () => { if (openItem) await completeLotStep(openItem.e.id, lots, remark, by); });
-  const onComplete = (stepNo: InwardStepNo) => run(async () => { if (openItem) await completeInwardStep(openItem.e.id, stepNo, by); });
+  const onSample = (answer: 'yes' | 'no', o: { sentDate?: string; reason?: string }) =>
+    run(async () => { if (openItem) await answerSampleStep(openItem.e.id, answer, { by, ...o }); });
+  const onThrough = (input: DocStepInput) => run(async () => { if (openItem) await completeThroughStep(openItem.e.id, input, by); });
   const onResume = () => run(async () => { if (openItem) await resumeInward(openItem.e.id, by); });
   const onUndo = (stepNo: number) => run(async () => { if (openItem) await undoLastInwardStep(openItem.e.id, stepNo, by); });
   const onDelete = async (reason: string) => {
@@ -218,7 +221,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
 
       {openItem && (
         <BhiwandiInwardDrawer item={openItem} now={now} roster={roster} email={email} busy={busy} error={actionError}
-          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onLots={onLots} onComplete={onComplete} onResume={onResume} onUndo={onUndo}
+          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onLots={onLots} onSample={onSample} onThrough={onThrough} onResume={onResume} onUndo={onUndo}
           onDelete={onDelete} onEdit={() => openEdit(openItem.e)} onClose={closeDrawer} />
       )}
     </>

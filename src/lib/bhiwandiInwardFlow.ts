@@ -14,6 +14,10 @@
 // Step 3 "Enter warehouse lot number" (2026-12-23, user): one lot number per product line (all required)
 // + an optional remark → bhiwandi_inward_steps.lot_numbers / remark (migration 20261223113000; the DB
 // checks that every product has one). Only recorded here: Stock Summary / Stock Movements are not touched.
+// Step 4 "Sample sent to office?" (2026-12-23, user): Yes → sent date, on to Step 5. No → ON HOLD at Step 4.
+// Step 5 "Sent through" (2026-12-23, user): Courier / Porter / Other / In hand — the same form, rules and
+// columns as Documentation (Outward) Step 2 (bhiwandiDocFlow.ts). Then the inward is Done.
+// Steps 4–5 columns + DB checks: migration 20261223120000_bhiwandi_inward_sample_steps.sql.
 // The entry can be edited until Step 2 is done. The DB checks the same (step_no = 2), migration
 // 20261223103000_bhiwandi_inward_form_step.sql.
 
@@ -25,6 +29,7 @@ import { ADMIN_EMAILS } from '../store';
 import { splitActor } from './loginPerson';
 import { DUE_SOON_MS, LR_BUCKET, type HoldEntry, type TimeState } from './bhiwandiFlow';
 import { compressImage, isImageFile } from './compressImage';
+import { docStepError, sentThroughText, stepData, type DocStepInput, type DocStepRow } from './bhiwandiDocFlow';
 
 // ── Who ─────────────────────────────────────────────────────────────────────
 /**
@@ -40,7 +45,7 @@ const loginOnly = (who: string) => splitActor(who).email.trim().toLowerCase();
 
 // ── The steps — ONE place to change names, who can act, TATs and fields ─────
 export type InwardStepNo = 1 | 2 | 3 | 4 | 5;
-export type InwardField = 'vehicle_number' | 'lot_numbers' | 'remark';
+export type InwardField = 'vehicle_number' | 'lot_numbers' | 'remark' | 'sent_date' | 'medium';
 export interface InwardStepDef {
   no: InwardStepNo;
   title: string;
@@ -50,23 +55,30 @@ export interface InwardStepDef {
   actors: string[];
   /** Turnaround from the previous step's done time (Step 1 has none: it is done when the entry is made). */
   tatHours: number;
-  /** form = the entry form itself (done on create); yes_no = Yes / No buttons (No → on hold); lots = lot number per product + remark; done = one Done button. */
-  kind: 'form' | 'yes_no' | 'lots' | 'done';
+  /** form = the entry form itself (done on create); yes_no = Yes / No buttons (No → on hold); lots = lot number per product + remark;
+   *  sample = Yes (+ sent date) / No (→ on hold); through = medium + its fields. */
+  kind: 'form' | 'yes_no' | 'lots' | 'sample' | 'through';
+  /** What "No" means, for the on-hold texts (steps with a No). */
+  noText?: string;
   fields: InwardField[];
 }
 /** The "Vehicle arrived?" step: Yes / No, hold and the edit lock all hang on it. */
 export const VEHICLE_STEP: InwardStepNo = 2;
 /** The "Enter warehouse lot number" step. */
 export const LOT_STEP: InwardStepNo = 3;
+/** The "Sample sent to office?" step (Yes + date / No → hold). */
+export const SAMPLE_STEP: InwardStepNo = 4;
+/** The "Sent through" step. */
+export const THROUGH_STEP: InwardStepNo = 5;
 export const INWARD_STEPS: InwardStepDef[] = [
   { no: 1, title: 'Inward form filled', short: 'Form filled', actors: INWARD_ACTORS, tatHours: 0, kind: 'form', fields: [] },
   // TAT 24h from the entry being made — placeholder (user, 2026-12-22).
-  { no: 2, title: 'Vehicle arrived at warehouse?', short: 'Vehicle arrived', actors: INWARD_ACTORS, tatHours: 24, kind: 'yes_no', fields: ['vehicle_number'] },
+  { no: 2, title: 'Vehicle arrived at warehouse?', short: 'Vehicle arrived', actors: INWARD_ACTORS, tatHours: 24, kind: 'yes_no', noText: 'vehicle not arrived', fields: ['vehicle_number'] },
   // TAT 1h — placeholder.
   { no: 3, title: 'Enter warehouse lot number', short: 'Lot number', actors: INWARD_ACTORS, tatHours: 1, kind: 'lots', fields: ['lot_numbers', 'remark'] },
-  // Steps 4–5: placeholders until the user gives the real steps.
-  { no: 4, title: 'Step 4 (to be defined)', short: 'Step 4', actors: INWARD_ACTORS, tatHours: 1, kind: 'done', fields: [] },
-  { no: 5, title: 'Step 5 (to be defined)', short: 'Step 5', actors: INWARD_ACTORS, tatHours: 1, kind: 'done', fields: [] },
+  // TAT 24h each, as in Documentation (Outward).
+  { no: 4, title: 'Sample sent to office?', short: 'Sample sent', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample not sent', fields: ['sent_date'] },
+  { no: 5, title: 'Sent through', short: 'Sent through', actors: INWARD_ACTORS, tatHours: 24, kind: 'through', fields: ['medium'] },
 ];
 export const inwardStepDef = (n: number) => INWARD_STEPS.find(s => s.no === n)!;
 const LAST_STEP = INWARD_STEPS[INWARD_STEPS.length - 1].no;
@@ -74,7 +86,7 @@ const LAST_STEP = INWARD_STEPS[INWARD_STEPS.length - 1].no;
 export const canAddInward = (email: string | null | undefined) => !!email && INWARD_ACTORS.includes(loginOnly(email));
 export const canActInwardStep = (email: string | null | undefined, stepNo: number) =>
   !!email && !!inwardStepDef(stepNo)?.actors.includes(loginOnly(email));
-/** Hold / Resume = the Step 2 actors (an entry only goes on hold through Step 2 "No"). */
+/** Hold / Resume = the Step 2 actors, the same list as Step 4 (an entry only goes on hold through a "No" at Step 2 or 4). */
 export const canHoldInward = (email: string | null | undefined) => canActInwardStep(email, VEHICLE_STEP);
 /** Delete (soft) — admins: ADMIN_EMAILS, the same list as public.is_ticket_admin(), which the DB checks. */
 export const canDeleteInward = (email: string | null | undefined) => !!email && ADMIN_EMAILS.includes(loginOnly(email));
@@ -164,6 +176,8 @@ export interface InwardEntry {
 }
 /** Step 3: the warehouse lot number of one product (seq = bhiwandi_inward_lines.seq). */
 export interface InwardLot { seq: number; material_name: string; lot_no: string }
+/** Step 5's columns — the same names as bhiwandi_doc_steps. */
+type SentThrough = Pick<DocStepRow, 'medium' | 'courier_name' | 'docket_no' | 'vehicle_number' | 'porter_name' | 'other_details' | 'hand_person'>;
 export interface InwardStepRow {
   id?: string;
   inward_id: string;
@@ -171,8 +185,15 @@ export interface InwardStepRow {
   status: 'pending' | 'done';
   done_at: string | null;
   done_by: string | null;
-  vehicle_number: string | null;  // Step 2 Yes, when the entry had none
+  vehicle_number: string | null;  // Step 2 Yes, when the entry had none; Step 5 Porter: the porter's vehicle
   lot_numbers: InwardLot[] | null; // Step 3
+  sent_date: string | null;       // Step 4 Yes, YYYY-MM-DD
+  medium: SentThrough['medium'];  // Step 5 and the five below
+  courier_name: string | null;
+  docket_no: string | null;
+  porter_name: string | null;
+  other_details: string | null;
+  hand_person: string | null;
   remark: string | null;
   hold_at: string | null;
   hold_by: string | null;
@@ -247,9 +268,11 @@ const addHours = (iso: string, h: number) => new Date(Date.parse(iso) + h * 3_60
  */
 export const inwardClockStart = (e: Pick<InwardEntry, 'created_at'>): string => new Date(e.created_at).toISOString();
 
+/** The Step 4–5 columns, empty. */
+const NO_SAMPLE_DATA = { sent_date: null, medium: null, courier_name: null, docket_no: null, porter_name: null, other_details: null, hand_person: null } as const;
 /** Step 1 (the form) as a step row: done when and by whom the entry was created. Not in the DB. */
 const formStepRow = (e: Pick<InwardEntry, 'id' | 'created_at' | 'created_by'>): InwardStepRow => ({
-  inward_id: e.id, step_no: 1, status: 'done', done_at: inwardClockStart(e), done_by: e.created_by, vehicle_number: null, lot_numbers: null, remark: null,
+  inward_id: e.id, step_no: 1, status: 'done', done_at: inwardClockStart(e), done_by: e.created_by, vehicle_number: null, lot_numbers: null, remark: null, ...NO_SAMPLE_DATA,
   hold_at: null, hold_by: null, hold_reason: null, paused_min: 0, paused_at: null, hold_history: [],
 });
 /** Edit allowed: until the vehicle step is done. */
@@ -584,24 +607,54 @@ export async function completeLotStep(id: string, lots: Record<number, string>, 
     { [`inward_step_${LOT_STEP}`]: 'pending' }, { [`inward_step_${LOT_STEP}`]: 'done', lot_no: text, ...(note ? { remark: note } : {}) });
 }
 
-/** Steps 4–5: one Done click. Step 5 → the entry is Done. */
-export async function completeInwardStep(id: string, stepNo: InwardStepNo, by: string) {
-  if (inwardStepDef(stepNo).kind !== 'done') throw new Error(`Step ${stepNo} has no Done button.`);
-  if (!canActInwardStep(by, stepNo)) throw new Error(INWARD_LOCKED_TIP);
+/** Step 4 "Sample sent to office?": Yes → done with the sent date · No → on hold at Step 4. */
+export async function answerSampleStep(id: string, answer: 'yes' | 'no', opts: { by: string; sentDate?: string; reason?: string }) {
+  if (!canActInwardStep(opts.by, SAMPLE_STEP)) throw new Error(INWARD_LOCKED_TIP);
   const { e, flow } = await fresh(id);
   if (flow.state === 'hold') throw new Error(`Inward ${e.inward_no} is on hold — press Resume first.`);
-  if (flow.current !== stepNo) throw new Error(STALE_MSG);
+  if (flow.current !== SAMPLE_STEP) throw new Error(STALE_MSG);
+  const now = new Date().toISOString();
+  if (answer === 'yes') {
+    const err = docStepError(1, { sentDate: opts.sentDate });
+    if (err) throw new Error(err);
+    const { error } = await supabase.from('bhiwandi_inward_steps').upsert({
+      inward_id: id, step_no: SAMPLE_STEP, status: 'done', done_at: now, done_by: opts.by, sent_date: opts.sentDate,
+    }, { onConflict: 'inward_id,step_no' });
+    if (error) throw new Error(error.message);
+    void log(e.inward_no, `Inward ${e.inward_no} — Step ${SAMPLE_STEP} sample sent to office on ${fmtInwardDate(opts.sentDate)} by ${shortActor(opts.by)}`, 'update',
+      { [`inward_step_${SAMPLE_STEP}`]: 'pending' }, { [`inward_step_${SAMPLE_STEP}`]: 'done', sent_date: opts.sentDate });
+    return;
+  }
+  const reason = opts.reason?.trim() || null;
   const { error } = await supabase.from('bhiwandi_inward_steps').upsert({
-    inward_id: id, step_no: stepNo, status: 'done', done_at: new Date().toISOString(), done_by: by,
+    inward_id: id, step_no: SAMPLE_STEP, hold_at: now, hold_by: opts.by, hold_reason: reason,
   }, { onConflict: 'inward_id,step_no' });
   if (error) throw new Error(error.message);
-  void log(e.inward_no, `Inward ${e.inward_no} — Step ${stepNo} ${inwardStepDef(stepNo).title} done by ${shortActor(by)}${stepNo === LAST_STEP ? ' (inward done)' : ''}`, 'update',
-    { [`inward_step_${stepNo}`]: 'pending' }, { [`inward_step_${stepNo}`]: 'done' });
+  void log(e.inward_no, `Inward ${e.inward_no} — Step ${SAMPLE_STEP} sample not sent, on hold${reason ? ` (${reason})` : ''} by ${shortActor(opts.by)}`, 'update',
+    { on_hold: false }, { on_hold: true, step: SAMPLE_STEP, ...(reason ? { reason } : {}) });
+}
+
+/** Step 5 "Sent through": Courier / Porter / Other / In hand — same rules as Documentation (Outward) Step 2. Last step → the inward is Done. */
+export async function completeThroughStep(id: string, input: DocStepInput, by: string) {
+  if (!canActInwardStep(by, THROUGH_STEP)) throw new Error(INWARD_LOCKED_TIP);
+  const err = docStepError(2, input);
+  if (err) throw new Error(err);
+  const { e, flow } = await fresh(id);
+  if (flow.state === 'hold') throw new Error(`Inward ${e.inward_no} is on hold — press Resume first.`);
+  if (flow.current !== THROUGH_STEP) throw new Error(STALE_MSG);
+  const cols = stepData(2, input);
+  const { error } = await supabase.from('bhiwandi_inward_steps').upsert({
+    inward_id: id, step_no: THROUGH_STEP, status: 'done', done_at: new Date().toISOString(), done_by: by, ...cols,
+  }, { onConflict: 'inward_id,step_no' });
+  if (error) throw new Error(error.message);
+  const text = sentThroughText(cols as SentThrough);
+  void log(e.inward_no, `Inward ${e.inward_no} — Step ${THROUGH_STEP} sample sent through ${text} by ${shortActor(by)}${THROUGH_STEP === LAST_STEP ? ' (inward done)' : ''}`, 'update',
+    { [`inward_step_${THROUGH_STEP}`]: 'pending' }, { [`inward_step_${THROUGH_STEP}`]: 'done', sent_through: text });
 }
 
 const fmtHeld = (ms: number) => { const m = Math.max(0, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`; };
 
-/** Resume: back at the same step (Step 2 asks again); the time on hold is added to that step's TAT. */
+/** Resume: back at the same step (Step 2 / Step 4 asks again); the time on hold is added to that step's TAT. */
 export async function resumeInward(id: string, by: string) {
   if (!canHoldInward(by)) throw new Error(INWARD_LOCKED_TIP);
   const { e, flow } = await fresh(id);
@@ -630,7 +683,7 @@ export async function undoLastInwardStep(id: string, expectedStep: number, by: s
   if (target.def.no !== expectedStep) throw new Error(STALE_MSG);
   if (!canActInwardStep(by, target.def.no)) throw new Error(INWARD_LOCKED_TIP);
   const { data, error } = await supabase.from('bhiwandi_inward_steps')
-    .update({ status: 'pending', done_at: null, done_by: null, vehicle_number: null, lot_numbers: null, remark: null })
+    .update({ status: 'pending', done_at: null, done_by: null, vehicle_number: null, lot_numbers: null, remark: null, ...NO_SAMPLE_DATA })
     .eq('id', target.row.id).eq('status', 'done').select('id');
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error(STALE_MSG);
@@ -638,7 +691,8 @@ export async function undoLastInwardStep(id: string, expectedStep: number, by: s
   await supabase.from('bhiwandi_inward_steps').update({ paused_min: 0, paused_at: null }).eq('inward_id', id).gt('step_no', target.def.no).gt('paused_min', 0);
   void log(e.inward_no, `Inward ${e.inward_no} — Undo Step ${target.def.no} ${target.def.title} back to pending by ${shortActor(by)}`, 'update',
     { [`inward_step_${target.def.no}`]: 'done', ...(target.row.vehicle_number ? { vehicle_number: target.row.vehicle_number } : {}),
-      ...(target.row.lot_numbers?.length ? { lot_no: target.row.lot_numbers.map(l => l.lot_no).join('; ') } : {}) },
+      ...(target.row.lot_numbers?.length ? { lot_no: target.row.lot_numbers.map(l => l.lot_no).join('; ') } : {}),
+      ...(target.row.sent_date ? { sent_date: target.row.sent_date } : {}), ...(target.row.medium ? { sent_through: sentThroughText(target.row) } : {}) },
     { [`inward_step_${target.def.no}`]: 'pending' });
 }
 
