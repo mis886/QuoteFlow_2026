@@ -8,7 +8,7 @@
 //   PRODUCTS name (ignoring capitals and extra spaces), else blank. The user can
 //   also type/correct it by hand.
 // - HSN = product_catalog.hsn_code for the Billing Name (same matching), else
-//   blank. Always blank for a product marked noHsn in PRODUCTS (2026-12-23). product_catalog.product_name holds BILLING names.
+//   blank. A product's own `hsn` / `noHsn` in PRODUCTS wins over it (2026-12-23). product_catalog.product_name holds BILLING names.
 // - Printing (Quotation PDF/DOCX/email, Order PI): the Billing Name, falling
 //   back to the Product Name when a line has none (old records).
 
@@ -35,9 +35,10 @@ export function billingNameFor(productName: string | null | undefined): string {
   return billingByName.get(normName(productName)) ?? '';
 }
 
-const noHsnNames = new Set(PRODUCTS.filter(p => p.noHsn).map(p => normName(p.name)));
-/** 2026-12-23: this product's HSN stays blank, whatever its billing name's HSN is. */
-export const hasNoHsn = (productName: string | null | undefined): boolean => noHsnNames.has(normName(productName));
+const ownHsn = new Map(PRODUCTS.filter(p => p.noHsn || p.hsn).map(p => [normName(p.name), p.noHsn ? '' : p.hsn ?? '']));
+/** 2026-12-23: the HSN set on the product itself: a code, '' = always blank (noHsn),
+ *  or undefined = not set, so the HSN comes from its billing name. */
+export const productOwnHsn = (productName: string | null | undefined): string | undefined => ownHsn.get(normName(productName));
 
 /** 2026-11-19: an ORDER LINE's billing name, for the DO / Outward form:
  *  its saved billingName → else the PRODUCTS billing name of its Product Name

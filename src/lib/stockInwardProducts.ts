@@ -26,6 +26,9 @@ export interface StockInwardProduct {
   /** 2026-12-23 (user): the master list gives no HSN for this product, so its HSN stays blank
    *  even when its billing name has one in product_catalog. */
   noHsn?: true;
+  /** 2026-12-23 (user): this product's own HSN from the master list, used instead of its billing
+   *  name's (Pine Oil has none in product_catalog, on purpose). */
+  hsn?: string;
 }
 
 export const PRODUCTS: StockInwardProduct[] = [
@@ -163,10 +166,10 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01817', name: 'Pine Oil 311 (tobe finialised)', billingName: 'Pine Oil 311' },
   { code: 'HT01818', name: 'Pine Oil 311 (tobe finialised)', billingName: 'Pine Oil 311' },
   { code: 'HT01820', name: 'Pine Oil 411 (32%)', billingName: 'Pine Oil 411' },
-  { code: 'HT01821', name: 'Pine Oil 411 (tobe finialised)', billingName: 'Pine Oil' },
-  { code: 'HT01822', name: 'Pine Oil 411 (tobe finialised)', billingName: 'Pine Oil' },
-  { code: 'HT01823', name: 'Pine Oil 411 (tobe finialised)', billingName: 'Pine Oil' },
-  { code: 'HT01824', name: 'Pine Oil 411 (tobe finialised)', billingName: 'Pine Oil' },
+  { code: 'HT01821', name: 'Pine Oil 411 (tobe finialised)', billingName: 'Pine Oil', hsn: '38059090' },
+  { code: 'HT01822', name: 'Pine Oil 411 (tobe finialised)', billingName: 'Pine Oil', hsn: '38059090' },
+  { code: 'HT01823', name: 'Pine Oil 411 (tobe finialised)', billingName: 'Pine Oil', hsn: '38059090' },
+  { code: 'HT01824', name: 'Pine Oil 411 (tobe finialised)', billingName: 'Pine Oil', hsn: '38059090' },
   { code: 'HT01829', name: 'Pine Oil 40 (ROB)', billingName: 'Pine Oil 40' },
   { code: 'HT01830', name: 'Pine Oil 50 (PFG)', billingName: 'Pine Oil 50' },
   { code: 'HT01831', name: 'Pine Oil 50 (HPTerpi)', billingName: 'Pine Oil 50' },
@@ -190,7 +193,7 @@ export const PRODUCTS: StockInwardProduct[] = [
   { code: 'HT01877', name: 'PINE OIL Super 85', billingName: 'PINE OIL 85' },
   { code: 'HT01880', name: 'PINE OIL 80(OTHPTerpi)', billingName: 'PINE OIL 80' },
   { code: 'HT01890', name: 'Pine Oil', billingName: 'Pine Oil' }, // 2026-12-02 user: plain Pine Oil in line items
-  { code: 'HT01899', name: 'Pine Oil Special', billingName: 'Pine Oil' },
+  { code: 'HT01899', name: 'Pine Oil Special', billingName: 'Pine Oil', hsn: '38059090' },
   { code: 'HT01900', name: 'PINE OIL 90 (HP Terpi)', billingName: 'PINE OIL 90', noHsn: true },
   { code: 'HT01910', name: 'Pine Tar 100 (GTO)', billingName: 'Pine Tar' },
   { code: 'HT01920', name: 'Pine Tar 200 (TerpGPI)', billingName: 'Pine Tar' },

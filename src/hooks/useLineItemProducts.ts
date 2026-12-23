@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useProductCatalog } from './useProductCatalog';
 import { useAppStore } from '../store';
-import { LINE_ITEM_PRODUCT_NAMES, billingNameFor, buildBillingHsnMap, hasNoHsn, normName } from '../lib/lineItemProducts';
+import { LINE_ITEM_PRODUCT_NAMES, billingNameFor, buildBillingHsnMap, normName, productOwnHsn } from '../lib/lineItemProducts';
 
 // Line items of Enquiry / Quotation / Order / Dispatch entry (2026-11-19):
 // Product Name (suggestions from PRODUCTS) → Billing Name → HSN.
@@ -38,19 +38,19 @@ export function useLineItemProducts() {
 
   /** Product name → HSN, only for the hint shown beside each dropdown suggestion. */
   const hintMap = useMemo(
-    () => Object.fromEntries(names.map(n => [n, hasNoHsn(n) ? '' : hsnForBilling(billingNameFor(n))])),
+    () => Object.fromEntries(names.map(n => [n, productOwnHsn(n) ?? hsnForBilling(billingNameFor(n))])),
     [names, hsnForBilling],
   );
 
   /** New Product Name: Billing Name filled from the list, or cleared; HSN follows it. */
   const withProduct = useCallback(<T extends object>(item: T, desc: string): T & { desc: string; billingName: string; hsn: string } => {
     const billingName = billingNameFor(desc);
-    return { ...item, desc, billingName, hsn: hasNoHsn(desc) ? '' : hsnForBilling(billingName) };
+    return { ...item, desc, billingName, hsn: productOwnHsn(desc) ?? hsnForBilling(billingName) };
   }, [hsnForBilling]);
 
-  /** Billing Name typed by hand: HSN follows it (blank for a noHsn product). */
+  /** Billing Name typed by hand: HSN follows it (unless the product has its own). */
   const withBilling = useCallback(<T extends object>(item: T, billingName: string): T & { billingName: string; hsn: string } => (
-    { ...item, billingName, hsn: hasNoHsn((item as { desc?: string }).desc) ? '' : hsnForBilling(billingName) }
+    { ...item, billingName, hsn: productOwnHsn((item as { desc?: string }).desc) ?? hsnForBilling(billingName) }
   ), [hsnForBilling]);
 
   return { names, hintMap, withProduct, withBilling, allowedName };
