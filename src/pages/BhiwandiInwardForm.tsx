@@ -21,7 +21,6 @@ import { Button } from '../components/ui';
 export const INWARD_HOME = '/bhiwandi?tab=inward';
 const PRODUCT_NAMES = LINE_ITEM_PRODUCT_NAMES as string[];
 
-const labelCls = 'block text-[10px] font-bold text-g600 tracking-[0.5px] uppercase mb-[4px]';
 const topLabelCls = 'block text-[10px] font-bold text-g500 uppercase tracking-[0.5px] mb-[3px]';
 // Card + section title: same as the DO form (NewStockOutward.tsx).
 const cardCls = 'bg-white border border-g200 p-[18px_20px] max-md:p-[14px_16px]';
@@ -187,45 +186,38 @@ export function BhiwandiInwardForm() {
         ) : (
           <fieldset disabled={off} className="flex flex-col gap-[12px] min-w-0 border-0 p-0 m-0">
 
-            {/* Top strip: Inward No · Warehouse · Invoice No · Invoice Date */}
-            <div className="flex items-start gap-4 flex-wrap max-md:grid max-md:grid-cols-1 max-md:gap-3">
-              <div className="bg-blk p-[9px_16px] rounded-[3px] shrink-0">
-                <div className="font-mono text-[8px] font-bold tracking-[2px] uppercase text-white/40 mb-0.5">Inward No.</div>
-                <span className={`font-mono text-[15px] font-bold ${entry ? 'text-white' : 'text-white/60'}`}>{entry ? entry.inward_no : 'Auto on save'}</span>
+            {/* Inward Details: Warehouse · Invoice No · Invoice Date · Party Name in one card (vehicle no. is asked at Step 1, not here) */}
+            <div className={cardCls}>
+              <div className={`${cardHeaderCls} flex items-center justify-between gap-3`}>
+                <span>Inward Details</span>
+                <span className="tracking-[1px] text-g500">Inward No. <span className="text-[12px] text-blk normal-case tracking-normal ml-1">{entry ? entry.inward_no : 'Auto on save'}</span></span>
               </div>
-              <div>
-                <label className={topLabelCls}>Warehouse <Req /></label>
-                <select value={form.warehouse} onChange={e => set({ warehouse: e.target.value }, 'warehouse')} className={`${inputCls(errors.warehouse)} w-[170px] max-md:w-full cursor-pointer`}>
-                  <option value="">Choose…</option>
-                  {INWARD_WAREHOUSES.map(w => <option key={w} value={w}>{w}</option>)}
-                </select>
-                <Err msg={errors.warehouse} />
-              </div>
-              <div>
-                <label className={topLabelCls}>Invoice No. <Req /></label>
-                <input type="text" value={form.invoiceNo} maxLength={60} autoComplete="off" placeholder="Supplier invoice no."
-                  onChange={e => set({ invoiceNo: e.target.value }, 'invoiceNo')} className={`${inputCls(errors.invoiceNo)} w-[190px] max-md:w-full font-mono`} />
-                <Err msg={errors.invoiceNo} />
-              </div>
-              <div>
-                <label className={topLabelCls}>Invoice Date <Req /></label>
-                <input type="date" value={form.invoiceDate} max={todayIST()} onChange={e => set({ invoiceDate: e.target.value }, 'invoiceDate')}
-                  className={`${inputCls(errors.invoiceDate)} w-[170px] max-md:w-full`} />
-                <Err msg={errors.invoiceDate} />
-              </div>
-            </div>
-
-            {/* Party (vehicle no. is asked at Step 1, not here) */}
-            <div className="grid grid-cols-12 gap-[12px]">
-              <div className={`col-span-12 ${cardCls}`}>
-                <div className={cardHeaderCls}>Party</div>
-                <div className="grid grid-cols-2 gap-[10px] max-md:grid-cols-1">
-                  <div>
-                    <label className={labelCls}>Party Name <Req /></label>
-                    <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
-                      onChange={e => set({ partyName: e.target.value }, 'partyName')} className={inputCls(errors.partyName)} />
-                    <Err msg={errors.partyName} />
-                  </div>
+              <div className="grid grid-cols-5 gap-[12px] max-lg:grid-cols-3 max-md:grid-cols-1">
+                <div className="min-w-0">
+                  <label className={topLabelCls}>Warehouse <Req /></label>
+                  <select value={form.warehouse} onChange={e => set({ warehouse: e.target.value }, 'warehouse')} className={`${inputCls(errors.warehouse)} h-[36px] cursor-pointer`}>
+                    <option value="">Choose…</option>
+                    {INWARD_WAREHOUSES.map(w => <option key={w} value={w}>{w}</option>)}
+                  </select>
+                  <Err msg={errors.warehouse} />
+                </div>
+                <div className="min-w-0">
+                  <label className={topLabelCls}>Invoice No. <Req /></label>
+                  <input type="text" value={form.invoiceNo} maxLength={60} autoComplete="off" placeholder="Supplier invoice no."
+                    onChange={e => set({ invoiceNo: e.target.value }, 'invoiceNo')} className={`${inputCls(errors.invoiceNo)} h-[36px] font-mono`} />
+                  <Err msg={errors.invoiceNo} />
+                </div>
+                <div className="min-w-0">
+                  <label className={topLabelCls}>Invoice Date <Req /></label>
+                  <input type="date" value={form.invoiceDate} max={todayIST()} onChange={e => set({ invoiceDate: e.target.value }, 'invoiceDate')}
+                    className={`${inputCls(errors.invoiceDate)} h-[36px]`} />
+                  <Err msg={errors.invoiceDate} />
+                </div>
+                <div className="min-w-0 col-span-2 max-lg:col-span-3 max-md:col-span-1">
+                  <label className={topLabelCls}>Party Name <Req /></label>
+                  <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
+                    onChange={e => set({ partyName: e.target.value }, 'partyName')} className={`${inputCls(errors.partyName)} h-[36px]`} />
+                  <Err msg={errors.partyName} />
                 </div>
               </div>
             </div>
