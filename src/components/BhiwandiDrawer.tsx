@@ -207,11 +207,13 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   const [lrNumber, setLrNumber] = useState('');
   const [localErr, setLocalErr] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
+  /** The last Undo was refused: its error also shows above the footer (the one under the steps can be scrolled out of view). */
+  const [undoFailed, setUndoFailed] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeReason, setRemoveReason] = useState('');
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setStickerExtra([]); setBarrelExtra([]); setChecks({}); setLrNumber(''); setLocalErr(''); }, [d.key, flow.current, flow.state]);
+  useEffect(() => { setRemark(''); setFile(null); setStickerPhoto(null); setBarrelPhoto(null); setStickerExtra([]); setBarrelExtra([]); setChecks({}); setLrNumber(''); setLocalErr(''); setUndoFailed(false); }, [d.key, flow.current, flow.state]);
   useEffect(() => {
     // While a confirm dialog is open, Escape closes only that dialog.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirmUndo && !confirmRemove) onClose(); };
@@ -220,8 +222,8 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
   }, [onClose, confirmUndo, confirmRemove]);
 
   const undoStep = lastUndoStep(flow);
-  // Errors show under the steps (the dialog closes either way).
-  const doUndo = async () => { if (!undoStep) return; await onUndo(undoStep.def.no); setConfirmUndo(false); };
+  // Errors show under the steps and above the footer (the dialog closes either way).
+  const doUndo = async () => { if (!undoStep) return; const ok = await onUndo(undoStep.def.no); setUndoFailed(!ok); setConfirmUndo(false); };
   const doRemove = async () => { if (await onRemove(removeReason)) { setConfirmRemove(false); setRemoveReason(''); } };
   const off = busy || !canAct || d.deleted;
   const tip = canAct ? undefined : BHIWANDI_LOCKED_TIP;
@@ -557,6 +559,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
         </div>
 
         {/* Footer: Undo (step-button logins) + Delete (mis@ / shishir@) — same look as the Dispatch drawer. */}
+        {undoFailed && error && <div role="alert" className="px-4 py-2 border-t border-g200 text-[12px] font-semibold text-[#9A0000] shrink-0">Undo not saved: {error}</div>}
         {(canAct || canDelete) && (
           <div className="px-4 py-2.5 border-t border-g200 bg-g100/40 flex items-center gap-2 shrink-0">
             {canAct && (
