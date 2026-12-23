@@ -240,7 +240,7 @@ export function BhiwandiInwardForm() {
                       <tr>
                         <th className={`${thCls} md:w-[18px]`}>#</th>
                         <th className={thCls}>Material Name *</th>
-                        <th className={`${thCls} md:w-[14%]`}>Quantity * <span className="normal-case tracking-normal font-normal">(barrels / bags)</span></th>
+                        <th className={`${thCls} md:w-[14%]`}>Quantity *</th>
                         <th className={`${thCls} md:w-[12%]`}>Packing *</th>
                         <th className={`${thCls} md:w-[13%]`}>Total Qty *</th>
                         <th className={`${thCls} md:w-[16%]`}>Packing Type *</th>
@@ -261,7 +261,7 @@ export function BhiwandiInwardForm() {
                                 onChange={name => setLine(idx, { materialName: name }, 'materialName')} />
                               <CellErr msg={er('materialName')} />
                             </td>
-                            <td className="px-[5px] py-[5px]" data-label="Quantity * (barrels / bags)">
+                            <td className="px-[5px] py-[5px]" data-label="Quantity *">
                               <input type="number" inputMode="decimal" min={0} step="any" value={l.quantity} className={cellInput(er('quantity'))}
                                 onChange={e => setLine(idx, { quantity: e.target.value }, 'quantity', 'totalQuantity')} />
                               <CellErr msg={er('quantity')} />
