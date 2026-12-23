@@ -106,6 +106,9 @@ export const BHIWANDI_EMAIL = 'bhiwandi@himalayaterpene.com';
 // Compared against the logged-in Supabase Auth email (user?.email?.toLowerCase()),
 // NOT the self-picked "doer" identity used for KPI attribution elsewhere.
 export const ADMIN_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com', 'anil@himalayaterpene.com'];
+// 2026-12-23 (user): who can add / change a lot's COA in Stock Summary (canUploadCoa). Remove stays
+// admin-only (isAdmin). Screen-only rule, no RLS.
+export const COA_UPLOAD_EMAILS = [...ADMIN_EMAILS, 'mum@himalayaterpene.com', 'accounts@himalayaterpene.com'];
 // Who sees Customer Intel's Product Dashboard + Customer Dashboard (Tally sales).
 // Must match the RLS on tally_sales / customer_name_map / product_name_map — change both together.
 export const DASHBOARD_EMAILS = ['mis@himalayaterpene.com'];
@@ -230,6 +233,8 @@ interface AppContextType {
   addTicketNoteImages: (id: string, files: File[]) => Promise<void>;
   // Whether the logged-in Supabase Auth email is one of ADMIN_EMAILS.
   isAdmin: boolean;
+  // Add / change a lot's COA in Stock Summary: COA_UPLOAD_EMAILS.
+  canUploadCoa: boolean;
   // Whole-app view-only mode: true only for BHIWANDI_EMAIL. Layout.tsx and
   // ProductionLayout.tsx use this to disable every form control app-wide,
   // except the LR document field in Dispatch → Sent, which handles its own
@@ -474,6 +479,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // useState+useEffect, so it can never lag one render behind user/data.
   const email = user?.email?.toLowerCase() ?? null;
   const isAdmin = !!email && ADMIN_EMAILS.includes(email);
+  const canUploadCoa = !!email && COA_UPLOAD_EMAILS.includes(email);
   const isReadOnlyUser = email === BHIWANDI_EMAIL;
   const canSeeEnqQuote = !email || !NO_ENQ_QUOTE_EMAILS.includes(email);
   const isBhiwandiOnly = !!email && BHIWANDI_ONLY_EMAILS.includes(email.trim());
@@ -2828,6 +2834,7 @@ const mapEnquiryToDB = (e: any) => {
         updateTicket,
         addTicketNoteImages,
         isAdmin,
+        canUploadCoa,
         isReadOnlyUser,
         canSeeEnqQuote,
         isBhiwandiOnly,

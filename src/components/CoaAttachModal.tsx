@@ -10,11 +10,12 @@ import type { StockLot } from '../lib/types';
 import { ConfirmDialog } from './ConfirmDialog';
 
 // Stock Summary: adds the missing COA to one lot, or (a lot that has one)
-// replaces or removes it. Admins pick from the shared coa_document library or
-// upload a new PDF (same picker as NewDispatchEntry.tsx); everyone else sees
-// the lot read-only.
+// replaces or removes it. COA_UPLOAD_EMAILS logins (canUploadCoa) pick from the
+// shared coa_document library or upload a new PDF (same picker as
+// NewDispatchEntry.tsx); only admins can remove; everyone else sees the lot
+// read-only.
 export function CoaAttachModal({ lot, onClose, onSaved }: { lot: StockLot; onClose: () => void; onSaved: () => void }) {
-  const { isAdmin, user, activeDoer } = useAppStore();
+  const { isAdmin, canUploadCoa, user, activeDoer } = useAppStore();
   const [coaSearch, setCoaSearch] = useState('');
   const [coaSearchDebounced, setCoaSearchDebounced] = useState('');
   const [coaResults, setCoaResults] = useState<any[]>([]);
@@ -35,7 +36,7 @@ export function CoaAttachModal({ lot, onClose, onSaved }: { lot: StockLot; onClo
   }, [coaSearch]);
 
   useEffect(() => {
-    if (!isAdmin || notRequired) return;
+    if (!canUploadCoa || notRequired) return;
     const controller = new AbortController();
     setCoaSearchLoading(true);
     const query = () => supabase.from('coa_document').select('*').order('created_at', { ascending: false }).order('id').abortSignal(controller.signal);
@@ -49,7 +50,7 @@ export function CoaAttachModal({ lot, onClose, onSaved }: { lot: StockLot; onClo
       setCoaSearchLoading(false);
     });
     return () => controller.abort();
-  }, [isAdmin, coaSearchDebounced, notRequired]);
+  }, [canUploadCoa, coaSearchDebounced, notRequired]);
 
   const selectCoaDoc = (doc: any) => setPicked({ url: resolveCoaStorageUrl(doc.storage_path), name: doc.file_name });
 
@@ -86,7 +87,8 @@ export function CoaAttachModal({ lot, onClose, onSaved }: { lot: StockLot; onClo
   };
 
   const writeCoa = async (after: { coa_file: string | null; coa_url: string | null }, verb: string) => {
-    if (!isAdmin || notRequired) return;
+    if (!canUploadCoa || notRequired) return;
+    if (verb === 'removed' && !isAdmin) return;   // remove = admins only
     setSaving(true);
     setError('');
     const { data: saved, error: saveError } = await supabase.from('stock_lots').update({
@@ -159,8 +161,8 @@ export function CoaAttachModal({ lot, onClose, onSaved }: { lot: StockLot; onClo
 
           {notRequired ? (
             <div className="mt-5 text-[12.5px] text-g500">COA not required for this product</div>
-          ) : !isAdmin ? (
-            <div className="mt-5 text-[12.5px] text-g500">Only admins can add COA.</div>
+          ) : !canUploadCoa ? (
+            <div className="mt-5 text-[12.5px] text-g500">Your login can't add COA.</div>
           ) : (
             <div className="mt-5 pt-4 border-t border-g200">
               <div className="relative mb-2">

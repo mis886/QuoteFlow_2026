@@ -185,7 +185,7 @@ export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
   onOpenLot?: (lotNo: string, from: string) => void;   // from = this view's URL, for the Stock Book's Back
   onLotsChanged?: () => void;
 } = {}) {
-  const { user, activeDoer, data, isAdmin } = useAppStore();
+  const { user, activeDoer, data, canUploadCoa } = useAppStore();
   const [lots, setLots] = useState<StockLot[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -553,7 +553,7 @@ export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
                           {l.coaUrl?.trim()
                             ? <a href={l.coaUrl} target="_blank" rel="noopener noreferrer" className="text-red-mrt underline truncate">{l.coaFile || 'View PDF'}</a>
                             : <span className="truncate">{l.coaFile}</span>}
-                          {isAdmin && (
+                          {canUploadCoa && (
                             <button type="button" title="Change COA" onClick={() => setCoaLot(l)} className="shrink-0 w-9 h-9 -my-2 flex items-center justify-center text-g400"><Pencil size={13} /></button>
                           )}
                         </span>
@@ -667,7 +667,7 @@ export function StockSummary({ tabs, onOpenLot, onLotsChanged }: {
                           ) : (
                             <span className="text-g600 truncate" title="No PDF on file for this lot yet">{l.coaFile}</span>
                           )}
-                          {isAdmin && (
+                          {canUploadCoa && (
                             <button type="button" title="Change COA" onClick={() => setCoaLot(l)}
                               className="shrink-0 p-0.5 text-g400 hover:text-red-mrt transition-colors">
                               <Pencil size={11} />
