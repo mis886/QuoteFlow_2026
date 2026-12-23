@@ -786,7 +786,7 @@ export interface StockMovement {
   warehouse: string;
   whLotNo?: string;          // required for inward; optional for outward (a DO can be logged with no known lot)
   stockCategory?: string;
-  factLotNo?: string;        // inward only — stock_movements.fact_lot_no
+  factLotNo?: string;        // stock_movements.fact_lot_no — inward, and DO lines since 2026-12-23
   productName: string;
   billingName?: string;      // outward only — stock_movements.billing_name (2026-10-16); printed on the DO PDF/DOCX
   inwardDate?: string;       // stock_movements.inward_date — Inward's "Inward Date"; also holds Outward's own "Lot Date" (shared DB column)

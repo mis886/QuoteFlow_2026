@@ -478,6 +478,9 @@ type Header = typeof emptyHeader;
 type Line = {
   key: string;
   lotNo: string; lotDate: string; productName: string; productCode: string; billingName: string;
+  // 2026-12-23 (user): Factory Lot No, as on the Inward form — filled from the lot (stock_lots.fact_lot_no),
+  // editable, optional; Wada: typed. Saved on the DO line only (stock_movements.fact_lot_no), never on the lot.
+  factLotNo: string;
   numArticles: string; packing: string; packagingType: string; weightType: string;
   orderLineSeq: number | null;     // the order line this row is for (from its lot)
   billingTyped: boolean;           // plain New Outward: the user typed their own Billing Name
@@ -515,7 +518,7 @@ const NO_WADA_AUTO: WadaAuto = { productName: '', productCode: '', billingName: 
 let lineCounter = 0;
 const newLine = (p: Partial<Line> = {}): Line => ({
   key: `line${++lineCounter}`,
-  lotNo: '', lotDate: '', productName: '', productCode: '', billingName: '',
+  lotNo: '', lotDate: '', factLotNo: '', productName: '', productCode: '', billingName: '',
   numArticles: '', packing: '', packagingType: '', weightType: '',
   orderLineSeq: null, billingTyped: false, userBarrelsKey: null, autoBarrels: null,
   lotTouched: true, lotFilled: false, pin: null,
@@ -686,7 +689,7 @@ function LotPickerCell({ id, value, lots, emptyMsg, warehouse, className, title,
 const clearedLine = (l: Line): Line => {
   const back = l.pin ?? l.seed;
   return {
-    ...l, lotDate: '', productCode: '', billingName: back?.billingName ?? '',
+    ...l, lotDate: '', factLotNo: '', productCode: '', billingName: back?.billingName ?? '',
     numArticles: '', packing: '', packagingType: '', weightType: '',
     orderLineSeq: back?.seq ?? null, billingTyped: false, userBarrelsKey: null, autoBarrels: null, lotFilled: false,
   };
@@ -720,7 +723,7 @@ const lineTotal = (l: Line): number | null => {
 // header warehouse. key = the Warehouse + Lot No it was looked up for.
 type LotDetails = {
   lotNo: string; productName: string; productCode: string; packing: string;
-  packagingType: string; weightType: string; inwardDate: string; available: number;
+  packagingType: string; weightType: string; inwardDate: string; factLotNo: string; available: number;
 };
 type Lookup = { key: string; lot: LotDetails | null };
 
@@ -999,6 +1002,7 @@ function OutwardForm() {
       setLines(rows.map(r => newLine({
         lotNo: r.wh_lot_no || '',
         lotDate: r.inward_date || '',
+        factLotNo: r.fact_lot_no || '',
         productName: r.product_name || '',
         // Stock lines have no saved product_code — same exact-match
         // derivation as before. 2026-11-03: a Wada line keeps the code typed.
@@ -1355,7 +1359,8 @@ function OutwardForm() {
   };
 
   const fillFromLot = (l: Line, lot: LotDetails, key: string): Line => {
-    if (!l.lotTouched) return l;
+    // A saved row keeps its fields; a DO saved without a Factory Lot No (before 2026-12-23) shows the lot's.
+    if (!l.lotTouched) return l.factLotNo || !lot.factLotNo ? l : { ...l, factLotNo: lot.factLotNo };
     let orderLineSeq = l.orderLineSeq;
     let billingName = l.billingName;
     // 2026-11-21 (user rule — replaces 2026-11-19): a lot (picked or typed)
@@ -1388,6 +1393,7 @@ function OutwardForm() {
       productName: lot.productName, productCode: lot.productCode,
       packing: lot.packing, packagingType: lot.packagingType, weightType: lot.weightType,
       lotDate: lot.inwardDate || l.lotDate,
+      factLotNo: lot.factLotNo,
       billingName, orderLineSeq, numArticles, autoBarrels, lotFilled: true,
     };
   };
@@ -1504,6 +1510,7 @@ function OutwardForm() {
             packagingType: existing.packing_type || '',
             weightType: existing.mou || '',
             inwardDate: existing.inward_date || '',
+            factLotNo: existing.fact_lot_no || '',
             // The party qty_* column — never no_of_barrels (see 2026-09-08).
             available: Number(existing[partyCol]) || 0,
           } : null;
@@ -1869,7 +1876,7 @@ function OutwardForm() {
       transporter: r0.transporter, fulfilment_type: r0.fulfilment_type, note: r0.note,
     };
     rows.forEach((r, i) => {
-      shape[`line_${i + 1}`] = `Lot ${r.wh_lot_no || '—'} · ${r.product_name || '—'} · ${r.billing_name || '—'} · ${r.num_articles || 0} × ${r.packing ?? '—'} = ${r.total_qty ?? '—'}`;
+      shape[`line_${i + 1}`] = `Lot ${r.wh_lot_no || '—'}${r.fact_lot_no ? ` (Factory ${r.fact_lot_no})` : ''} · ${r.product_name || '—'} · ${r.billing_name || '—'} · ${r.num_articles || 0} × ${r.packing ?? '—'} = ${r.total_qty ?? '—'}`;
     });
     return shape;
   };
@@ -1914,6 +1921,7 @@ function OutwardForm() {
       product_code: l.productCode.trim() || null,
       billing_name: l.billingName.trim() || null,
       inward_date: l.lotDate || null,
+      fact_lot_no: l.factLotNo.trim() || null,
       num_articles: l.numArticles.trim(),
       packing: l.packing.trim(),
       weight_type: l.weightType || null,
@@ -2072,7 +2080,7 @@ function OutwardForm() {
           <div className={cardCls}>
             <div className={sectionHeaderCls}>Products</div>
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse min-w-[1100px]">
+              <table className="w-full border-collapse min-w-[1210px]">
                 <thead>
                   <tr>
                     <th className={thCls}>#</th>
@@ -2082,6 +2090,7 @@ function OutwardForm() {
                     {!isWada && <th className={thCls}>Product Name</th>}
                     <th className={thCls}>Lot No *</th>
                     <th className={thCls}>Lot Date</th>
+                    <th className={thCls}>Factory Lot No</th>
                     {isWada && <th className={thCls}>Product Name *</th>}
                     <th className={thCls}>Product Code</th>
                     <th className={thCls}>Billing Name{isWada && ' *'}</th>
@@ -2152,6 +2161,9 @@ function OutwardForm() {
                         </td>
                         <td className="px-[5px] py-[5px] w-[130px]">
                           <input type="date" className={cellInput} value={l.lotDate} onChange={e => updateLine(l.key, { lotDate: e.target.value })} />
+                        </td>
+                        <td className="px-[5px] py-[5px] w-[110px]">
+                          <input className={cellInput} value={l.factLotNo} maxLength={40} title={fromLot} onChange={e => updateLine(l.key, { factLotNo: e.target.value })} />
                         </td>
                         {isWada && (
                           <td className="px-[5px] py-[5px] min-w-[170px]">
