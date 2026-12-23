@@ -4,7 +4,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  INWARD_FILES, INWARD_LOCKED_TIP, VEHICLE_STEP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, inwardFileUrl, isPdfPath, lastInwardUndoStep, materialSummary, normVehicle, totalBarrels, totalQtyText,
+  INWARD_FILES, INWARD_LOCKED_TIP, MAX_LOT_LEN, VEHICLE_STEP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, inwardFileUrl, isPdfPath, lastInwardUndoStep, materialSummary, normLot, normVehicle, totalBarrels, totalQtyText,
   type InwardItem, type InwardStepNo, type InwardStepView,
 } from '../lib/bhiwandiInwardFlow';
 import { BhiwandiTimeBar, WhoLine, fmtWhen } from './BhiwandiList';
@@ -43,7 +43,7 @@ const Field = ({ label, children, wide }: { label: string; children: ReactNode; 
   </div>
 );
 
-export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onVehicle, onComplete, onResume, onUndo, onDelete, onEdit, onClose }: {
+export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onVehicle, onLots, onComplete, onResume, onUndo, onDelete, onEdit, onClose }: {
   item: InwardItem;
   now: number;
   roster: TeamMember[];
@@ -52,6 +52,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   error: string;
   canDelete: boolean;
   onVehicle: (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) => Promise<boolean>;
+  /** Step 3: lot number by product seq + remark. */
+  onLots: (lots: Record<number, string>, remark: string) => Promise<boolean>;
   onComplete: (stepNo: InwardStepNo) => Promise<boolean>;
   onResume: () => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
@@ -61,6 +63,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
 }) {
   const { e, flow } = item;
   const [vehicle, setVehicle] = useState('');
+  const [lots, setLots] = useState<Record<number, string>>({});
+  const [lotRemark, setLotRemark] = useState('');
+  const [lotTried, setLotTried] = useState(false);
   const [localErr, setLocalErr] = useState('');
   const [footerMsg, setFooterMsg] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
@@ -68,7 +73,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [noReason, setNoReason] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
-  useEffect(() => { setVehicle(''); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
+  useEffect(() => { setVehicle(''); setLots({}); setLotRemark(''); setLotTried(false); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !confirmUndo && !confirmNo && !confirmDelete) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -95,6 +100,12 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
     if (needVehicle && !v) { setLocalErr('Enter the vehicle number.'); return; }
     if (needVehicle && !/^[A-Z0-9]{4,12}$/.test(v)) { setLocalErr('Vehicle number: letters and digits only, e.g. MH04AB1234.'); return; }
     await onVehicle('yes', { vehicleNumber: needVehicle ? v : undefined });
+  };
+  const saveLots = async () => {
+    setLocalErr('');
+    setLotTried(true);
+    if (e.lines.some(l => !normLot(lots[l.seq]))) { setLocalErr(e.lines.length > 1 ? 'Enter the lot number of every product.' : 'Enter the lot number.'); return; }
+    await onLots(lots, lotRemark);
   };
   const doNo = async () => { if (await onVehicle('no', { reason: noReason })) { setConfirmNo(false); setNoReason(''); } };
 
@@ -142,7 +153,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                     {e.lines.map(l => (
                       <tr key={l.seq} className="border-t border-g100 align-top">
                         <td className="px-2 py-1.5 font-mono text-g500">{l.seq}</td>
-                        <td className="px-2 py-1.5 text-blk break-words">{l.material_name}</td>
+                        <td className="px-2 py-1.5 text-blk break-words">{l.material_name}
+                          {item.lots.get(l.seq) && <div className="font-mono text-[10.5px] text-g500 max-md:text-[12px]">Lot {item.lots.get(l.seq)}</div>}
+                        </td>
                         <td className="px-2 py-1.5 text-right">{l.quantity}</td>
                         <td className="px-2 py-1.5">{l.packing}</td>
                         <td className="px-2 py-1.5 text-right whitespace-nowrap">{l.total_qty} {l.mou}</td>
@@ -245,6 +258,14 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                       </div>
                     )}
                     {s.state === 'done' && s.def.no === VEHICLE_STEP && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">Yes — vehicle arrived{item.vehicle ? ` (${item.vehicle})` : ''}</div>}
+                    {s.state === 'done' && s.def.kind === 'lots' && (
+                      <div className="text-[11.5px] text-blk mt-1 space-y-0.5 max-md:text-[12.5px]">
+                        {(s.row?.lot_numbers ?? []).map(l => (
+                          <div key={l.seq} className="break-words">{e.lines.length > 1 ? `${l.material_name}: ` : 'Lot no: '}<span className="font-mono font-semibold">{l.lot_no}</span></div>
+                        ))}
+                        {s.row?.remark && <div className="text-g600 break-words whitespace-pre-wrap">Remark: {s.row.remark}</div>}
+                      </div>
+                    )}
                     {item.holds.filter(h => h.step === s.def.no).map((h, i) => (
                       <div key={`${h.hold_at}${i}`}>
                         <WhoLine word="No — on hold" who={whoName(h.hold_by, roster)} at={h.hold_at} reason={h.reason} tone="warn" />
@@ -268,6 +289,26 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                           <button type="button" disabled={off} onClick={() => void yes()} className={`${btn} flex-1 bg-blk text-white hover:bg-dark`}>Yes — arrived</button>
                           <button type="button" disabled={off} onClick={() => { setNoReason(''); setConfirmNo(true); }} className={`${btn} flex-1 border border-[#E9730C]/60 text-[#B45309] hover:bg-[#FFF4E5]`}>No — put on hold</button>
                         </div>
+                        {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
+                      </div>
+                    )}
+                    {isNow && !onHoldNow && can && s.def.kind === 'lots' && (
+                      <div className="mt-2 space-y-2">
+                        {e.lines.map(l => (
+                          <label key={l.seq} className="block">
+                            <span className={LABEL}>{e.warehouse} lot number <span className="text-red-mrt">*</span></span>
+                            {e.lines.length > 1 && <span className="block text-[11.5px] text-g700 mb-1 break-words max-md:text-[12.5px]">{l.seq}. {l.material_name} · {l.quantity} × {l.packing}</span>}
+                            <input type="text" value={lots[l.seq] ?? ''} disabled={off} maxLength={MAX_LOT_LEN} placeholder="Lot no." autoComplete="off" spellCheck={false}
+                              onChange={ev => { const v = ev.target.value; setLots(p => ({ ...p, [l.seq]: v })); setLocalErr(''); }}
+                              className={`${INPUT} font-mono uppercase placeholder:normal-case ${lotTried && !normLot(lots[l.seq]) ? 'border-red-mrt' : ''}`} />
+                          </label>
+                        ))}
+                        <label className="block">
+                          <span className={LABEL}>Remark</span>
+                          <textarea value={lotRemark} disabled={off} rows={2} maxLength={500} onChange={ev => setLotRemark(ev.target.value)}
+                            className={`${INPUT} h-auto py-[7px] resize-none max-md:h-auto`} />
+                        </label>
+                        <button type="button" disabled={off} onClick={() => void saveLots()} className={`${btn} w-full bg-blk text-white hover:bg-dark`}>Save lot number{e.lines.length > 1 ? 's' : ''}</button>
                         {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
                       </div>
                     )}

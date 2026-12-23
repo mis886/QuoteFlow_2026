@@ -5,7 +5,7 @@ import { normalizeSearchText } from '../lib/utils';
 import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
-  INWARD_STEPS, INWARD_WAREHOUSES, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardStep,
+  INWARD_STEPS, INWARD_WAREHOUSES, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardStep, completeLotStep,
   deleteInward, inwardFileUrl, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
   type InwardEntry, type InwardItem, type InwardStepNo, type InwardStepRow,
 } from '../lib/bhiwandiInwardFlow';
@@ -62,7 +62,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
   const pickPill = (p: Pill) => { setPill(p); setTile(null); };
   const pickTile = (k: TileKey | null) => { setTile(k === 'done' ? null : k); setPill(k === 'done' ? 'done' : 'all'); };
   const q = normalizeSearchText(search.trim());
-  const hit = (it: InwardItem) => !q || [it.e.inward_no, it.e.party_name, ...it.e.lines.map(l => l.material_name), it.e.invoice_no, it.vehicle]
+  const hit = (it: InwardItem) => !q || [it.e.inward_no, it.e.party_name, ...it.e.lines.map(l => l.material_name), it.e.invoice_no, it.vehicle, ...it.lots.values()]
     .some(v => normalizeSearchText(v || '').includes(q));
   const searchHit = items.filter(hit);
   // Warehouse pill counts = entries of that warehouse in the current status pill.
@@ -98,6 +98,8 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
   };
   const onVehicle = (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) =>
     run(async () => { if (openItem) await answerVehicleStep(openItem.e.id, answer, { by, ...o }); });
+  const onLots = (lots: Record<number, string>, remark: string) =>
+    run(async () => { if (openItem) await completeLotStep(openItem.e.id, lots, remark, by); });
   const onComplete = (stepNo: InwardStepNo) => run(async () => { if (openItem) await completeInwardStep(openItem.e.id, stepNo, by); });
   const onResume = () => run(async () => { if (openItem) await resumeInward(openItem.e.id, by); });
   const onUndo = (stepNo: number) => run(async () => { if (openItem) await undoLastInwardStep(openItem.e.id, stepNo, by); });
@@ -135,7 +137,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
         </div>
         <div className="flex items-center gap-1.5 bg-white border border-g200 rounded px-2 h-8 w-full sm:w-auto sm:min-w-[240px] focus-within:border-red-mrt focus-within:ring-2 focus-within:ring-red-lt max-md:h-10 max-md:flex-1 max-md:min-w-0">
           <Search size={11} className="text-g400 shrink-0" />
-          <input type="text" placeholder="Inward no., party, material, invoice, vehicle…" value={search} onChange={e => setSearch(e.target.value)}
+          <input type="text" placeholder="Inward no., party, material, invoice, vehicle, lot…" value={search} onChange={e => setSearch(e.target.value)}
             className="bg-transparent border-none outline-none font-sans text-xs text-blk w-full placeholder:text-g400 max-md:text-[16px]" />
         </div>
         <button type="button" onClick={() => void onReload()} disabled={loading} title="Refresh"
@@ -216,7 +218,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
 
       {openItem && (
         <BhiwandiInwardDrawer item={openItem} now={now} roster={roster} email={email} busy={busy} error={actionError}
-          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onComplete={onComplete} onResume={onResume} onUndo={onUndo}
+          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onLots={onLots} onComplete={onComplete} onResume={onResume} onUndo={onUndo}
           onDelete={onDelete} onEdit={() => openEdit(openItem.e)} onClose={closeDrawer} />
       )}
     </>
