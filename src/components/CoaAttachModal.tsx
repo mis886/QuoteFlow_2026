@@ -12,10 +12,9 @@ import { ConfirmDialog } from './ConfirmDialog';
 // Stock Summary: adds the missing COA to one lot, or (a lot that has one)
 // replaces or removes it. COA_UPLOAD_EMAILS logins (canUploadCoa) pick from the
 // shared coa_document library or upload a new PDF (same picker as
-// NewDispatchEntry.tsx); only admins can remove; everyone else sees the lot
-// read-only.
+// NewDispatchEntry.tsx) or remove it; everyone else sees the lot read-only.
 export function CoaAttachModal({ lot, onClose, onSaved }: { lot: StockLot; onClose: () => void; onSaved: () => void }) {
-  const { isAdmin, canUploadCoa, user, activeDoer } = useAppStore();
+  const { canUploadCoa, user, activeDoer } = useAppStore();
   const [coaSearch, setCoaSearch] = useState('');
   const [coaSearchDebounced, setCoaSearchDebounced] = useState('');
   const [coaResults, setCoaResults] = useState<any[]>([]);
@@ -88,7 +87,6 @@ export function CoaAttachModal({ lot, onClose, onSaved }: { lot: StockLot; onClo
 
   const writeCoa = async (after: { coa_file: string | null; coa_url: string | null }, verb: string) => {
     if (!canUploadCoa || notRequired) return;
-    if (verb === 'removed' && !isAdmin) return;   // remove = admins only
     setSaving(true);
     setError('');
     const { data: saved, error: saveError } = await supabase.from('stock_lots').update({
@@ -150,7 +148,7 @@ export function CoaAttachModal({ lot, onClose, onSaved }: { lot: StockLot; onClo
                   </a>
                 ) : <div className="text-[12.5px] text-blk truncate">{lot.coaFile}</div>}
               </div>
-              {isAdmin && (
+              {canUploadCoa && (
                 <button type="button" onClick={() => setConfirmRemove(true)} disabled={saving}
                   className="shrink-0 text-xs font-semibold text-red-mrt border border-red-mrt/40 rounded px-3 py-1.5 hover:bg-red-lt transition-colors disabled:opacity-50">
                   Remove
