@@ -5,7 +5,7 @@ import { fetchAllRows } from '../lib/fetchAll';
 import { uploadToS3 } from '../lib/s3';
 import { fetchLabelledEmails, fetchEmailAttachments } from '../lib/gmail';
 import { setDoerPasswordRpc } from '../lib/doerAuth';
-import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, setIdFloors, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY, dispatchOrderView, hasClosedQty, DISPATCH_ONLY_STATUSES, DISPATCH_ONLY_STATUS_MSG, CANCEL_CLOSE_FIELDS, ORDER_CANCELLED, SHORT_CLOSED, canCancelCloseOrder, canReopenOrder, DO_EXISTS_CANCEL_MSG, DO_EXISTS_CLOSE_MSG, BALANCE_CLOSED_QTY_MSG, orderBalanceClosed, lowersEntryQty } from '../lib/utils';
+import { DispatchFormDetails, withDispatchFormDetails, calculateAgeHours, generateId, setIdFloors, canSendToDispatch, canDeleteRecords, isOrderStatusLocked, isLockedStatusChangeAllowed, isFullyDispatched, customerIdForSave, CONTACT_SLOTS, lockedOrderBlockedFields, orderLeavesDispatch, isOrderViewOnly, ORDER_VIEW_ONLY_MSG, ADVANCE_PAY, dispatchOrderView, hasClosedQty, DISPATCH_ONLY_STATUSES, DISPATCH_ONLY_STATUS_MSG, CANCEL_CLOSE_FIELDS, ORDER_CANCELLED, SHORT_CLOSED, canCancelCloseOrder, canReopenOrder, DO_EXISTS_CANCEL_MSG, DO_EXISTS_CLOSE_MSG, BALANCE_CLOSED_QTY_MSG, orderBalanceClosed, lowersEntryQty, canEditDispatchOrderCopy, DISPATCH_COPY_LOCKED_MSG, DispatchCopyChanges, orderFormTotals, sameJsonContent } from '../lib/utils';
 
 // Minimal self-contained error toast for store-level refusals, so a blocked
 // write is visible even from a caller that doesn't surface the error.
@@ -190,6 +190,9 @@ interface AppContextType {
   ensureSoNumbers: (orderIds: string[]) => Promise<void>;
   sendOrderToDispatch: (orderId: string) => Promise<string | null>;
   saveDispatchFormDetails: (orderId: string, changes: DispatchFormDetails) => Promise<void>;
+  // Dispatch drawer's Edit popup (mis@ / shishir@): Dispatch's copy only.
+  // openedSnapshot = the copy the popup opened with. Throws with the refusal.
+  saveDispatchOrderCopy: (orderId: string, openedSnapshot: Partial<Order>, changes: DispatchCopyChanges) => Promise<void>;
   // Dispatch (Order → Dispatch phase) — see src/pages/Dispatch.tsx. `type`
   // picks Self Pickup or Delivery for the new entry.
   addDispatchEntry: (orderId: string, type: DispatchFulfillmentType, extra?: Partial<DispatchEntry>) => Promise<DispatchEntry>;
@@ -1440,6 +1443,52 @@ const mapEnquiryToDB = (e: any) => {
       module: 'dispatch_entries', recordId: orderId,
       recordLabel: `${current.so_number || orderId} · Dispatch details corrected`,
       action: 'update', before: fieldsBefore, after: changes,
+    });
+  };
+
+  // Dispatch drawer's Edit popup: line items, value, transporter and delivery
+  // dates of dispatch_snapshot, only while the order has no DO and no dispatch
+  // entry. Never writes a live order column or dispatch_steps.
+  const saveDispatchOrderCopy = async (orderId: string, openedSnapshot: Partial<Order>, changes: DispatchCopyChanges) => {
+    if (!canEditDispatchOrderCopy(user?.email) || isReadOnlyUser) throw new Error("You don't have permission to edit Dispatch's copy of an order.");
+    const { data: current, error: readError } = await supabase.from('orders').select('*').eq('id', orderId).maybeSingle();
+    if (readError) throw readError;
+    if (!current) throw new Error('Order not found.');
+    if (!current.sent_to_dispatch_at || !AUTO_DELIVERED_FROM_STATUSES.includes(current.status)) throw new Error(STALE_MSG);
+    const [dos, entries] = await Promise.all([
+      supabase.from('stock_movements').select('id').eq('type', 'outward').eq('order_id', orderId).limit(1),
+      supabase.from('dispatch_entries').select('id').eq('order_id', orderId).limit(1),
+    ]);
+    if (dos.error) throw dos.error;
+    if (entries.error) throw entries.error;
+    if (dos.data.length || entries.data.length) throw new Error(DISPATCH_COPY_LOCKED_MSG);
+    const base: Partial<Order> | null = current.dispatch_snapshot;
+    if (!base || !sameJsonContent(base, openedSnapshot)) throw new Error(STALE_MSG);
+    const next: Record<string, unknown> = { ...base, items: changes.items };
+    next.value = orderFormTotals({ ...base, items: changes.items }).grandTotal;
+    for (const field of ['transporter', 'promisedDeliveryDate', 'estimatedDeliveryDate'] as const) {
+      if ((changes[field] || '') === (base[field] || '')) continue;
+      if (changes[field]) next[field] = changes[field];
+      else delete next[field];
+    }
+    const dispatchSnapshot = next as Partial<Order>;
+    const { data: updated, error } = await supabase.from('orders').update({ dispatch_snapshot: dispatchSnapshot })
+      .eq('id', orderId).in('status', [...AUTO_DELIVERED_FROM_STATUSES]).select('id');
+    if (error) {
+      console.error('Error saving dispatch copy:', error);
+      throw error;
+    }
+    if (!updated || updated.length === 0) throw new Error("Nothing was changed — the order's status changed or you don't have permission.");
+    setData(prev => ({ ...prev, orders: prev.orders.map(o => o.id === orderId ? { ...o, dispatchSnapshot } : o) }));
+    // logActivity keeps only the keys that differ.
+    const logged = (s: Partial<Order>) => ({
+      items: s.items, value: s.value, transporter: s.transporter,
+      promisedDeliveryDate: s.promisedDeliveryDate, estimatedDeliveryDate: s.estimatedDeliveryDate,
+    });
+    logActivity({
+      module: 'orders', recordId: orderId,
+      recordLabel: `${current.so_number || orderId} · Dispatch copy edited`,
+      action: 'update', before: logged(base), after: logged(dispatchSnapshot),
     });
   };
 
@@ -2803,6 +2852,7 @@ const mapEnquiryToDB = (e: any) => {
         ensureSoNumbers,
         sendOrderToDispatch,
         saveDispatchFormDetails,
+        saveDispatchOrderCopy,
         addDispatchEntry,
         updateDispatchEntry,
         deleteDispatchEntry,

@@ -61,9 +61,10 @@ export function NewOrder() {
   // return to the board instead of the Orders list.
   // 2026-12-12: the Dispatch drawer's VIEW opens &copy=dispatch → the form shows
   // DISPATCH'S copy of the order (dispatch_snapshot via dispatchOrderView), not
-  // the live order. Only DISPATCH_FORM_FIELDS can change, saved with
+  // the live order. Only DISPATCH_FORM_FIELDS can change here, saved with
   // saveDispatchFormDetails (dispatch_snapshot + one History Log row) — never
-  // updateOrder. Back returns to /dispatch with this order's drawer open.
+  // updateOrder. (Line items etc. are corrected by the drawer's Edit popup.)
+  // Back returns to /dispatch with this order's drawer open.
   const dispatchCopyMode = !!editOrderId && searchParams.get('copy') === 'dispatch';
   const ordersHome = dispatchCopyMode ? `/dispatch?drawer=${encodeURIComponent(editOrderId!)}`
     : searchParams.get('from') === 'board' ? '/dispatch' : '/orders';

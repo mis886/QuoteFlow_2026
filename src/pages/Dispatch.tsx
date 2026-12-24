@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, CheckCircle2 } from 'lucide-react';
 import { useAppStore, AUTO_DELIVERED_SAFETY_LOG_NOTE } from '../store';
-import { customerOfDoc, dispatchOrderView, canDeleteRecords, isOrderViewOnly, fmtIST, doerLabel, siteLabel, normalizeSearchText, totalRemaining, canActOnDispatchBoard, canCancelCloseOrder, canReopenOrder, hasClosedQty, ORDER_CANCELLED, SHORT_CLOSED, orderBalanceClosed, BALANCE_CLOSED_QTY_MSG } from '../lib/utils';
+import { customerOfDoc, dispatchOrderView, canDeleteRecords, isOrderViewOnly, fmtIST, doerLabel, siteLabel, normalizeSearchText, totalRemaining, canActOnDispatchBoard, canCancelCloseOrder, canReopenOrder, hasClosedQty, ORDER_CANCELLED, SHORT_CLOSED, orderBalanceClosed, BALANCE_CLOSED_QTY_MSG, canEditDispatchOrderCopy } from '../lib/utils';
 import { CancelOrderDialog, CloseBalanceDialog, ReopenDialog, CancelledOrdersTable, ClosedOrdersTable } from '../components/OrderCancelClose';
 import { Order, DispatchEntry, DispatchFulfillmentType } from '../lib/types';
 import { buildBoard, mapStepFromDB, groupLinkedDOs, linkedDoSummary, LinkedDO, step6AlreadyEmailed, stepDef, lastOpenRoundClick, describeStepClick, openStepWrites, BoardCard, BoardOrderCard, BoardEntryCard, DispatchStepRecord, LastStepClick, StepAction, StepNo, DONE_COLUMN, STEP9_MANUAL_ACTION, STEP9_NOT_NEEDED_ACTION, step9NotNeededRemark, entryPosition, entryIsWadaDispatch, isImportedEntry, orderFulfillmentFor, unionBoardRows, orderDispatchComplete, orderDeliveredButPending, orderBelongsInDispatch, orderCancelCloseAction } from '../lib/dispatchFlow';
@@ -35,7 +35,7 @@ type BoardPill = typeof BOARD_PILLS[number];
 
 export function Dispatch() {
   const navigate = useNavigate();
-  const { data, user, activeDoer, updateOrder, deleteDispatchEntry, ensureSoNumbers, isReadOnlyUser, removeOrderFromDispatch, openDetailPanel, markDispatchDocsSentWhatsApp, clearDispatchDocsSentWhatsApp, autoMarkOrderDeliveredFromDispatch, revertOrderDeliveredAfterStep11Undo, revertOrderDeliveredIfPendingAgain, setDispatchBhiwandiInvoiceYes, cancelOrderFromDispatch, closeBalanceFromDispatch, reopenOrderFromDispatch } = useAppStore();
+  const { data, user, activeDoer, updateOrder, deleteDispatchEntry, ensureSoNumbers, isReadOnlyUser, removeOrderFromDispatch, openDetailPanel, markDispatchDocsSentWhatsApp, clearDispatchDocsSentWhatsApp, autoMarkOrderDeliveredFromDispatch, revertOrderDeliveredAfterStep11Undo, revertOrderDeliveredIfPendingAgain, setDispatchBhiwandiInvoiceYes, cancelOrderFromDispatch, closeBalanceFromDispatch, reopenOrderFromDispatch, saveDispatchOrderCopy } = useAppStore();
   // Dispatch never reads the live order: see dispatchOrderView.
   const dispatchOrders = useMemo(() => data.orders.map(dispatchOrderView), [data.orders]);
   const canDelete = canDeleteRecords(user?.email);
@@ -645,6 +645,7 @@ export function Dispatch() {
   // Closed Orders tabs — mis@ / shishir@). The store re-checks in the database.
   const canCancelClose = canCancelCloseOrder(user?.email) && !isReadOnlyUser;
   const canReopen = canReopenOrder(user?.email) && !isReadOnlyUser;
+  const canEditCopy = canEditDispatchOrderCopy(user?.email) && !isReadOnlyUser;
   const [ccTarget, setCcTarget] = useState<{ kind: 'cancel' | 'close' | 'reopen'; order: Order } | null>(null);
   const [ccBusy, setCcBusy] = useState(false);
   const [ccError, setCcError] = useState('');
@@ -1126,6 +1127,16 @@ export function Dispatch() {
             cancelCloseAction={drawerCard?.kind === 'order' && orderCard ? orderCancelCloseAction(o, data.dispatchEntries) : null}
             canCancelClose={canCancelClose}
             onCancelClose={kind => openCancelClose(kind, o)}
+            canEditCopy={canEditCopy}
+            onSaveCopy={async (openedSnapshot, changes) => {
+              try {
+                await saveDispatchOrderCopy(o.id, openedSnapshot, changes);
+                showToast('ok', `${o.soNumber || o.id}: Dispatch copy saved.`);
+              } catch (err: any) {
+                showToast('err', err?.message || 'Could not save — check your connection.');
+                throw err;
+              }
+            }}
             canEditNotes={!isOrderViewOnly(user?.email)}
             onSaveNotes={async notes => {
               // Same field and helper as the order form: live order, History Log.

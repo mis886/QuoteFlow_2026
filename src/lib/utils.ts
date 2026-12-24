@@ -664,6 +664,13 @@ export const canCancelCloseOrder = (email: string | null | undefined): boolean =
   CANCEL_CLOSE_EMAILS.includes((email ?? '').trim().toLowerCase());
 export const canReopenOrder = (email: string | null | undefined): boolean =>
   REOPEN_EMAILS.includes((email ?? '').trim().toLowerCase());
+// Dispatch drawer "Edit" on an order row: correct Dispatch's copy of the order
+// (dispatch_snapshot) before any DO / dispatch entry exists. Its own list, not
+// ADMIN_EMAILS.
+export const DISPATCH_COPY_EDIT_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
+export const canEditDispatchOrderCopy = (email: string | null | undefined): boolean =>
+  DISPATCH_COPY_EDIT_EMAILS.includes((email ?? '').trim().toLowerCase());
+export const DISPATCH_COPY_LOCKED_MSG = 'Locked: a DO or dispatch entry already exists for this order';
 export const CANCEL_REASONS = ['Customer cancelled', 'Price issue', 'Duplicate order', 'Other'] as const;
 export const DO_EXISTS_CANCEL_MSG = 'A DO is already made for this order. Undo the DO first, then cancel.';
 export const DO_EXISTS_CLOSE_MSG = 'A DO is already made for the pending part of this order. Undo the DO first, then close the balance.';
@@ -745,7 +752,9 @@ export function dispatchOrderView<T extends { dispatchSnapshot?: Partial<Order> 
 
 // 2026-10-31: the order details the dispatch form can correct. dispatch_entries
 // has no column for these, so they're saved into the Dispatch snapshot: never
-// onto the live order, which belongs to the Orders module.
+// onto the live order, which belongs to the Orders module. The only other writer
+// of the snapshot's contents is the drawer's Edit popup (saveDispatchOrderCopy:
+// line items, value, transporter and delivery dates; mis@ / shishir@).
 export const DISPATCH_FORM_FIELDS = [
   'contact', 'phone', 'email', 'customerTier', 'inco', 'curr', 'pay', 'shipToAddress', 'custEnquiryDocNo',
 ] as const;
@@ -762,6 +771,37 @@ export function withDispatchFormDetails(snapshot: Partial<Order>, changes: Dispa
     else delete next[field];
   }
   return next as Partial<Order>;
+}
+
+// What the Edit popup on Dispatch's copy can change (saveDispatchOrderCopy).
+export type DispatchCopyChanges = Pick<Order, 'items' | 'transporter' | 'promisedDeliveryDate' | 'estimatedDeliveryDate'>;
+
+// Order totals, calculated the same way as the order form (NewOrder.tsx):
+// insurance adds to the GST base, taxable adjustments are taxed at the highest
+// item GST rate, non-INR orders carry no GST / insurance. grandTotal is what is
+// saved as the order's value.
+export function orderFormTotals(order: { items: { total: number; gst: number }[]; curr?: string; insurance?: number; adjustments?: OrderAdjustment[] }) {
+  const curr = order.curr || 'INR';
+  const items = order.items;
+  const subTotal = items.reduce((s, i) => s + i.total, 0);
+  const ins = curr === 'INR' ? order.insurance ?? 0 : 0;
+  const scaledItemGst = curr === 'INR' && subTotal > 0
+    ? items.reduce((s, i) => s + i.total * i.gst / 100, 0) * (subTotal + ins) / subTotal
+    : 0;
+  const maxGstRate = curr === 'INR' ? maxItemGstRate(items) : 0;
+  const adj = resolveAdjustments(Array.isArray(order.adjustments) ? order.adjustments : [], subTotal, scaledItemGst, maxGstRate);
+  const gstTotal = curr === 'INR' ? adj.gstTotal : 0;
+  const grandTotal = Math.round(subTotal + ins + adj.preNet + gstTotal + adj.postNet);
+  return { curr, subTotal, insurance: ins, adjustmentLines: adj.lines, gstTotal, grandTotal };
+}
+
+// Same JSON content, whatever the key order (Postgres jsonb reorders keys).
+export function sameJsonContent(a: unknown, b: unknown): boolean {
+  const canon = (v: unknown): string => JSON.stringify(v, (_k, val) =>
+    val && typeof val === 'object' && !Array.isArray(val)
+      ? Object.fromEntries(Object.keys(val).sort().map(k => [k, (val as Record<string, unknown>)[k]]))
+      : val) ?? '';
+  return canon(a) === canon(b);
 }
 
 // Partial dispatch: one order (one Order No. + SO No.) can have many dispatch

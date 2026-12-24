@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, CircleDashed, Pencil, Undo2, X } from 'lucide-react';
-import { fmtIST, doerLabel, formatINR, resolveAdjustments, maxItemGstRate, remainingByLine, punchedAtClass, ORDER_VIEW_ONLY_MSG, loadingChargesFor } from '../lib/utils';
+import { fmtIST, doerLabel, formatINR, resolveAdjustments, maxItemGstRate, remainingByLine, punchedAtClass, ORDER_VIEW_ONLY_MSG, loadingChargesFor, DispatchCopyChanges, DISPATCH_COPY_LOCKED_MSG } from '../lib/utils';
 import type { DispatchEntry, Order, TeamMember } from '../lib/types';
 import {
   BoardCard, BoardEntryCard, BoardOrderCard, DispatchStepRecord, EntryColumn, LastStepClick, LinkedDO, OrderStepHistory, StepAction, StepRecordStatus,
-  drawerSteps, entryPosition, fmtDuration, isImportedEntry, stepDef, lastOpenRoundClick, lastEntryStepClick, describeStepClick, allowedStepStatuses,
+  AUTO_DELIVERED_FROM_STATUSES, drawerSteps, entryPosition, fmtDuration, isImportedEntry, stepDef, lastOpenRoundClick, lastEntryStepClick, describeStepClick, allowedStepStatuses,
   step6AlreadyEmailed, orderLinesWithoutDo, STEP_ACTIONS, STEP9_MANUAL_ACTION, DONE_COLUMN,
   step9AskBhiwandi, step9CanChangeAnswer,
 } from '../lib/dispatchFlow';
 import { SentViaTag } from './DispatchEntryCells';
 import { EntryStepButtons, StepActionButtons, STEP_BUTTONS_LOCKED_TIP, TimeBar, TypeDot, step6Label } from './DispatchBoard';
 import { ConfirmDialog } from './ConfirmDialog';
+import { DispatchOrderEditDialog } from './DispatchOrderEditDialog';
 import { LineItemsPanel } from './LineItemsPanel';
 import { Badge, Button } from './ui';
 
@@ -149,7 +150,7 @@ const entryPagePath = (entryId: string) => `/dispatch/new?entryId=${entryId}`;
 export function DispatchDrawer({
   order, site, entries, records, linkedDOs = [], fulfillment, orderCard, now, roster, canAct, busy, onAction, onNewDo, onEntryAction, onEntryManualStep9, onStep9Answer, onStep9ChangeAnswer, onResume,
   canUndo, undoBusy, onUndo, openedFrom, canDelete, onSaveStep, onDelete, onClose, canEditNotes, onSaveNotes,
-  cancelCloseAction = null, canCancelClose = false, onCancelClose,
+  cancelCloseAction = null, canCancelClose = false, onCancelClose, canEditCopy = false, onSaveCopy,
 }: {
   order: Order;
   site?: string;                       // the customer's unit / site label, if any
@@ -199,6 +200,10 @@ export function DispatchDrawer({
   cancelCloseAction?: 'cancel' | 'close' | null;
   canCancelClose?: boolean;
   onCancelClose?: (kind: 'cancel' | 'close') => void;
+  // ORDER rows: "Edit" Dispatch's copy (mis@ / shishir@). onSaveCopy throws
+  // with the refusal; the popup then stays open.
+  canEditCopy?: boolean;
+  onSaveCopy?: (openedSnapshot: Partial<Order>, changes: DispatchCopyChanges) => Promise<void>;
 }) {
   const navigate = useNavigate();
   const [remark, setRemark] = useState('');
@@ -270,12 +275,21 @@ export function DispatchDrawer({
     else navigate(`/orders/new?orderId=${encodeURIComponent(order.id)}&from=board&copy=dispatch`);
   };
 
+  // Edit popup for Dispatch's copy: the copy it opened with, kept until closed.
+  const [copyEdit, setCopyEdit] = useState<Partial<Order> | null>(null);
+  useEffect(() => { setCopyEdit(null); }, [order.id]);
+  const snapshot = order.dispatchSnapshot;
+  const copyLockedTip = linkedDOs.length > 0 || entries.length > 0 ? DISPATCH_COPY_LOCKED_MSG
+    : !order.sentToDispatchAt || !AUTO_DELIVERED_FROM_STATUSES.includes(order.status) ? 'Locked: this order is no longer open in Dispatch'
+    : !snapshot?.items?.length ? 'No saved Dispatch copy of this order to edit'
+    : null;
+
   useEffect(() => {
-    // While the ✎ step editor is open, Escape closes only that popup.
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !editing) onClose(); };
+    // While a popup (✎ step editor / Edit copy) is open, Escape closes only that popup.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !editing && !copyEdit) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, editing]);
+  }, [onClose, editing, copyEdit]);
   useEffect(() => { setRemark(''); }, [order.id]);
 
   const openedEntryId = openedFrom.kind === 'entry' ? openedFrom.entry.id : undefined;
@@ -441,6 +455,15 @@ export function DispatchDrawer({
                   title={openedFrom.kind === 'entry' ? 'Edit this dispatch entry' : 'Open Dispatch\'s copy of this order (saved when it was sent to Dispatch)'}>
                   {openedFrom.kind === 'entry' ? 'Edit' : 'View'}
                 </Button>
+                {openedFrom.kind === 'order' && canEditCopy && onSaveCopy && (
+                  // The title sits on a span: a disabled button shows no tooltip.
+                  <span className="inline-flex" title={copyLockedTip || "Correct Dispatch's copy of this order"}>
+                    <Button size="sm" variant="secondary" className="h-[24px] max-md:h-10 max-md:px-3 max-md:text-[13px]"
+                      disabled={!!copyLockedTip} onClick={() => snapshot && setCopyEdit(snapshot)}>
+                      Edit
+                    </Button>
+                  </span>
+                )}
                 {/* 2026-12-21: Cancel Order (no entry yet) / Close Balance Order
                     (partly dispatched) — order rows only, never both. */}
                 {openedFrom.kind === 'order' && cancelCloseAction && canCancelClose && onCancelClose && (
@@ -584,6 +607,11 @@ export function DispatchDrawer({
           </div>
         )}
       </div>
+
+      {copyEdit && onSaveCopy && (
+        <DispatchOrderEditDialog snapshot={copyEdit} soNumber={order.soNumber || order.id}
+          onSave={changes => onSaveCopy(copyEdit, changes)} onClose={() => setCopyEdit(null)} />
+      )}
 
       {/* ✎ Edit one step's row. Planned is calculated, so it's shown, not edited. */}
       {editing && (() => {
