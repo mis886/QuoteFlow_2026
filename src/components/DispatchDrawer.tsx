@@ -200,7 +200,7 @@ export function DispatchDrawer({
   cancelCloseAction?: 'cancel' | 'close' | null;
   canCancelClose?: boolean;
   onCancelClose?: (kind: 'cancel' | 'close') => void;
-  // ORDER rows: "Edit" Dispatch's copy (mis@ / shishir@). onSaveCopy throws
+  // ORDER rows: "Edit" Dispatch's copy (mis@ / shishir@ / mum@). onSaveCopy throws
   // with the refusal; the popup then stays open.
   canEditCopy?: boolean;
   onSaveCopy?: (openedSnapshot: Partial<Order>, changes: DispatchCopyChanges) => Promise<void>;

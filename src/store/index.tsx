@@ -190,7 +190,7 @@ interface AppContextType {
   ensureSoNumbers: (orderIds: string[]) => Promise<void>;
   sendOrderToDispatch: (orderId: string) => Promise<string | null>;
   saveDispatchFormDetails: (orderId: string, changes: DispatchFormDetails) => Promise<void>;
-  // Dispatch drawer's Edit popup (mis@ / shishir@): Dispatch's copy only.
+  // Dispatch drawer's Edit popup (mis@ / shishir@ / mum@): Dispatch's copy only.
   // openedSnapshot = the copy the popup opened with. Throws with the refusal.
   saveDispatchOrderCopy: (orderId: string, openedSnapshot: Partial<Order>, changes: DispatchCopyChanges) => Promise<void>;
   // Dispatch (Order → Dispatch phase) — see src/pages/Dispatch.tsx. `type`

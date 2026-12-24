@@ -667,7 +667,7 @@ export const canReopenOrder = (email: string | null | undefined): boolean =>
 // Dispatch drawer "Edit" on an order row: correct Dispatch's copy of the order
 // (dispatch_snapshot) before any DO / dispatch entry exists. Its own list, not
 // ADMIN_EMAILS.
-export const DISPATCH_COPY_EDIT_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
+export const DISPATCH_COPY_EDIT_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com', 'mum@himalayaterpene.com'];
 export const canEditDispatchOrderCopy = (email: string | null | undefined): boolean =>
   DISPATCH_COPY_EDIT_EMAILS.includes((email ?? '').trim().toLowerCase());
 export const DISPATCH_COPY_LOCKED_MSG = 'Locked: a DO or dispatch entry already exists for this order';
@@ -754,7 +754,7 @@ export function dispatchOrderView<T extends { dispatchSnapshot?: Partial<Order> 
 // has no column for these, so they're saved into the Dispatch snapshot: never
 // onto the live order, which belongs to the Orders module. The only other writer
 // of the snapshot's contents is the drawer's Edit popup (saveDispatchOrderCopy:
-// line items, value, transporter and delivery dates; mis@ / shishir@).
+// line items, value, transporter and delivery dates; mis@ / shishir@ / mum@).
 export const DISPATCH_FORM_FIELDS = [
   'contact', 'phone', 'email', 'customerTier', 'inco', 'curr', 'pay', 'shipToAddress', 'custEnquiryDocNo',
 ] as const;
