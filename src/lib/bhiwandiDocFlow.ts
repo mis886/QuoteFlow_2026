@@ -56,7 +56,8 @@ const OFFICE = ['mum@himalayaterpene.com', ...DOC_ADMINS];
 /** Put on hold / Resume. */
 export const DOC_HOLD_ACTORS = ['bhiwandi@himalayaterpene.com', 'mum@himalayaterpene.com', ...DOC_ADMINS];
 export const DOC_STEPS: DocStepDef[] = [
-  { no: 1, title: 'Hard copy sent to office', short: 'Sent', actors: GODOWN, tatHours: 24,
+  // 2026-12-25 (user): renamed from "Hard copy sent to office" / tile "Sent". Inward Step 6 has its own title.
+  { no: 1, title: 'LR hard copy sent to office', short: 'LR hard copy sent', actors: GODOWN, tatHours: 24,
     fields: ['sent_date'], button: 'Done', bulkButton: 'Mark sent' },
   { no: 2, title: 'Sent through', short: 'Sent through', actors: GODOWN, tatHours: 24,
     fields: ['medium', 'courier_name', 'docket_no', 'vehicle_number', 'porter_name', 'other_details', 'hand_person'], button: 'Done', bulkButton: 'Sent through' },
