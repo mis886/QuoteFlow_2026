@@ -213,7 +213,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
                 <div>{tickableShown.length > 0 && <input type="checkbox" checked={allTicked} onChange={toggleAll} title="Tick all Step 1 / Step 2 DOs shown" className="w-[14px] h-[14px] accent-[#BB0000] cursor-pointer" />}</div>
                 <div>LR No</div><div>Party Name</div><div>Invoice No</div><div>Transporter</div><div>Current step</div><div>Time</div>
               </div>
-              {shown.length === 0 && <div className="text-center text-[12px] text-g400 py-12">No DOs here. DOs come in once Outward Step 13 (LR upload) is done.</div>}
+              {shown.length === 0 && <div className="text-center text-[12px] text-g400 py-12">No DOs here. DOs come in once Outward Step 14 (LR upload) is done.</div>}
               {shown.map(it => {
                 const { d, flow } = it;
                 const cur = flow.state === 'done' ? { top: 'DONE', title: 'LR hard copy filed' } : { top: stepLabel(flow.current!), title: DOC_STEPS[flow.current! - 1].title };

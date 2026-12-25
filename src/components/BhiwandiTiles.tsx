@@ -1,4 +1,4 @@
-import { BHIWANDI_STEPS, type BhiwandiStepDef, stepLabel } from '../lib/bhiwandiFlow';
+import { BHIWANDI_STEPS, type BhiwandiStepDef, showNo, stepLabel } from '../lib/bhiwandiFlow';
 
 // Bhiwandi step tiles (same look as the Dispatch Board tiles): Steps 1–9 +
 // Done with counts. Click = show only that step, click again = clear.
@@ -14,7 +14,7 @@ export function BhiwandiTiles({ counts, selected, onSelect, steps = BHIWANDI_STE
   onSelect: (key: TileKey | null) => void;
 }) {
   const tiles: { key: TileKey; top: string; title: string }[] = [
-    ...steps.map(s => ({ key: s.no as TileKey, top: stepLabel(s.no), title: s.short })),
+    ...steps.map(s => ({ key: s.no as TileKey, top: stepLabel(showNo(s.no)), title: s.short })),
     { key: 'done', top: 'DONE', title: `Last 30 days` },
   ];
   return (

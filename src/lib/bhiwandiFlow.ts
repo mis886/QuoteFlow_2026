@@ -61,7 +61,7 @@ export const LR_BUCKET = 'dispatch-documents';
 export const DUE_SOON_MS = 15 * 60_000;
 export const DONE_DAYS = 30;
 
-// ── The 12 steps ────────────────────────────────────────────────────────────
+// ── The 14 steps ────────────────────────────────────────────────────────────
 // 2026-12-16 user rule: old Step 5 split in two — Step 5 = upload the two barrel
 // photos (Done), new Step 6 = 4-tick checklist (OK / Not OK). Old Steps 6–9
 // moved to 7–10 (live rows renumbered by migration 20261216170000).
@@ -75,7 +75,13 @@ export const DONE_DAYS = 30;
 // Not OK; Not OK keeps the DO at Step 12 until OK), NEW Step 13 = "Collect LR copy"
 // (LR file + LR number, Done finishes the DO). A DO whose OLD Step 12 (LR copy upload)
 // was done before this change is finished as it is (legacyLrDone).
-export type StepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
+// 2026-12-25 user rule: the photo step is split — Step 5 = barrel sticker photo, NEW Step 6 =
+// full barrel photo; everything after it shows one number higher (6–13 → 7–14).
+// IMPORTANT: the new step is SAVED as step_no 14 (S_BARREL_PHOTO), so no saved row had to be
+// renumbered. `no` / StepNo / step_no / the S_* constants = the SAVED number. The number people
+// SEE is the step's place in BHIWANDI_STEPS → always use showNo(no) in screens and logs.
+// Older comments in this file use the saved numbers.
+export type StepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
 /** done = one Done button · yes_no = steps 1, 9, 10 · ok_not_ok = step 4 · checklist = steps 6 and 12 (ticks + OK / Not OK) · upload = step 13 (LR file + LR no.). */
 export type StepKind = 'done' | 'yes_no' | 'ok_not_ok' | 'checklist' | 'upload';
 export interface BhiwandiStepDef { no: StepNo; title: string; short: string; tatMin: number; kind: StepKind; note?: string }
@@ -85,15 +91,17 @@ export const BHIWANDI_STEPS: BhiwandiStepDef[] = [
   { no: 1, title: 'Confirm stock with godown master', short: 'Confirm stock', tatMin: 18 * 60, kind: 'yes_no', note: 'No → Step 2 · Yes → skip Step 2' },
   { no: 2, title: 'Inform office: stock not available', short: 'Stock N/A', tatMin: 30, kind: 'done', note: 'DO goes On hold until Step 1 is marked Yes' },
   { no: 3, title: 'Arrange vehicle', short: 'Vehicle', tatMin: 24 * 60, kind: 'done' },
-  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 4 * 60, kind: 'ok_not_ok', note: 'Not OK → Step 7, then Step 4 again' },
-  { no: 5, title: 'Upload barrel sticker photo and full barrel photo', short: 'Photos', tatMin: 30, kind: 'done', note: 'Both photos required' },
-  { no: 6, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Checklist', tatMin: 30, kind: 'checklist', note: 'Tick all 4 for OK · Not OK → Step 7, then Step 6 again · OK → skip Step 7' },
-  { no: 7, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done', note: 'Done → the Not OK step (4 or 6) is checked again' },
+  { no: 4, title: 'Check barrel condition', short: 'Barrels', tatMin: 4 * 60, kind: 'ok_not_ok', note: 'Not OK → Step 8, then Step 4 again' },
+  { no: 5, title: 'Upload barrel sticker photo', short: 'Sticker photo', tatMin: 30, kind: 'done', note: 'Photo required' },
+  // Saved as step_no 14, shown as Step 6 (see above).
+  { no: 14, title: 'Upload full barrel photo', short: 'Barrel photo', tatMin: 30, kind: 'done', note: 'Photo required' },
+  { no: 6, title: 'Check sticker, seal, weight, barrel cleaning', short: 'Checklist', tatMin: 30, kind: 'checklist', note: 'Tick all 4 for OK · Not OK → Step 8, then Step 7 again · OK → skip Step 8' },
+  { no: 7, title: 'Tell godown person and resolve all issues', short: 'Resolve', tatMin: 60, kind: 'done', note: 'Done → the Not OK step (4 or 7) is checked again' },
   { no: 8, title: 'Inform office material is ready', short: 'Ready', tatMin: 60, kind: 'done' },
   { no: 9, title: 'Is the same vehicle coming?', short: 'Same vehicle?', tatMin: 30, kind: 'yes_no', note: 'No (cancelled) → enter the new vehicle no.' },
-  { no: 10, title: 'Get Invoice / Eway Bill / COA, print, give to driver', short: 'Docs to driver', tatMin: 30, kind: 'yes_no', note: 'No → Step 11 · Yes → skip Step 11' },
+  { no: 10, title: 'Get Invoice / Eway Bill / COA, print, give to driver', short: 'Docs to driver', tatMin: 30, kind: 'yes_no', note: 'No → Step 12 · Yes → skip Step 12' },
   { no: 11, title: 'Inform office: Invoice / Eway Bill / COA not given to driver', short: 'Docs N/A', tatMin: 30, kind: 'done', note: 'Done → the DO carries on' },
-  { no: 12, title: 'Check LR details: party, date, destination, invoice no., qty', short: 'LR check', tatMin: 26 * 60, kind: 'checklist', note: 'Tick all 5 for OK · Not OK (remark required) → stays at Step 12 until OK' },
+  { no: 12, title: 'Check LR details: party, date, destination, invoice no., qty', short: 'LR check', tatMin: 26 * 60, kind: 'checklist', note: 'Tick all 5 for OK · Not OK (remark required) → stays at Step 13 until OK' },
   { no: 13, title: 'Collect LR copy', short: 'LR copy', tatMin: 30, kind: 'upload', note: 'Upload the LR photo / PDF and enter the LR number' },
 ];
 /** Step 6 checklist — all 4 ticked = OK. Saved on the Step 6 row (godown_steps.checklist). */
@@ -119,7 +127,10 @@ export const checklistItemsFor = (stepNo: number): readonly { key: ChecklistKey;
 export const checklistAllOk = (c?: Checklist | null, stepNo = 6) => checklistItemsFor(stepNo).every(i => !!c?.[i.key]);
 /** Step numbers that matter to the flow (kept in one place). */
 export const S_VEHICLE_CHECK = 9;
-const S_PHOTOS = 5, S_CHECK = 6, S_RESOLVE = 7, S_DOCS = 10, S_DOCS_NA = 11;
+/** The two photo steps: sticker (shown Step 5) and full barrel (saved 14, shown Step 6). */
+export const S_PHOTOS = 5;
+export const S_BARREL_PHOTO = 14;
+const S_CHECK = 6, S_RESOLVE = 7, S_DOCS = 10, S_DOCS_NA = 11;
 /** Step 12 "Check LR details" (checklist) and Step 13 "Collect LR copy" (LR file + LR no.) — Delivery DOs only. */
 export const S_LR_CHECK = 12;
 export const S_LR = 13;
@@ -127,7 +138,11 @@ export const S_LR = 13;
 const DELIVERY_ONLY_STEPS: number[] = [S_LR_CHECK, S_LR];
 /** A DO whose OLD Step 12 (LR copy upload, before 2026-12-19) was done — it is finished; no new Step 12 / 13. */
 export const legacyLrDone = (r?: GodownStepRow) => !!r && r.step_no === S_LR_CHECK && r.status === 'done' && !!r.file_path;
-export const stepDef = (n: number) => BHIWANDI_STEPS[n - 1];
+export const stepDef = (n: number) => BHIWANDI_STEPS.find(s => s.no === n)!;
+/** Saved step number → the number people see (its place in the list). */
+export const showNo = (n: number) => BHIWANDI_STEPS.findIndex(s => s.no === n) + 1;
+/** A Step 5 done before 2026-12-25 holds BOTH photos → its full-barrel-photo step counts as done too. */
+const legacyBothPhotos = (r?: GodownStepRow) => isSettled(r) && !!r!.barrel_photo_path;
 export const stepLabel = (n: number) => `S${String(n).padStart(2, '0')}`;
 
 // ── Rows ────────────────────────────────────────────────────────────────────
@@ -289,7 +304,18 @@ export function deriveFlow(rows: GodownStepRow[], selfPickup = false): DoFlow {
     }
     // Step 4 Not OK → Step 7 (Steps 5 and 6 wait); Step 6 Not OK → Step 7.
     // After Step 7 is done, the Not OK step is checked again (see completeStep).
-    if ((def.no === S_PHOTOS || def.no === S_CHECK) && by.get(4)?.status === 'not_ok') { steps.push({ def, state: 'upcoming', row: r }); continue; }
+    if ((def.no === S_PHOTOS || def.no === S_BARREL_PHOTO || def.no === S_CHECK) && by.get(4)?.status === 'not_ok') { steps.push({ def, state: 'upcoming', row: r }); continue; }
+    // 2026-12-25: old Step 5 with both photos → show each photo on its own step.
+    if (def.no === S_PHOTOS && legacyBothPhotos(r)) {
+      steps.push({ def, state: 'done', row: { ...r!, barrel_photo_path: null, barrel_photo_extra: [] }, plannedAt: r!.planned_at ?? undefined });
+      prevDone = r!.done_at!;
+      continue;
+    }
+    if (def.no === S_BARREL_PHOTO && !isSettled(r) && legacyBothPhotos(by.get(S_PHOTOS))) {
+      const p = by.get(S_PHOTOS)!;
+      steps.push({ def, state: 'done', row: { ...p, sticker_photo_path: null, sticker_photo_extra: [], remark: null }, plannedAt: p.planned_at ?? undefined });
+      continue;
+    }
     // Step 7 only when Step 4 or Step 6 = Not OK (a Step 7 done in an earlier round stays "done").
     if (def.no === S_RESOLVE && failedCheck(by) === null) {
       steps.push(isSettled(r) ? { def, state: 'done', row: r, plannedAt: r!.planned_at ?? undefined } : { def, state: 'skipped', row: r });
@@ -563,7 +589,8 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
   const flow = deriveFlow(rows, selfPickup);
   if (flow.current !== stepNo) throw new Error(STALE_MSG);
   // Same rules as the drawer (so a stale/odd screen can't save a bad step).
-  if (stepNo === S_PHOTOS && (!opts.stickerPhotoPath || !opts.barrelPhotoPath)) throw new Error('Upload the barrel sticker photo and the full barrel photo first.');
+  if (stepNo === S_PHOTOS && !opts.stickerPhotoPath) throw new Error('Upload the barrel sticker photo first.');
+  if (stepNo === S_BARREL_PHOTO && !opts.barrelPhotoPath) throw new Error('Upload the full barrel photo first.');
   if (stepNo === S_CHECK && outcome === 'ok' && !checklistAllOk(opts.checklist)) throw new Error('Tick all 4 checks for OK.');
   if (stepNo === S_VEHICLE_CHECK && outcome === 'no' && !opts.remark?.trim()) throw new Error('Enter the new vehicle number.');
   if (stepNo === S_LR_CHECK && outcome === 'ok' && !checklistAllOk(opts.checklist, S_LR_CHECK)) throw new Error('Tick all 5 LR checks for OK.');
@@ -588,6 +615,10 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
     else next = 2;
   } else if (stepNo === 4) {
     next = outcome === 'not_ok' ? S_RESOLVE : S_PHOTOS;   // Not OK → Step 7, then Step 4 again
+  } else if (stepNo === S_PHOTOS) {
+    next = S_BARREL_PHOTO;
+  } else if (stepNo === S_BARREL_PHOTO) {
+    next = S_CHECK;
   } else if (stepNo === S_CHECK) {
     // OK → skip Step 7 (a Step 7 done in an earlier round is kept as it is). Not OK → Step 7.
     if (outcome === 'ok') { if (!isSettled(by.get(S_RESOLVE))) writes.push({ ...blankRow(d, S_RESOLVE), status: 'skipped' }); next = S_RESOLVE + 1; } else next = S_RESOLVE;
@@ -613,8 +644,8 @@ export async function completeStep(d: BhiwandiDO, stepNo: StepNo, outcome: StepO
   } else if (stepNo === 2 || stepNo === S_LR) next = null;   // 2 → On hold (Step 3 starts on "stock available") · 13 → DO finished
   if (next) writes.push({ ...blankRow(d, next), planned_at: addMin(now, tatFor(next, selfPickup)) });
   await saveRows(writes);
-  const k = `step_${stepNo}`;
-  void log(d, `Step ${stepNo} ${stepDef(stepNo).short} · ${OUTCOME_WORD[outcome]}`,
+  const k = `step_${showNo(stepNo)}`;
+  void log(d, `Step ${showNo(stepNo)} ${stepDef(stepNo).short} · ${OUTCOME_WORD[outcome]}`,
     { [k]: 'pending' }, { [k]: OUTCOME_WORD[outcome], ...(opts.remark?.trim() ? { remark: opts.remark.trim() } : {}),
       ...(stepNo === S_LR && opts.lrNumber?.trim() ? { lr_number: `LR No ${opts.lrNumber.trim()}` } : {}), ...(opts.filePath ? { lr_file: opts.filePath } : {}),
       ...(opts.stickerPhotoPath ? { sticker_photo: opts.stickerPhotoPath } : {}), ...(opts.barrelPhotoPath ? { barrel_photo: opts.barrelPhotoPath } : {}),
@@ -642,7 +673,7 @@ export async function saveLrNumber(d: BhiwandiDO, stepNo: number, lrNumber: stri
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error(STALE_MSG);
   void log(d, old ? `LR No changed: ${old} → ${next}` : `LR No added: — → ${next}`,
-    { lr_number: old }, { lr_number: next, step: stepNo });
+    { lr_number: old }, { lr_number: next, step: showNo(stepNo) });
   return { old, next, filePath: row.file_path! };
 }
 
@@ -701,15 +732,15 @@ export async function undoLastStep(d: BhiwandiDO, expectedStep?: number): Promis
     : undefined;
   if (recheck) writes.push({ ...recheck, status: 'not_ok', done_at: target.planned_at ? startedAt(target.planned_at, S_RESOLVE) : target.done_at, planned_at: recheck.planned_at });
   for (const r of rows) {
-    if (r.step_no <= target.step_no || (backToHold && r.step_no === 2)) continue;
+    if (showNo(r.step_no) <= showNo(target.step_no) || (backToHold && r.step_no === 2)) continue;
     writes.push({ ...blankRow(d, r.step_no) });
   }
   await saveRows(writes);
-  const k = `step_${target.step_no}`;
+  const k = `step_${showNo(target.step_no)}`;
   const was = target.status === 'no' ? 'No' : target.status === 'not_ok' ? 'Not OK' : 'Done';
   const heldLr = (r: GodownStepRow) => (r.step_no === S_LR || r.step_no === S_LR_CHECK) && r.status === 'done' && !!r.file_path;
-  const clearedLr = (!backToHold && heldLr(target)) || rows.some(r => r.step_no > target.step_no && heldLr(r));
-  void log(d, `Undo Step ${target.step_no} ${stepDef(target.step_no).short}`, { [k]: was, ...(clearedLr && target.lr_number ? { lr_number: target.lr_number } : {}) },
+  const clearedLr = (!backToHold && heldLr(target)) || rows.some(r => showNo(r.step_no) > showNo(target.step_no) && heldLr(r));
+  void log(d, `Undo Step ${showNo(target.step_no)} ${stepDef(target.step_no).short}`, { [k]: was, ...(clearedLr && target.lr_number ? { lr_number: target.lr_number } : {}) },
     { [k]: backToHold ? 'No (on hold)' : 'pending', ...(clearedLr ? { lr_number: null } : {}) });
   return { clearedLr };
 }

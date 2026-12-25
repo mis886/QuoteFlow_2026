@@ -4,7 +4,7 @@ import { doerLabel } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { fetchInvoiceForDO, type DoInvoice } from '../lib/bhiwandiDispatchLink';
-import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_LR, S_LR_CHECK, StepNo, StepOutcome, StepView, checklistAllOk, checklistItemsFor, lastUndoStep, lrUrl, stepLabel } from '../lib/bhiwandiFlow';
+import { BHIWANDI_LOCKED_TIP, type BhiwandiDO, type Checklist, S_BARREL_PHOTO, S_LR, S_LR_CHECK, S_PHOTOS, StepNo, StepOutcome, StepView, checklistAllOk, checklistItemsFor, lastUndoStep, lrUrl, showNo, stepLabel } from '../lib/bhiwandiFlow';
 import { BhiwandiItem, BhiwandiTimeBar, DoNumberLink, InvoiceValue, LrValue, SoValue, WhoLine, fmtWhen } from './BhiwandiList';
 import { whoName } from '../lib/bhiwandiWho';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -259,13 +259,16 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       await onComplete(stepNo, outcome, `Vehicle no. ${vehicle}`, file ?? undefined);
       return;
     }
-    if (stepNo === 5) {
-      // 2026-12-16 user rule: Step 5 = the two barrel photos only, one Done button. Both photos required;
-      // extra photos are optional (only sent with their field's first photo).
-      if (!stickerPhoto && !barrelPhoto) { setLocalErr('Upload the barrel sticker photo and the full barrel photo first.'); return; }
+    // 2026-12-25 user rule: one photo per step — Step 5 sticker, Step 6 full barrel. The photo is
+    // required; extra photos are optional (only sent with the first photo).
+    if (stepNo === S_PHOTOS) {
       if (!stickerPhoto) { setLocalErr('Upload the barrel sticker photo first.'); return; }
+      await onComplete(stepNo, 'done', remark, undefined, { sticker: stickerPhoto, stickerExtra });
+      return;
+    }
+    if (stepNo === S_BARREL_PHOTO) {
       if (!barrelPhoto) { setLocalErr('Upload the full barrel photo first.'); return; }
-      await onComplete(stepNo, 'done', remark, undefined, { sticker: stickerPhoto, barrel: barrelPhoto, stickerExtra, barrelExtra });
+      await onComplete(stepNo, 'done', remark, undefined, { barrel: barrelPhoto, barrelExtra });
       return;
     }
     if (stepNo === 6 || stepNo === S_LR_CHECK) {
@@ -284,7 +287,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
     await onComplete(stepNo, outcome, remark, file ?? undefined);
   };
 
-  // One required photo field (single Upload button) — used twice on Step 5.
+  // One required photo field (single Upload button) — used on Step 5 and Step 6.
   const PhotoPick = ({ label, value, onPick }: { label: string; value: File | null; onPick: (f: File | null) => void }) => (
     <div>
       <span className="block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1">{label} <span className="text-red-mrt">*</span></span>
@@ -416,7 +419,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                   <div className="pt-[2px]"><StepIcon s={s} late={isLate} /></div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt shrink-0">{stepLabel(s.def.no)}</span>
+                      <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt shrink-0">{stepLabel(showNo(s.def.no))}</span>
                       <span className={`text-[12.5px] font-semibold ${s.state === 'skipped' ? 'text-g500 line-through decoration-dashed' : s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{s.def.title}</span>
                       {word && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : s.state === 'no' || s.state === 'not_ok' ? 'text-[#B45309]' : 'text-g400'}`}>{word}</span>}
                     </div>
@@ -505,17 +508,17 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
                             </label>
                           </div>
                         )}
-                        {s.def.no === 5 && s.state === 'current' && (
-                          <div className="space-y-2">
+                        {s.def.no === S_PHOTOS && s.state === 'current' && (
                             <div>
                               <PhotoPick label="Barrel sticker photo" value={stickerPhoto} onPick={f => { setStickerPhoto(f); if (!f) setStickerExtra([]); }} />
                               {stickerPhoto && <ExtraPhotos files={stickerExtra} onChange={setStickerExtra} />}
                             </div>
+                        )}
+                        {s.def.no === S_BARREL_PHOTO && s.state === 'current' && (
                             <div>
                               <PhotoPick label="Full barrel photo" value={barrelPhoto} onPick={f => { setBarrelPhoto(f); if (!f) setBarrelExtra([]); }} />
                               {barrelPhoto && <ExtraPhotos files={barrelExtra} onChange={setBarrelExtra} />}
                             </div>
-                          </div>
                         )}
                         {s.def.kind === 'checklist' && s.state === 'current' && (
                           <div className="space-y-1.5">
@@ -564,7 +567,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
           <div className="px-4 py-2.5 border-t border-g200 bg-g100/40 flex items-center gap-2 shrink-0">
             {canAct && (
               <button type="button" onClick={() => setConfirmUndo(true)} disabled={busy || !undoStep || d.deleted}
-                title={!undoStep ? 'Nothing to undo yet' : d.deleted ? 'This DO was deleted from Stock Movements' : `Takes back: Step ${undoStep.def.no} ${undoStep.def.title}`}
+                title={!undoStep ? 'Nothing to undo yet' : d.deleted ? 'This DO was deleted from Stock Movements' : `Takes back: Step ${showNo(undoStep.def.no)} ${undoStep.def.title}`}
                 className={`inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px] ${undoStep ? 'disabled:cursor-wait' : 'disabled:cursor-not-allowed'}`}>
                 <Undo2 size={11} /> Undo last step
               </button>
@@ -580,7 +583,7 @@ export function BhiwandiDrawer({ item, now, roster, canAct, canDelete, busy, err
       </div>
 
       {confirmUndo && undoStep && (
-        <ConfirmDialog title={`Undo Step ${undoStep.def.no} ${undoStep.def.title}?`} confirmLabel="Yes, undo" busy={busy}
+        <ConfirmDialog title={`Undo Step ${showNo(undoStep.def.no)} ${undoStep.def.title}?`} confirmLabel="Yes, undo" busy={busy}
           onConfirm={doUndo} onCancel={() => setConfirmUndo(false)}>
           This step goes back to pending on DO {d.doNumber}{undoStep.row?.done_by ? ` (done by ${doerLabel(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
         </ConfirmDialog>

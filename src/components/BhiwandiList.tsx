@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Pause } from 'lucide-react';
 import { fmtIST } from '../lib/utils';
 import { fmtDuration } from '../lib/dispatchFlow';
-import { BhiwandiDO, DoFlow, StepState, TimeState, stepLabel } from '../lib/bhiwandiFlow';
+import { BhiwandiDO, DoFlow, StepState, TimeState, showNo, stepLabel } from '../lib/bhiwandiFlow';
 import { invoiceLinks, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import { openOutwardDoPdf } from '../lib/outwardDoView';
 import { useAppStore } from '../store';
@@ -197,9 +197,9 @@ const DOT_WORD: Record<StepState, string> = {
 
 export function ProgressDots({ flow }: { flow: DoFlow }) {
   return (
-    <div className="flex items-center gap-[3px]">
+    <div className="flex items-center gap-[2px]">
       {flow.steps.map(s => (
-        <span key={s.def.no} title={`Step ${s.def.no} · ${s.def.title} · ${DOT_WORD[s.state]}`}
+        <span key={s.def.no} title={`Step ${showNo(s.def.no)} · ${s.def.title} · ${DOT_WORD[s.state]}`}
           className={`w-[9px] h-[9px] rounded-full shrink-0 box-border ${DOT_CLS[s.state]}`} />
       ))}
     </div>
@@ -209,8 +209,8 @@ export function ProgressDots({ flow }: { flow: DoFlow }) {
 export function currentStepText(flow: DoFlow): { top: string; title: string } {
   if (flow.state === 'done') return { top: 'DONE', title: 'All steps done' };
   if (flow.state === 'hold') return { top: 'HOLD', title: 'Stock not available' };
-  const s = flow.steps[flow.current! - 1].def;
-  return { top: stepLabel(s.no), title: s.title };
+  const s = flow.steps.find(x => x.def.no === flow.current)!.def;
+  return { top: stepLabel(showNo(s.no)), title: s.title };
 }
 
 // 2026-12-02: content-sized columns. Each one grows up to its target width (Sr No 50 · DO Number 90 ·
@@ -221,7 +221,7 @@ export function currentStepText(flow: DoFlow): { top: string; title: string } {
 // 2026-12-19: + SO Number (after DO Number), Invoice No and LR (after Transporter); Product /
 // Party / Transporter / Current step minimums trimmed so it still fits a laptop screen.
 // 2026-12-19: Sr No column removed, SO Number moved first. Its width went to Current step (min 160px,
-// enough for the 13 progress dots), and the step title now cuts off with "…" inside its own column.
+// enough for the 14 progress dots), and the step title now cuts off with "…" inside its own column.
 const GRID = 'md:grid md:grid-cols-[minmax(72px,100px)_minmax(72px,90px)_minmax(68px,90px)_minmax(64px,90px)_minmax(110px,180px)_minmax(110px,200px)_minmax(90px,160px)_minmax(76px,110px)_minmax(64px,100px)_minmax(160px,1fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
 
 export function BhiwandiList({ items, now, onOpen }: { items: BhiwandiItem[]; now: number; onOpen: (key: string) => void }) {

@@ -26,7 +26,7 @@ import { logActivity } from './activityLog';
 import type { DispatchEntry, DispatchLrFile } from './types';
 import { entryRoundOf, isImportedEntry } from './dispatchFlow';
 import { autoCompleteEntrySteps } from './dispatchEntrySteps';
-import { S_LR, S_LR_CHECK, isWada, lrUrl, type BhiwandiDO } from './bhiwandiFlow';
+import { S_LR, S_LR_CHECK, showNo, isWada, lrUrl, type BhiwandiDO } from './bhiwandiFlow';
 
 /** Only these logins may remove an LR that came from Bhiwandi (entry page ×). */
 export const BHIWANDI_LR_REMOVE_EMAILS = ['mis@himalayaterpene.com', 'shishir@himalayaterpene.com'];
@@ -247,7 +247,7 @@ export interface UnlinkResult {
  *   · Step 11 done → steps are left alone; afterDocsSent tells the page to warn.
  * Every change is logged. Hand-uploaded LRs are never touched. Throws on a write failure.
  */
-export async function unlinkBhiwandiLr(d: Pick<BhiwandiDO, 'orderId' | 'dispatchRound' | 'doNumber'>, why = `Undo Step ${S_LR} in Bhiwandi`): Promise<UnlinkResult> {
+export async function unlinkBhiwandiLr(d: Pick<BhiwandiDO, 'orderId' | 'dispatchRound' | 'doNumber'>, why = `Undo Step ${showNo(S_LR)} in Bhiwandi`): Promise<UnlinkResult> {
   const none: UnlinkResult = { removed: [], step10Reverted: false, afterDocsSent: false };
   if (!d.orderId) return none;
   const e = entryForRound(await orderEntries(d.orderId), d.dispatchRound ?? 1);

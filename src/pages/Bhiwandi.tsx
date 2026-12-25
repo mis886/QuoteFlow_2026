@@ -7,7 +7,7 @@ import { actorLabel } from '../lib/loginPerson';
 import {
   BhiwandiDO, BhiwandiTypeTab, DONE_DAYS, GodownStepRow, StepNo, StepOutcome, typeTabOf, isSelfPickupDO, stepsFor, type Checklist,
   canActBhiwandi, canDeleteBhiwandi, canViewBhiwandi, completeStep, deriveFlow, loadBhiwandi, markStockAvailable, removeFromBhiwandi,
-  timeState, undoLastStep, uploadLr, saveLrNumber, S_LR,
+  timeState, undoLastStep, uploadLr, saveLrNumber, showNo, S_LR,
 } from '../lib/bhiwandiFlow';
 import { linkBhiwandiLr, loadDoLinkInfo, setBhiwandiLrNumber, unlinkBhiwandiLr, type DoLinkInfo } from '../lib/bhiwandiDispatchLink';
 import { BhiwandiTiles, TileCount, TileKey } from '../components/BhiwandiTiles';
@@ -189,9 +189,9 @@ export function Bhiwandi() {
       if (stepNo === S_LR && !file) throw new Error('Upload the LR copy first.');
       if (stepNo === S_LR && !lrNumber?.trim()) throw new Error('Enter the LR number.');
       const filePath = file ? await uploadLr(doNo, file) : undefined;
-      // Step 5 photos (optional). Any failed upload throws → error shown, step not saved.
+      // Step 5 sticker photo / Step 6 full barrel photo. Any failed upload throws → error shown, step not saved.
       const stickerPhotoPath = photos?.sticker ? await uploadLr(doNo, photos.sticker, 'S05-sticker') : undefined;
-      const barrelPhotoPath = photos?.barrel ? await uploadLr(doNo, photos.barrel, 'S05-barrel') : undefined;
+      const barrelPhotoPath = photos?.barrel ? await uploadLr(doNo, photos.barrel, 'S06-barrel') : undefined;
       // Extras one by one (uploadLr names files by Date.now(), so sequential keeps names apart).
       const uploadAll = async (files: File[] | undefined, prefix: string) => {
         const paths: string[] = [];
@@ -199,14 +199,14 @@ export function Bhiwandi() {
         return paths;
       };
       const stickerPhotoExtra = await uploadAll(photos?.stickerExtra, 'S05-sticker-extra');
-      const barrelPhotoExtra = await uploadAll(photos?.barrelExtra, 'S05-barrel-extra');
+      const barrelPhotoExtra = await uploadAll(photos?.barrelExtra, 'S06-barrel-extra');
       await completeStep(openItem.d, stepNo, outcome, { by, remark, filePath, lrNumber, stickerPhotoPath, barrelPhotoPath, stickerPhotoExtra, barrelPhotoExtra, checklist });
       // 2026-12-19: Step 13 LR (+ LR number) → also onto the DO's Dispatch entry (Dispatch
       // Step 10 then auto-completes). The Bhiwandi step stands even if this fails; no entry
       // yet = picked up when the entry page opens / saves.
       if (stepNo === S_LR && filePath) {
         try { await linkBhiwandiLr(openItem.d, filePath, by, new Date().toISOString(), lrNumber); }
-        catch (e: any) { linkWarning = `Step ${S_LR} saved — but Dispatch was not fully updated (${e?.message || 'check your connection'}). It is finished when the office opens or saves the Dispatch entry.`; }
+        catch (e: any) { linkWarning = `Step ${showNo(S_LR)} saved — but Dispatch was not fully updated (${e?.message || 'check your connection'}). It is finished when the office opens or saves the Dispatch entry.`; }
       }
     });
     if (ok && linkWarning) setActionError(linkWarning);
@@ -242,10 +242,10 @@ export function Bhiwandi() {
       if (!clearedLr) return;
       // 2026-12-21: the DO leaves Documentation — its doc steps go back to pending (History Log
       // line). If this fails, Documentation still ignores steps done before the next LR upload.
-      try { await clearDocSteps(openItem.d, `Outward Step ${stepNo} undone`); }
+      try { await clearDocSteps(openItem.d, `Outward Step ${showNo(stepNo)} undone`); }
       catch (e: any) { linkWarning = `Undo saved — but its Documentation steps could not be cleared (${e?.message || 'check your connection'}).`; }
       try {
-        const res = await unlinkBhiwandiLr(openItem.d, `Undo Step ${stepNo} in Bhiwandi`);
+        const res = await unlinkBhiwandiLr(openItem.d, `Undo Step ${showNo(stepNo)} in Bhiwandi`);
         if (res.afterDocsSent) linkWarning = [linkWarning, 'LR removed after documents were sent — Dispatch steps were not changed. Tell the office.'].filter(Boolean).join(' ');
       } catch (e: any) {
         linkWarning = `${linkWarning ? `${linkWarning} ` : ''}Undo saved — but the LR could not be taken off Dispatch (${e?.message || 'check your connection'}). It is finished when the office opens the Dispatch entry.`;
@@ -280,7 +280,7 @@ export function Bhiwandi() {
               : tab === 'docs' && docSub === 'inward'
               ? 'Inward documentation at the godown.'
               : tab === 'docs'
-              ? 'LR hard copy from the godown to the main office — every DO whose Outward Step 13 (LR upload) is done.'
+              ? 'LR hard copy from the godown to the main office — every DO whose Outward Step 14 (LR upload) is done.'
               : 'Outward steps for every emailed DO (all warehouses except Wada).'}</p>
           </div>
           <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">

@@ -22,7 +22,7 @@ import { fmtIST } from './utils';
 import { ADMIN_EMAILS } from '../store';
 import { splitActor } from './loginPerson';
 import {
-  DUE_SOON_MS, S_LR, isSelfPickupDO, legacyLrDone,
+  DUE_SOON_MS, S_LR, showNo, isSelfPickupDO, legacyLrDone,
   type BhiwandiDO, type GodownStepRow, type HoldEntry, type TimeState,
 } from './bhiwandiFlow';
 
@@ -336,7 +336,7 @@ async function fresh(d: BhiwandiDO, allowRemoved = false): Promise<{ lr: LrStart
   if (r.error) throw new Error(r.error.message);
   if ((g.data || []).some((x: any) => x.removed_at)) throw new Error('This DO was removed from Bhiwandi. The list has been refreshed.');
   const lr = lrStartOf((g.data || []) as GodownStepRow[]);
-  if (!lr) throw new Error(`Outward Step ${S_LR} (LR upload) of DO ${d.doNumber} is not done any more — it left Documentation. The list has been refreshed.`);
+  if (!lr) throw new Error(`Outward Step ${showNo(S_LR)} (LR upload) of DO ${d.doNumber} is not done any more — it left Documentation. The list has been refreshed.`);
   const all = (r.data || []) as DocStepRow[];
   const removed = removalOf(all, lr.at, d.movementIds);
   if (removed && !allowRemoved) throw new Error(`DO ${d.doNumber} was removed from Documentation. The list has been refreshed.`);
@@ -443,7 +443,7 @@ export async function undoLastDocStep(d: BhiwandiDO, expectedStep: number, by: s
  * its done doc steps go back to pending (rows kept). When Step 13 is done again
  * it comes back at Step 1. Returns how many steps were cleared.
  */
-export async function clearDocSteps(d: Pick<BhiwandiDO, 'key' | 'doNumber'>, why = `Outward Step ${S_LR} undone`): Promise<number> {
+export async function clearDocSteps(d: Pick<BhiwandiDO, 'key' | 'doNumber'>, why = `Outward Step ${showNo(S_LR)} undone`): Promise<number> {
   const { data, error } = await supabase.from('bhiwandi_doc_steps').update(RESET)
     .eq('movement_key', d.key).eq('status', 'done').select('step_no');
   if (error) throw new Error(error.message);
