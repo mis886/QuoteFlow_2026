@@ -152,11 +152,13 @@ export function DocStepForm({ stepNo, value, onChange, disabled, minDate, handPe
   );
 }
 
+/** 2026-12-25 (user): step names shown in the hold banner and the "done by" note (Steps 1–2). */
+const STEP_NAME_IN_TEXT: Partial<Record<number, string>> = { 1: 'LR hard copy sent to office', 2: 'LR sent through' };
 /** What was entered on a done step, in words. */
 export function docDoneText(stepNo: number, r?: DocStepRow | null): string {
   if (!r) return '';
   if (stepNo === 1) return r.sent_date ? `LR hard copy sent to office on ${fmtDocDate(r.sent_date, true)}` : '';
-  if (stepNo === 2) return sentThroughText(r);
+  if (stepNo === 2) { const t = sentThroughText(r); return t ? `LR sent through ${t}` : ''; }
   return r.received_by ? `Received by ${r.received_by} on ${fmtDocDate(r.received_date, true)}` : '';
 }
 
@@ -266,7 +268,7 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
           <div className="px-4 py-3">
             {onHoldNow && flow.hold && (
               <div className="mb-2 rounded-[5px] border border-[#E9730C]/40 bg-[#FFF4E5] px-3 py-2 text-[12px] text-blk max-md:text-[13px]">
-                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {flow.current}{flow.current === 1 ? ' — LR hard copy sent to office' : ''} — TAT paused</div>
+                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {flow.current}{STEP_NAME_IN_TEXT[flow.current!] ? ` — ${STEP_NAME_IN_TEXT[flow.current!]}` : ''} — TAT paused</div>
                 <div className="mt-0.5">“{flow.hold.hold_reason}”</div>
                 <WhoLine word="On hold" who={whoName(flow.hold.hold_by, roster)} at={flow.hold.hold_at} />
                 <div className="text-[10.5px] text-g500 max-md:text-[12px]">Resume to carry on at the same step</div>
@@ -314,7 +316,7 @@ export function BhiwandiDocDrawer({ item, now, roster, email, busy, error, canRe
                     {s.state === 'done' && <WhoLine word="Done" who={whoName(s.row?.done_by, roster)} at={doneAt} />}
                     {/* 2026-12-22: logins that can't do this step see who does it — no form, no button. */}
                     {isNow && !d.deleted && !can && (
-                      <div className="mt-2 text-[11.5px] text-g600 bg-g100 border border-g200 rounded-[4px] px-2.5 py-1.5 max-md:text-[12.5px]">Step {s.def.no}{s.def.no === 1 ? ' (LR hard copy sent to office)' : ''} is done by {docStepDoers(s.def.no)}</div>
+                      <div className="mt-2 text-[11.5px] text-g600 bg-g100 border border-g200 rounded-[4px] px-2.5 py-1.5 max-md:text-[12.5px]">Step {s.def.no}{STEP_NAME_IN_TEXT[s.def.no] ? ` (${STEP_NAME_IN_TEXT[s.def.no]})` : ''} is done by {docStepDoers(s.def.no)}</div>
                     )}
                     {isNow && !d.deleted && can && (
                       <div className="mt-2 space-y-2" title={tip}>

@@ -48,7 +48,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  // Which step's bulk form is open (Step 1 "Mark sent" / Step 2 "Sent through"), or null.
+  // Which step's bulk form is open (Step 1 "Mark sent" / Step 2 "LR sent through"), or null.
   const [bulkStep, setBulkStep] = useState<DocStepNo | null>(null);
   const [bulkForm, setBulkForm] = useState<DocStepInput>({});
   const [bulkErr, setBulkErr] = useState('');
@@ -88,7 +88,7 @@ export function BhiwandiDocView({ dos, rows, docRows, docError, linkInfo, now, l
     ? (b.flow.doneAt || '').localeCompare(a.flow.doneAt || '')
     : Number(a.d.deleted) - Number(b.d.deleted) || TIME_RANK[a.time] - TIME_RANK[b.time] || (a.flow.plannedAt || '').localeCompare(b.flow.plannedAt || ''));
 
-  // Bulk: DOs at a step that has a bulkButton (Step 1 "Mark sent", Step 2 "Sent through")
+  // Bulk: DOs at a step that has a bulkButton (Step 1 "Mark sent", Step 2 "LR sent through")
   // and that this login can do. Ticked DOs are grouped by their step — one button per step.
   const BULK_STEPS = DOC_STEPS.filter(s => s.bulkButton).map(s => s.no);
   const tickable = (it: DocItem) => !it.d.deleted && it.flow.state === 'open' && !!it.flow.current

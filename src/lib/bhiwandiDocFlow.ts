@@ -59,8 +59,9 @@ export const DOC_STEPS: DocStepDef[] = [
   // 2026-12-25 (user): renamed from "Hard copy sent to office" / tile "Sent". Inward Step 6 has its own title.
   { no: 1, title: 'LR hard copy sent to office', short: 'LR hard copy sent', actors: GODOWN, tatHours: 24,
     fields: ['sent_date'], button: 'Done', bulkButton: 'Mark sent' },
-  { no: 2, title: 'Sent through', short: 'Sent through', actors: GODOWN, tatHours: 24,
-    fields: ['medium', 'courier_name', 'docket_no', 'vehicle_number', 'porter_name', 'other_details', 'hand_person'], button: 'Done', bulkButton: 'Sent through' },
+  // 2026-12-25 (user): renamed from "Sent through". Inward Step 7 keeps "Sent through" (its own title).
+  { no: 2, title: 'LR sent through', short: 'LR sent through', actors: GODOWN, tatHours: 24,
+    fields: ['medium', 'courier_name', 'docket_no', 'vehicle_number', 'porter_name', 'other_details', 'hand_person'], button: 'Done', bulkButton: 'LR sent through' },
   { no: 3, title: 'LR original received', short: 'Received', actors: OFFICE, tatHours: 48,
     fields: ['received_by', 'received_date'], button: 'Done' },
 ];
@@ -88,7 +89,7 @@ export const canActDocStep = (email: string | null | undefined, stepNo: number) 
 export const DOC_LOCKED_TIP = 'Your login cannot update this Documentation step';
 export const canHoldDoc = (email: string | null | undefined) => !!email && DOC_HOLD_ACTORS.includes(loginOnly(email));
 export const DOC_HOLD_LOCKED = 'Only bhiwandi@, mum@, mis@ and shishir@ can put a DO on hold or resume it.';
-/** Bulk Mark sent / Sent through: the godown + admins (= Steps 1–2 actors). */
+/** Bulk Mark sent / LR sent through: the godown + admins (= Steps 1–2 actors). */
 export const canBulkDoc = (email: string | null | undefined) => canActDocStep(email, 1) && canActDocStep(email, 2);
 /**
  * Delete in the drawer (remove the DO from Documentation only) — admins only: ADMIN_EMAILS
@@ -375,7 +376,7 @@ function logText(stepNo: number, r: Partial<DocStepRow>): string {
     const m = mediumLabel(r.medium);
     const detail = r.medium === 'courier' ? [r.courier_name, r.docket_no ? `docket ${r.docket_no}` : ''].filter(Boolean).join(', ')
       : r.medium === 'porter' ? [r.vehicle_number, r.porter_name].filter(Boolean).join(', ') : r.medium === 'other' ? r.other_details || '' : r.hand_person || '';
-    return `sent through ${m}${detail ? ` (${detail})` : ''}`;
+    return `LR sent through ${m}${detail ? ` (${detail})` : ''}`;
   }
   return `LR original received by ${r.received_by} on ${fmtDocDate(r.received_date)}`;
 }

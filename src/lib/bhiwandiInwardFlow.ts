@@ -28,7 +28,7 @@
 // itself (4 = office, 5 = factory; sampleToOfStep); only the In hand names differ (handPersonsFor).
 // (Before 2026-12-25: Step 4 asked Office/Factory, Step 5 was "Sent through".)
 // Steps 6–8 (2026-12-25, user) = Documentation (Outward) Steps 1–3, copied exactly (kind 'doc', docStep):
-// 6 "Document hard copy sent to office" (Inward-only title, Documentation says "Hard copy sent to office"; sent date), 7 "Sent through" (medium + its fields), 8 "Documents original received"
+// 6 "Document hard copy sent to office" (Inward-only title, Documentation says "LR hard copy sent to office"; sent date), 7 "Sent through" (Inward-only title, Documentation says "LR sent through"; medium + its fields), 8 "Documents original received"
 // (Inward-only title, Documentation says "LR original received"; received by + date, not before Step 6's sent date). Their titles, actors, TATs, rules and form come from
 // DOC_STEPS / docStepError / stepData / DocStepForm; hold = a separate "Put on hold" (reason required) and
 // Resume, by DOC_HOLD_ACTORS (canHoldDoc). Step 8 columns: migration 20261225150000. The inward is Done
@@ -118,7 +118,7 @@ export const INWARD_STEPS: InwardStepDef[] = [
   { no: 5, title: 'Sample sent to factory', short: 'Sample to factory', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample not sent to factory', fields: ['sent_to', 'sent_date', 'medium'] },
   // = Documentation Steps 1–3 (godown: bhiwandi@ / office: mum@, + admins; TAT 24h / 24h / 48h).
   fromDoc(6, 1, 'Doc hard copy sent', ['sent_date'], 'Document hard copy sent to office'),
-  fromDoc(7, 2, 'Sent through', ['medium']),
+  fromDoc(7, 2, 'Sent through', ['medium'], 'Sent through'),
   fromDoc(8, 3, 'Docs received', ['received_by', 'received_date'], 'Documents original received'),
 ];
 /** The Documentation-copy steps: Step 6 = Documentation Step 1, 7 = 2, 8 = 3. */
