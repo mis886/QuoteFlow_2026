@@ -28,7 +28,7 @@ export const InwardTimeBar = ({ item, now }: { item: InwardItem; now: number }) 
   ? (
     <div className="inline-flex items-center gap-1.5 rounded-[4px] px-2 py-[4px] text-[11px] font-medium max-md:text-[12px] bg-[#FFF4E5] text-[#B45309]">
       <Pencil size={10} className="shrink-0" />
-      <span className="leading-snug">Form reopened · fill & submit</span>
+      <span className="leading-snug">Form reopened · edit & submit</span>
     </div>
   )
   : item.flow.state === 'hold'
@@ -125,7 +125,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
     setLocalErr(err);
     if (!err) await onDocStep(stepNo, docForm);
   };
-  /** Step 1 undone: "Fill form" (the same page, onEdit) instead of "Edit details". */
+  /** Step 1 undone: "Edit form" (the same page, onEdit) instead of "Edit details". */
   const reopened = isFormReopened(flow);
   const canEdit = item.editable && canAddInward(email) && !reopened;
   const askUndo = () => {
@@ -345,7 +345,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                       <div className="mt-2 space-y-1.5">
                         <div className="text-[11.5px] text-g600 max-md:text-[12.5px]">Inward No, products and documents are kept. Steps 2 onwards wait until the form is submitted again.</div>
                         <button type="button" disabled={busy || !canAddInward(email)} onClick={onEdit} className={`${btn} w-full inline-flex items-center justify-center gap-1.5 bg-blk text-white hover:bg-dark`}>
-                          <Pencil size={13} /> Fill form
+                          <Pencil size={13} /> Edit form
                         </button>
                         {error && <div className="text-[12px] font-semibold text-[#9A0000]">{error}</div>}
                       </div>

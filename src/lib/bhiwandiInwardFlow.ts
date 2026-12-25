@@ -620,7 +620,7 @@ async function fresh(id: string): Promise<{ e: InwardEntry; rows: InwardStepRow[
 
 /**
  * One entry for the Edit page: the row + whether it can still be edited (Step 2 not done) + whether Step 1 is
- * undone (reopened → the page is "Fill form", its Submit = resubmitInwardForm).
+ * undone (reopened → the page is "Edit form", its Submit = resubmitInwardForm).
  */
 export async function loadInwardForEdit(id: string): Promise<{ e: InwardEntry; editable: boolean; reopened: boolean }> {
   const { e, flow } = await fresh(id);

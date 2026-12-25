@@ -16,7 +16,7 @@ import { Button } from '../components/ui';
 
 // Bhiwandi → Inward: New / Edit as a full page (2026-12-22), same look as Create Order.
 //   /bhiwandi/inward/new  ·  /bhiwandi/inward/<id>/edit (until Step 2 is done)
-// 2026-12-25: when Step 1 was undone (form reopened), the edit URL is the "Fill form" page — the same form with
+// 2026-12-25: when Step 1 was undone (form reopened), the edit URL is the "Edit form" page — the same form with
 // every saved value (files show as "Saved"); its Submit = resubmitInwardForm (same Inward No, Step 1 done again).
 // All rules, uploads, permissions and History Log lines live in src/lib/bhiwandiInwardFlow.ts.
 
@@ -67,7 +67,7 @@ export function BhiwandiInwardForm() {
 
   const [entry, setEntry] = useState<InwardEntry | null>(null);
   const [editable, setEditable] = useState(true);
-  /** Step 1 undone: this page is "Fill form" and Submit marks Step 1 done again. */
+  /** Step 1 undone: this page is "Edit form" and Submit marks Step 1 done again. */
   const [reopened, setReopened] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const [loading, setLoading] = useState(isEdit);
@@ -163,7 +163,7 @@ export function BhiwandiInwardForm() {
     }
   };
 
-  const title = isEdit && reopened ? <>Fill form · Inward <em className="italic text-red-mrt">{entry?.inward_no ?? ''}</em></>
+  const title = isEdit && reopened ? <>Edit form · Inward<em className="italic text-red-mrt">{entry?.inward_no ?? ''}</em></>
     : isEdit ? <>Edit Inward <em className="italic text-red-mrt">{entry?.inward_no ?? ''}</em></> : <>New <em className="italic text-red-mrt">Inward</em></>;
   const blocked = !canAdd ? INWARD_LOCKED_TIP
     : loadErr ? loadErr
