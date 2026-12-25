@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Check, FileText, Pause, Pencil, Play, Undo2, X } from 'lucide-react';
+import { Check, FileText, Pause, Pencil, Play, Plus, Undo2, X } from 'lucide-react';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  DOC_SENT_STEP, INWARD_FILES, MAX_LOT_LEN, VEHICLE_STEP, inwardDocDoneText, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, materialSummary, normLot, normVehicle, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
-  type InwardItem, type InwardStepView,
+  DOC_SENT_STEP, INWARD_FILES, MAX_LOT_LEN, VEHICLE_STEP, inwardDocDoneText, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, normVehicle, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
+  type InwardItem, type InwardStepView, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import { docStepError, type DocStepInput } from '../lib/bhiwandiDocFlow';
 import { DocStepForm, blankDocForm } from './BhiwandiDocDrawer';
@@ -18,6 +18,8 @@ import { Button } from './ui';
 // Steps come from INWARD_STEPS (src/lib/bhiwandiInwardFlow.ts).
 
 const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : NaN);
+let lotKeySeq = 0;
+const newLotKey = () => `lot${++lotKeySeq}`;
 const INPUT = 'w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] h-[34px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:h-11 max-md:text-[16px]';
 const LABEL = 'block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1';
 
@@ -54,8 +56,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   error: string;
   canDelete: boolean;
   onVehicle: (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) => Promise<boolean>;
-  /** Step 3: lot number by product seq + remark. */
-  onLots: (lots: Record<number, string>, remark: string) => Promise<boolean>;
+  /** Step 3: product + lot rows (one product may have several lots) + remark. */
+  onLots: (entries: LotEntryInput[], remark: string) => Promise<boolean>;
   /** Steps 4–5 (office / factory sample): Yes with the form, or No → on hold. */
   onSample: (stepNo: number, answer: 'yes' | 'no', o: { input?: DocStepInput; reason?: string }) => Promise<boolean>;
   /** Steps 6–8 (Documentation copies): the step's form → Done. */
@@ -70,7 +72,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
 }) {
   const { e, flow } = item;
   const [vehicle, setVehicle] = useState('');
-  const [lots, setLots] = useState<Record<number, string>>({});
+  /** Step 3 table: one row per product (seq order) to start; "+ Add lot" adds more. key = React key only. */
+  const lotStartRows = () => e.lines.map(l => ({ key: newLotKey(), lineId: l.id ?? '', lot: '' }));
+  const [lots, setLots] = useState<(LotEntryInput & { key: string })[]>(lotStartRows);
   const [lotRemark, setLotRemark] = useState('');
   const [lotTried, setLotTried] = useState(false);
   /** Steps 4–5: sent date (today at first), then sent through + its fields (the Documentation form). */
@@ -88,7 +92,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [noReason, setNoReason] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
-  useEffect(() => { setVehicle(''); setLots({}); setLotRemark(''); setLotTried(false); setSample(blankDocForm(1)); setDocForm(blankDocForm(docStepOf(flow.current))); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
+  useEffect(() => { setVehicle(''); setLots(lotStartRows()); setLotRemark(''); setLotTried(false); setSample(blankDocForm(1)); setDocForm(blankDocForm(docStepOf(flow.current))); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !confirmUndo && !confirmNo && !confirmDelete && !confirmHold) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -124,6 +128,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const doUndo = async () => { if (!undoStep) return; await onUndo(undoStep.def.no); setConfirmUndo(false); };
   const doDelete = async () => { if (await onDelete(deleteReason)) { setConfirmDelete(false); setDeleteReason(''); } };
   const needVehicle = !e.vehicle_number;
+  /** Product name in the Step 3 dropdown / done view — "(line N)" added only when two lines share a name. */
+  const productLabel = (l: { seq: number; material_name: string }) =>
+    e.lines.filter(x => x.material_name === l.material_name).length > 1 ? `${l.material_name} (line ${l.seq})` : l.material_name;
   const yes = async () => {
     setLocalErr('');
     const v = normVehicle(vehicle);
@@ -134,8 +141,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const saveLots = async () => {
     setLocalErr('');
     setLotTried(true);
-    if (e.lines.some(l => !normLot(lots[l.seq]))) { setLocalErr(e.lines.length > 1 ? 'Enter the lot number of every product.' : 'Enter the lot number.'); return; }
-    await onLots(lots, lotRemark);
+    const err = lotEntriesError(e.lines, lots);
+    if (err) { setLocalErr(err); return; }
+    await onLots(lots.map(({ lineId, lot }) => ({ lineId, lot })), lotRemark);
   };
   /** Where the current sample step sends it (Step 4 office / Step 5 factory) — the In hand names depend on it. */
   const goingTo = flow.current ? sampleToOfStep(flow.current) : null;
@@ -197,7 +205,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                       <tr key={l.seq} className="border-t border-g100 align-top">
                         <td className="px-2 py-1.5 font-mono text-g500">{l.seq}</td>
                         <td className="px-2 py-1.5 text-blk break-words">{l.material_name}
-                          {item.lots.get(l.seq) && <div className="font-mono text-[10.5px] text-g500 max-md:text-[12px]">Lot {item.lots.get(l.seq)}</div>}
+                          {!!item.lots.get(l.seq)?.length && <div className="font-mono text-[10.5px] text-g500 break-words max-md:text-[12px]">Lot {item.lots.get(l.seq)!.join(', ')}</div>}
                         </td>
                         <td className="px-2 py-1.5 text-right">{l.quantity}</td>
                         <td className="px-2 py-1.5">{l.packing}</td>
@@ -303,8 +311,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                     {s.state === 'done' && s.def.no === VEHICLE_STEP && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">Yes — vehicle arrived{item.vehicle ? ` (${item.vehicle})` : ''}</div>}
                     {s.state === 'done' && s.def.kind === 'lots' && (
                       <div className="text-[11.5px] text-blk mt-1 space-y-0.5 max-md:text-[12.5px]">
-                        {(s.row?.lot_numbers ?? []).map(l => (
-                          <div key={l.seq} className="break-words">{e.lines.length > 1 ? `${l.material_name}: ` : 'Lot no: '}<span className="font-mono font-semibold">{l.lot_no}</span></div>
+                        {/* Each product with its lot number(s) — old single-lot rows read the same way (lotsOf). */}
+                        {e.lines.filter(l => item.lots.get(l.seq)?.length).map(l => (
+                          <div key={l.seq} className="break-words">{productLabel(l)} — Lot <span className="font-mono font-semibold">{item.lots.get(l.seq)!.join(', ')}</span></div>
                         ))}
                         {s.row?.remark && <div className="text-g600 break-words whitespace-pre-wrap">Remark: {s.row.remark}</div>}
                       </div>
@@ -348,21 +357,39 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                     )}
                     {isNow && !onHoldNow && can && s.def.kind === 'lots' && (
                       <div className="mt-2 space-y-2">
-                        {e.lines.map(l => (
-                          <label key={l.seq} className="block">
-                            <span className={LABEL}>{e.warehouse} lot number <span className="text-red-mrt">*</span></span>
-                            {e.lines.length > 1 && <span className="block text-[11.5px] text-g700 mb-1 break-words max-md:text-[12.5px]">{l.seq}. {l.material_name} · {l.quantity} × {l.packing}</span>}
-                            <input type="text" value={lots[l.seq] ?? ''} disabled={off} maxLength={MAX_LOT_LEN} placeholder="Lot no." autoComplete="off" spellCheck={false}
-                              onChange={ev => { const v = ev.target.value; setLots(p => ({ ...p, [l.seq]: v })); setLocalErr(''); }}
-                              className={`${INPUT} font-mono uppercase placeholder:normal-case ${lotTried && !normLot(lots[l.seq]) ? 'border-red-mrt' : ''}`} />
-                          </label>
-                        ))}
+                        <div className="border border-g200 rounded-[4px] overflow-hidden">
+                          <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_32px] gap-2 px-2 py-1.5 bg-g100 font-mono text-[8.5px] font-bold uppercase tracking-[1px] text-g500 max-md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px]">
+                            <div>Product name <span className="text-red-mrt">*</span></div><div>{e.warehouse} lot number <span className="text-red-mrt">*</span></div><div />
+                          </div>
+                          {lots.map((r, i) => (
+                            <div key={r.key} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_32px] gap-2 px-2 py-1.5 border-t border-g100 items-center max-md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px]">
+                              <select value={r.lineId} disabled={off} aria-label={`Row ${i + 1} product`}
+                                onChange={ev => { const v = ev.target.value; setLots(p => p.map(x => x.key === r.key ? { ...x, lineId: v } : x)); setLocalErr(''); }}
+                                className={`${INPUT} px-[6px] ${lotTried && !r.lineId ? 'border-red-mrt' : ''}`}>
+                                <option value="">Choose…</option>
+                                {e.lines.map(l => <option key={l.seq} value={l.id ?? ''}>{productLabel(l)}</option>)}
+                              </select>
+                              <input type="text" value={r.lot} disabled={off} maxLength={MAX_LOT_LEN} placeholder="Lot no." autoComplete="off" spellCheck={false} aria-label={`Row ${i + 1} lot number`}
+                                onChange={ev => { const v = ev.target.value; setLots(p => p.map(x => x.key === r.key ? { ...x, lot: v } : x)); setLocalErr(''); }}
+                                className={`${INPUT} font-mono uppercase placeholder:normal-case ${lotTried && !normLot(r.lot) ? 'border-red-mrt' : ''}`} />
+                              <button type="button" disabled={off || lots.length === 1} title={lots.length === 1 ? 'At least one row' : 'Remove this row'} aria-label={`Remove row ${i + 1}`}
+                                onClick={() => { setLots(p => p.filter(x => x.key !== r.key)); setLocalErr(''); }}
+                                className="h-[30px] w-[30px] inline-flex items-center justify-center rounded-[4px] text-g400 hover:text-red-mrt hover:bg-red-lt disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-g400 max-md:h-10 max-md:w-10">
+                                <X size={14} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                        <button type="button" disabled={off} onClick={() => { setLots(p => [...p, { key: newLotKey(), lineId: e.lines.length === 1 ? e.lines[0].id ?? '' : '', lot: '' }]); setLocalErr(''); }}
+                          className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-g700 border border-g300 rounded-[4px] px-2.5 py-[4px] hover:bg-g100 disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
+                          <Plus size={12} /> Add lot
+                        </button>
                         <label className="block">
                           <span className={LABEL}>Remark</span>
                           <textarea value={lotRemark} disabled={off} rows={2} maxLength={500} onChange={ev => setLotRemark(ev.target.value)}
                             className={`${INPUT} h-auto py-[7px] resize-none max-md:h-auto`} />
                         </label>
-                        <button type="button" disabled={off} onClick={() => void saveLots()} className={`${btn} w-full bg-blk text-white hover:bg-dark`}>Save lot number{e.lines.length > 1 ? 's' : ''}</button>
+                        <button type="button" disabled={off} onClick={() => void saveLots()} className={`${btn} w-full bg-blk text-white hover:bg-dark`}>Save lot numbers</button>
                         {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
                       </div>
                     )}

@@ -7,7 +7,7 @@ import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow'
 import {
   INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardDocStep, completeLotStep,
   deleteInward, holdInward, inwardFileUrl, inwardStepDef, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
-  type InwardEntry, type InwardItem, type InwardStepRow,
+  type InwardEntry, type InwardItem, type InwardStepRow, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import type { DocStepInput } from '../lib/bhiwandiDocFlow';
 import type { TeamMember } from '../lib/types';
@@ -63,7 +63,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
   const pickPill = (p: Pill) => { setPill(p); setTile(null); };
   const pickTile = (k: TileKey | null) => { setTile(k === 'done' ? null : k); setPill(k === 'done' ? 'done' : 'all'); };
   const q = normalizeSearchText(search.trim());
-  const hit = (it: InwardItem) => !q || [it.e.inward_no, it.e.party_name, ...it.e.lines.map(l => l.material_name), it.e.invoice_no, it.vehicle, ...it.lots.values()]
+  const hit = (it: InwardItem) => !q || [it.e.inward_no, it.e.party_name, ...it.e.lines.map(l => l.material_name), it.e.invoice_no, it.vehicle, ...[...it.lots.values()].flat()]
     .some(v => normalizeSearchText(v || '').includes(q));
   const searchHit = items.filter(hit);
   // Warehouse pill counts = entries of that warehouse in the current status pill.
@@ -99,8 +99,8 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
   };
   const onVehicle = (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) =>
     run(async () => { if (openItem) await answerVehicleStep(openItem.e.id, answer, { by, ...o }); });
-  const onLots = (lots: Record<number, string>, remark: string) =>
-    run(async () => { if (openItem) await completeLotStep(openItem.e.id, lots, remark, by); });
+  const onLots = (entries: LotEntryInput[], remark: string) =>
+    run(async () => { if (openItem) await completeLotStep(openItem.e.id, entries, remark, by); });
   const onSample = (stepNo: number, answer: 'yes' | 'no', o: { input?: DocStepInput; reason?: string }) =>
     run(async () => { if (openItem) await answerSampleStep(openItem.e.id, stepNo, answer, { by, ...o }); });
   const onDocStep = (stepNo: number, input: DocStepInput) =>

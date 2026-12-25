@@ -1,5 +1,5 @@
 // Bhiwandi → "Inward" tab (2026-12-22): goods coming INTO the Bhiwandi godown.
-// An entry is made on screen ("+ New Inward" → IN-0001 …), then 5 steps (Step 1 = the form itself).
+// An entry is made on screen ("+ New Inward" → IN-0001 …), then 8 steps (Step 1 = the form itself).
 // Tables bhiwandi_inward + bhiwandi_inward_steps (supabase/migrations/20261222120000_bhiwandi_inward.sql).
 // Standalone: never touches stock_movements, godown_steps or bhiwandi_doc_steps.
 //
@@ -11,9 +11,11 @@
 // bhiwandi_inward_steps, its time and person are the entry's created_at / created_by. Never undone.
 // Step 2 "Vehicle arrived at warehouse?" Yes → done, on to Step 3 (vehicle no. required here if the
 // entry has none). No → the entry goes ON HOLD at Step 2 (reason optional); Resume → asks again.
-// Step 3 "Enter warehouse lot number" (2026-12-23, user): one lot number per product line (all required)
-// + an optional remark → bhiwandi_inward_steps.lot_numbers / remark (migration 20261223113000; the DB
-// checks that every product has one). Only recorded here: Stock Summary / Stock Movements are not touched.
+// Step 3 "Enter warehouse lot number" (2026-12-23, user): lot numbers + an optional remark →
+// bhiwandi_inward_steps.lot_numbers / remark (migration 20261223113000; the DB checks that every product
+// line has one, by seq). 2026-12-25 (user): a table of product + lot rows ("+ Add lot"), so one product can
+// have several lots — every product needs ≥ 1, no lot twice for the same product (lotEntriesError); entries
+// carry line_id + seq (InwardLot). Only recorded here: Stock Summary / Stock Movements are not touched.
 // 2026-12-25 (user): BOTH samples are required, one step each —
 // Step 4 "Sample sent to office" and Step 5 "Sample sent to factory". Each asks the sent date + "sent through"
 // (Courier / Porter / In hand / Other — the same form, rules and columns as Documentation (Outward) Step 1 date +
@@ -223,8 +225,12 @@ export interface InwardEntry {
   deleted_by: string | null;
   deleted_reason: string | null;
 }
-/** Step 3: the warehouse lot number of one product (seq = bhiwandi_inward_lines.seq). */
-export interface InwardLot { seq: number; material_name: string; lot_no: string }
+/**
+ * Step 3: one lot of one product. 2026-12-25 (user): a product can have several lots (one entry each);
+ * line_id = bhiwandi_inward_lines.id. seq (the line's seq) is still saved too: the DB check
+ * (bhiwandi_inward_steps_guard) matches every product line by seq, and rows saved before then have only seq.
+ */
+export interface InwardLot { line_id?: string; seq: number; material_name: string; lot_no: string }
 /** Steps 4–5 "sent through" columns — the same names as bhiwandi_doc_steps. */
 type SentThrough = Pick<DocStepRow, 'medium' | 'courier_name' | 'docket_no' | 'vehicle_number' | 'porter_name' | 'other_details' | 'hand_person'>;
 export interface InwardStepRow {
@@ -368,12 +374,51 @@ export const lastInwardUndoStep = (flow: InwardFlow) => [...flow.steps].reverse(
 export const vehicleOf = (e: InwardEntry, rows: InwardStepRow[]) =>
   e.vehicle_number || rows.find(r => r.step_no === VEHICLE_STEP && r.status === 'done')?.vehicle_number || '';
 
-/** Lot number by product seq, from a done Step 3 (empty before that). */
-export const lotsOf = (rows: InwardStepRow[]): Map<number, string> =>
-  new Map((rows.find(r => r.step_no === LOT_STEP && r.status === 'done')?.lot_numbers ?? []).map(l => [Number(l.seq), l.lot_no]));
+/**
+ * Lot numbers by product seq, from a done Step 3 (empty before that), in the order entered.
+ * An entry finds its line by line_id, else (rows saved before 2026-12-25) by seq.
+ */
+export function lotsOf(rows: InwardStepRow[], lines: Pick<InwardLine, 'id' | 'seq'>[] = []): Map<number, string[]> {
+  const seqOfId = new Map(lines.filter(l => l.id).map(l => [l.id!, Number(l.seq)]));
+  const out = new Map<number, string[]>();
+  for (const l of rows.find(r => r.step_no === LOT_STEP && r.status === 'done')?.lot_numbers ?? []) {
+    const seq = (l.line_id && seqOfId.get(l.line_id)) ?? Number(l.seq);
+    if (l.lot_no) out.set(seq, [...(out.get(seq) || []), l.lot_no]);
+  }
+  return out;
+}
 /** Lot number as saved: trimmed, single spaces, capitals. */
 export const normLot = (v?: string | null) => (v || '').trim().replace(/\s+/g, ' ').toUpperCase();
 export const MAX_LOT_LEN = 40;
+
+/** One row of the Step 3 table: which product (line id) + its lot number. */
+export interface LotEntryInput { lineId: string; lot: string }
+/**
+ * Step 3's rules ('' = fine): every row has a product of this inward and a lot number; every product has at
+ * least one lot; the same lot can't be entered twice for the same product; at most MAX_LOT_LEN characters.
+ */
+export function lotEntriesError(lines: Pick<InwardLine, 'id' | 'seq' | 'material_name'>[], entries: LotEntryInput[]): string {
+  if (!entries.length) return 'Add a lot number.';
+  const byId = new Map(lines.map(l => [l.id, l]));
+  const seen = new Set<string>();
+  for (let i = 0; i < entries.length; i++) {
+    const row = entries.length > 1 ? `Row ${i + 1}: ` : '';
+    const line = entries[i].lineId ? byId.get(entries[i].lineId) : undefined;
+    if (!entries[i].lineId) return `${row}choose the product.`;
+    if (!line) return `${row}that product is not on this inward any more — close and open it again.`;
+    const lot = normLot(entries[i].lot);
+    if (!lot) return `${row}enter the lot number.`;
+    if (lot.length > MAX_LOT_LEN) return `${row}a lot number can have at most ${MAX_LOT_LEN} characters.`;
+    const k = `${line.id}|${lot}`;
+    if (seen.has(k)) return `Lot ${lot} is entered twice for ${line.material_name}.`;
+    seen.add(k);
+  }
+  const missing = lines.find(l => !entries.some(x => x.lineId === l.id));
+  if (missing) return `Enter a lot number for ${missing.material_name}.`;
+  return '';
+}
+/** "Alpha Pinene = 2600101, Gum Rosin = 2600102" (History Log). */
+const lotsLogText = (list: InwardLot[]) => list.map(l => `${l.material_name} = ${l.lot_no}`).join(', ');
 
 export interface InwardItem {
   e: InwardEntry;
@@ -381,8 +426,8 @@ export interface InwardItem {
   flow: InwardFlow;
   time: TimeState;
   vehicle: string;
-  /** Step 3 lot numbers, by product seq. */
-  lots: Map<number, string>;
+  /** Step 3 lot numbers, by product seq (one product can have several). */
+  lots: Map<number, string[]>;
   /** Past (resumed) holds, by step, oldest first — from hold_history. */
   holds: (HoldEntry & { step: number })[];
   /** Edit allowed: Step 2 (vehicle arrived) not done yet. */
@@ -396,7 +441,7 @@ export function buildInwardItems(entries: InwardEntry[], steps: InwardStepRow[],
     const flow = deriveInwardFlow(e, rows);
     const holds = rows.flatMap(r => (r.hold_history ?? []).map(h => ({ ...h, step: r.step_no })))
       .sort((a, b) => Date.parse(a.hold_at || '') - Date.parse(b.hold_at || ''));
-    return { e, rows, flow, time: inwardTimeState(flow, now), vehicle: vehicleOf(e, rows), lots: lotsOf(rows), holds, editable: isEditable(flow) };
+    return { e, rows, flow, time: inwardTimeState(flow, now), vehicle: vehicleOf(e, rows), lots: lotsOf(rows, e.lines), holds, editable: isEditable(flow) };
   });
 }
 
@@ -640,23 +685,28 @@ export async function answerVehicleStep(id: string, answer: 'yes' | 'no', opts: 
     { on_hold: false }, { on_hold: true, step: VEHICLE_STEP, ...(reason ? { reason } : {}) });
 }
 
-/** Step 3: a lot number for every product (by seq) + optional remark → done. */
-export async function completeLotStep(id: string, lots: Record<number, string>, remark: string, by: string) {
+/**
+ * Step 3: lot numbers — one or more per product (rules: lotEntriesError) + optional remark → done.
+ * Saved in product (seq) order, a product's lots in the order entered.
+ */
+export async function completeLotStep(id: string, entries: LotEntryInput[], remark: string, by: string) {
   if (!canActInwardStep(by, LOT_STEP)) throw new Error(INWARD_LOCKED_TIP);
   const { e, flow } = await fresh(id);
   if (flow.state === 'hold') throw new Error(`Inward ${e.inward_no} is on hold — press Resume first.`);
   if (flow.current !== LOT_STEP) throw new Error(STALE_MSG);
-  const list: InwardLot[] = e.lines.map(l => ({ seq: l.seq, material_name: l.material_name, lot_no: normLot(lots[l.seq]) }));
-  const missing = list.find(l => !l.lot_no);
-  if (missing) throw new Error(list.length > 1 ? `Enter the lot number of ${missing.material_name}.` : 'Enter the lot number.');
-  if (list.some(l => l.lot_no.length > MAX_LOT_LEN)) throw new Error(`A lot number can have at most ${MAX_LOT_LEN} characters.`);
+  const err = lotEntriesError(e.lines, entries);
+  if (err) throw new Error(err);
+  const byId = new Map(e.lines.map(l => [l.id, l]));
+  const list: InwardLot[] = entries
+    .map(x => { const l = byId.get(x.lineId)!; return { line_id: l.id!, seq: Number(l.seq), material_name: l.material_name, lot_no: normLot(x.lot) }; })
+    .sort((a, b) => a.seq - b.seq);
   const note = remark.trim() || null;
   const { error } = await supabase.from('bhiwandi_inward_steps').upsert({
     inward_id: id, step_no: LOT_STEP, status: 'done', done_at: new Date().toISOString(), done_by: by, lot_numbers: list, remark: note,
   }, { onConflict: 'inward_id,step_no' });
   if (error) throw new Error(error.message);
-  const text = list.length > 1 ? list.map(l => `${l.material_name}: ${l.lot_no}`).join('; ') : list[0].lot_no;
-  void log(e.inward_no, `Inward ${e.inward_no} — Step ${LOT_STEP} lot number entered (${text}) by ${shortActor(by)}`, 'update',
+  const text = lotsLogText(list);
+  void log(e.inward_no, `Inward ${e.inward_no} — Step ${LOT_STEP} lot numbers: ${text} by ${shortActor(by)}`, 'update',
     { [`inward_step_${LOT_STEP}`]: 'pending' }, { [`inward_step_${LOT_STEP}`]: 'done', lot_no: text, ...(note ? { remark: note } : {}) });
 }
 
@@ -800,7 +850,7 @@ export async function undoLastInwardStep(id: string, expectedStep: number, by: s
   await supabase.from('bhiwandi_inward_steps').update({ paused_min: 0, paused_at: null }).eq('inward_id', id).gt('step_no', target.def.no).gt('paused_min', 0);
   void log(e.inward_no, `Inward ${e.inward_no} — Undo Step ${target.def.no} ${target.def.title} back to pending by ${shortActor(by)}`, 'update',
     { [`inward_step_${target.def.no}`]: 'done', ...(target.row.vehicle_number ? { vehicle_number: target.row.vehicle_number } : {}),
-      ...(target.row.lot_numbers?.length ? { lot_no: target.row.lot_numbers.map(l => l.lot_no).join('; ') } : {}),
+      ...(target.row.lot_numbers?.length ? { lot_no: lotsLogText(target.row.lot_numbers) } : {}),
       ...(target.def.kind === 'sample' ? { sent_to: sampleToOfStep(target.def.no) } : {}),
       ...(target.row.sent_date ? { sent_date: target.row.sent_date } : {}), ...(target.row.medium ? { sent_through: sentThroughText(target.row) } : {}),
       ...(target.row.received_by ? { received_by: target.row.received_by, received_date: target.row.received_date } : {}) },
