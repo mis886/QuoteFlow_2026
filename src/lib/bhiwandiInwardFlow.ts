@@ -28,7 +28,7 @@
 // itself (4 = office, 5 = factory; sampleToOfStep); only the In hand names differ (handPersonsFor).
 // (Before 2026-12-25: Step 4 asked Office/Factory, Step 5 was "Sent through".)
 // Steps 6–8 (2026-12-25, user) = Documentation (Outward) Steps 1–3, copied exactly (kind 'doc', docStep):
-// 6 "Document hard copy sent to office" (Inward-only title, Documentation says "LR hard copy sent to office"; sent date), 7 "Sent through" (Inward-only title, Documentation says "LR sent through"; medium + its fields), 8 "Documents original received"
+// 6 "Document hard copy sent to office" (Inward-only title, Documentation says "LR hard copy sent to office"; sent date), 7 "Document sent through" (Inward-only title, Documentation says "LR sent through"; medium + its fields), 8 "Documents original received"
 // (Inward-only title, Documentation says "LR original received"; received by + date, not before Step 6's sent date). Their titles, actors, TATs, rules and form come from
 // DOC_STEPS / docStepError / stepData / DocStepForm; hold = a separate "Put on hold" (reason required) and
 // Resume, by DOC_HOLD_ACTORS (canHoldDoc). Step 8 columns: migration 20261225150000. The inward is Done
@@ -93,9 +93,11 @@ const fromDoc = (no: InwardStepNo, n: DocStepNo, short: string, fields: InwardFi
 };
 /** 2026-12-25 (user): Inward-only step names, lower-case for running text (hold banner, "done by" note, History Log).
  *  Step 6 = "Document hard copy sent to office" (Documentation Step 1 stays "Hard copy sent to office"),
+ *  Step 7 = "Document sent through" (Documentation Step 2 stays "LR sent through"),
  *  Step 8 = "Documents original received" (Documentation Step 3 stays "LR original received"). */
 export const INWARD_DOC_STEP_TEXT: Partial<Record<number, string>> = {
   6: 'document hard copy sent to office',
+  7: 'document sent through',
   8: 'documents original received',
 };
 /** Step 1 = the inward form itself (done on create; undo reopens it, re-submit does it again). */
@@ -118,7 +120,7 @@ export const INWARD_STEPS: InwardStepDef[] = [
   { no: 5, title: 'Sample sent to factory', short: 'Sample to factory', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample not sent to factory', fields: ['sent_to', 'sent_date', 'medium'] },
   // = Documentation Steps 1–3 (godown: bhiwandi@ / office: mum@, + admins; TAT 24h / 24h / 48h).
   fromDoc(6, 1, 'Doc hard copy sent', ['sent_date'], 'Document hard copy sent to office'),
-  fromDoc(7, 2, 'Sent through', ['medium'], 'Sent through'),
+  fromDoc(7, 2, 'Doc sent through', ['medium'], 'Document sent through'),
   fromDoc(8, 3, 'Docs received', ['received_by', 'received_date'], 'Documents original received'),
 ];
 /** The Documentation-copy steps: Step 6 = Documentation Step 1, 7 = 2, 8 = 3. */
@@ -815,14 +817,14 @@ export async function answerSampleStep(id: string, stepNo: number, answer: 'yes'
 /** History Log wording of a done Steps 6–8 (Documentation's wording). */
 function docLogText(docStep: DocStepNo, r: Partial<DocStepRow>): string {
   if (docStep === 1) return `${INWARD_DOC_STEP_TEXT[6]} on ${fmtDocDate(r.sent_date)}`;
-  if (docStep === 2) return `sent through ${sentThroughText(r as SentThrough) || mediumLabel(r.medium)}`;
+  if (docStep === 2) return `${INWARD_DOC_STEP_TEXT[7]} ${sentThroughText(r as SentThrough) || mediumLabel(r.medium)}`;
   return `${INWARD_DOC_STEP_TEXT[8]} by ${r.received_by} on ${fmtDocDate(r.received_date)}`;
 }
 /** A done Steps 6–8 in the drawer — the same text as the Documentation drawer. */
 export function inwardDocDoneText(docStep: DocStepNo, r?: Partial<InwardStepRow> | null): string {
   if (!r) return '';
   if (docStep === 1) return r.sent_date ? `Document hard copy sent to office on ${fmtDocDate(r.sent_date, true)}` : '';
-  if (docStep === 2) return sentThroughText(r as SentThrough);
+  if (docStep === 2) { const t = sentThroughText(r as SentThrough); return t ? `Document sent through ${t}` : ''; }
   return r.received_by ? `Documents original received by ${r.received_by} on ${fmtDocDate(r.received_date, true)}` : '';
 }
 /** The History Log before/after fields of Steps 6–8 (only filled ones). */
