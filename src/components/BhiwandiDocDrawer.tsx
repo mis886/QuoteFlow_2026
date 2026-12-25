@@ -51,10 +51,12 @@ export const blankDocForm = (stepNo: number | null): DocStepInput =>
  * Step 1: sent date · Step 2: medium + its fields · Step 3: received by + received date
  * (minDate = Step 1's sent date).
  */
-export function DocStepForm({ stepNo, value, onChange, disabled, minDate, handPersons = DOC_HAND_PERSONS }: {
+export function DocStepForm({ stepNo, value, onChange, disabled, minDate, handPersons = DOC_HAND_PERSONS, mediumLabel = 'Medium' }: {
   stepNo: number; value: DocStepInput; onChange: (v: DocStepInput) => void; disabled?: boolean; minDate?: string | null;
   /** Step 2 In hand names; an empty list = type the name (Inward, sample to the factory). */
   handPersons?: string[];
+  /** Step 2 medium label (Inward sample steps: "Sent through"). */
+  mediumLabel?: string;
 }) {
   const set = (p: Partial<DocStepInput>) => onChange({ ...value, ...p });
   const today = todayIST();
@@ -71,7 +73,7 @@ export function DocStepForm({ stepNo, value, onChange, disabled, minDate, handPe
     return (
       <div className="space-y-2">
         <label className="block">
-          <span className={LABEL}>Medium <Req /></span>
+          <span className={LABEL}>{mediumLabel} <Req /></span>
           <select value={value.medium || ''} disabled={disabled} onChange={e => onChange({ medium: (e.target.value || undefined) as DocMedium | undefined })}
             className={`${INPUT} max-w-[220px] max-md:max-w-none`}>
             <option value="">Choose…</option>

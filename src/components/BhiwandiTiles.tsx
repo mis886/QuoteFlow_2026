@@ -1,20 +1,24 @@
-import { BHIWANDI_STEPS, type BhiwandiStepDef, showNo, stepLabel } from '../lib/bhiwandiFlow';
+import { BHIWANDI_STEPS, type BhiwandiStepDef, stepLabel } from '../lib/bhiwandiFlow';
 
-// Bhiwandi step tiles (same look as the Dispatch Board tiles): Steps 1–9 +
+// Bhiwandi step tiles (same look as the Dispatch Board tiles): one tile per step +
 // Done with counts. Click = show only that step, click again = clear.
+// Used by Outward, Documentation and Inward — each flow numbers its own tiles (labelOf).
 
 export type TileKey = number | 'done';
 export interface TileCount { count: number; late: number }
 
-export function BhiwandiTiles({ counts, selected, onSelect, steps = BHIWANDI_STEPS }: {
+export function BhiwandiTiles({ counts, selected, onSelect, steps = BHIWANDI_STEPS, labelOf = stepLabel }: {
   counts: Map<TileKey, TileCount>;
   /** Steps to show as tiles (Self Pickup tab leaves out Step 9). */
   steps?: BhiwandiStepDef[];
+  /** A step's tile label ("S05") from its `no`. Default: the step's own number (Documentation, Inward).
+   *  Outward passes its showNo(), because there the saved number ≠ the number people see. */
+  labelOf?: (no: number) => string;
   selected: TileKey | null;
   onSelect: (key: TileKey | null) => void;
 }) {
   const tiles: { key: TileKey; top: string; title: string }[] = [
-    ...steps.map(s => ({ key: s.no as TileKey, top: stepLabel(showNo(s.no)), title: s.short })),
+    ...steps.map(s => ({ key: s.no as TileKey, top: labelOf(s.no), title: s.short })),
     { key: 'done', top: 'DONE', title: `Last 30 days` },
   ];
   return (

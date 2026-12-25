@@ -5,9 +5,9 @@ import { normalizeSearchText } from '../lib/utils';
 import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
-  INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeLotStep, completeThroughStep,
-  deleteInward, inwardFileUrl, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
-  type InwardEntry, type InwardItem, type InwardStepRow, type SampleTo,
+  INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeLotStep,
+  deleteInward, inwardFileUrl, inwardStepDef, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
+  type InwardEntry, type InwardItem, type InwardStepRow,
 } from '../lib/bhiwandiInwardFlow';
 import type { DocStepInput } from '../lib/bhiwandiDocFlow';
 import type { TeamMember } from '../lib/types';
@@ -101,9 +101,8 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
     run(async () => { if (openItem) await answerVehicleStep(openItem.e.id, answer, { by, ...o }); });
   const onLots = (lots: Record<number, string>, remark: string) =>
     run(async () => { if (openItem) await completeLotStep(openItem.e.id, lots, remark, by); });
-  const onSample = (answer: 'yes' | 'no', o: { sentTo?: SampleTo; sentDate?: string; reason?: string }) =>
-    run(async () => { if (openItem) await answerSampleStep(openItem.e.id, answer, { by, ...o }); });
-  const onThrough = (input: DocStepInput) => run(async () => { if (openItem) await completeThroughStep(openItem.e.id, input, by); });
+  const onSample = (stepNo: number, answer: 'yes' | 'no', o: { input?: DocStepInput; reason?: string }) =>
+    run(async () => { if (openItem) await answerSampleStep(openItem.e.id, stepNo, answer, { by, ...o }); });
   const onResume = () => run(async () => { if (openItem) await resumeInward(openItem.e.id, by); });
   const onUndo = (stepNo: number) => run(async () => { if (openItem) await undoLastInwardStep(openItem.e.id, stepNo, by); });
   const onDelete = async (reason: string) => {
@@ -177,7 +176,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
               {shown.map(it => {
                 const { e, flow } = it;
                 const tq = totalQtyText(e.lines);
-                const cur = flow.state === 'done' ? { top: 'DONE', title: 'Inward done' } : { top: stepLabel(flow.current!), title: INWARD_STEPS[flow.current! - 1].title };
+                const cur = flow.state === 'done' ? { top: 'DONE', title: 'Inward done' } : { top: stepLabel(flow.current!), title: inwardStepDef(flow.current!).title };
                 const open = () => { setOpenId(e.id); setActionError(''); };
                 return (
                   <div key={e.id} role="button" tabIndex={0} onClick={open}
@@ -221,7 +220,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
 
       {openItem && (
         <BhiwandiInwardDrawer item={openItem} now={now} roster={roster} email={email} busy={busy} error={actionError}
-          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onLots={onLots} onSample={onSample} onThrough={onThrough} onResume={onResume} onUndo={onUndo}
+          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onLots={onLots} onSample={onSample} onResume={onResume} onUndo={onUndo}
           onDelete={onDelete} onEdit={() => openEdit(openItem.e)} onClose={closeDrawer} />
       )}
     </>

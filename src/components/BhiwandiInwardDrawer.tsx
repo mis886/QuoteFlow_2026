@@ -4,10 +4,10 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  INWARD_FILES, INWARD_LOCKED_TIP, MAX_LOT_LEN, SAMPLE_STEP, SAMPLE_TO, SAMPLE_TO_MSG, THROUGH_STEP, VEHICLE_STEP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, materialSummary, normLot, normVehicle, sampleToOf, totalBarrels, totalQtyText,
-  type InwardItem, type InwardStepView, type SampleTo,
+  INWARD_FILES, INWARD_LOCKED_TIP, MAX_LOT_LEN, VEHICLE_STEP, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, materialSummary, normLot, normVehicle, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
+  type InwardItem, type InwardStepView,
 } from '../lib/bhiwandiInwardFlow';
-import { docStepError, sentThroughText, type DocStepInput } from '../lib/bhiwandiDocFlow';
+import type { DocStepInput } from '../lib/bhiwandiDocFlow';
 import { DocStepForm, blankDocForm } from './BhiwandiDocDrawer';
 import { BhiwandiTimeBar, WhoLine, fmtWhen } from './BhiwandiList';
 import { whoName } from '../lib/bhiwandiWho';
@@ -45,7 +45,7 @@ const Field = ({ label, children, wide }: { label: string; children: ReactNode; 
   </div>
 );
 
-export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onVehicle, onLots, onSample, onThrough, onResume, onUndo, onDelete, onEdit, onClose }: {
+export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onVehicle, onLots, onSample, onResume, onUndo, onDelete, onEdit, onClose }: {
   item: InwardItem;
   now: number;
   roster: TeamMember[];
@@ -56,8 +56,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   onVehicle: (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) => Promise<boolean>;
   /** Step 3: lot number by product seq + remark. */
   onLots: (lots: Record<number, string>, remark: string) => Promise<boolean>;
-  onSample: (answer: 'yes' | 'no', o: { sentTo?: SampleTo; sentDate?: string; reason?: string }) => Promise<boolean>;
-  onThrough: (input: DocStepInput) => Promise<boolean>;
+  /** Steps 4–5 (office / factory sample): Yes with the form, or No → on hold. */
+  onSample: (stepNo: number, answer: 'yes' | 'no', o: { input?: DocStepInput; reason?: string }) => Promise<boolean>;
   onResume: () => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
   onDelete: (reason: string) => Promise<boolean>;
@@ -69,10 +69,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [lots, setLots] = useState<Record<number, string>>({});
   const [lotRemark, setLotRemark] = useState('');
   const [lotTried, setLotTried] = useState(false);
-  /** Steps 4–5: sent date, then medium + its fields (the Documentation form). */
+  /** Steps 4–5: sent date (today at first), then sent through + its fields (the Documentation form). */
   const [sample, setSample] = useState<DocStepInput>(() => blankDocForm(1));
-  /** Step 4: Office / Factory — nothing chosen at first. */
-  const [sentTo, setSentTo] = useState<SampleTo | ''>('');
   const [localErr, setLocalErr] = useState('');
   const [footerMsg, setFooterMsg] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
@@ -80,7 +78,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [noReason, setNoReason] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
-  useEffect(() => { setVehicle(''); setLots({}); setLotRemark(''); setLotTried(false); setSample(blankDocForm(flow.current === THROUGH_STEP ? 2 : 1)); setSentTo(''); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
+  useEffect(() => { setVehicle(''); setLots({}); setLotRemark(''); setLotTried(false); setSample(blankDocForm(1)); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !confirmUndo && !confirmNo && !confirmDelete) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -114,21 +112,20 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
     if (e.lines.some(l => !normLot(lots[l.seq]))) { setLocalErr(e.lines.length > 1 ? 'Enter the lot number of every product.' : 'Enter the lot number.'); return; }
     await onLots(lots, lotRemark);
   };
+  /** Where the current sample step sends it (Step 4 office / Step 5 factory) — the In hand names depend on it. */
+  const goingTo = flow.current ? sampleToOfStep(flow.current) : null;
   const sampleYes = async () => {
-    const err = !sentTo ? SAMPLE_TO_MSG : docStepError(1, sample);
+    if (!goingTo || !flow.current) return;
+    const err = sampleStepError(goingTo, sample);
     setLocalErr(err);
-    if (!err && sentTo) await onSample('yes', { sentTo, sentDate: sample.sentDate });
+    if (!err) await onSample(flow.current, 'yes', { input: sample });
   };
-  /** Where Step 4 sent the sample: Step 5's In hand names depend on it. */
-  const goingTo = sampleToOf(flow.steps.find(s => s.def.no === SAMPLE_STEP)?.row);
-  const saveThrough = async () => {
-    const err = docStepError(2, sample, null, handPersonsFor(goingTo));
-    setLocalErr(err);
-    if (!err) await onThrough(sample);
-  };
-  /** The current step's "No" (Step 2 vehicle / Step 4 sample) → on hold. */
+  /** The current step's "No" (Step 2 vehicle / Step 4–5 sample) → on hold. */
   const noStep = flow.current ? inwardStepDef(flow.current) : null;
-  const doNo = async () => { if (await (noStep?.kind === 'sample' ? onSample : onVehicle)('no', { reason: noReason })) { setConfirmNo(false); setNoReason(''); } };
+  const doNo = async () => {
+    const ok = noStep?.kind === 'sample' ? await onSample(noStep.no, 'no', { reason: noReason }) : await onVehicle('no', { reason: noReason });
+    if (ok) { setConfirmNo(false); setNoReason(''); }
+  };
 
   const btn = 'text-[12.5px] font-semibold rounded-[5px] px-3 py-[9px] transition-colors disabled:opacity-50 max-md:py-[13px] max-md:text-[14px]';
 
@@ -287,8 +284,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                         {s.row?.remark && <div className="text-g600 break-words whitespace-pre-wrap">Remark: {s.row.remark}</div>}
                       </div>
                     )}
-                    {s.state === 'done' && s.def.kind === 'sample' && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">Yes — sent to {sampleToOf(s.row)} on {fmtInwardDate(s.row?.sent_date)}</div>}
-                    {s.state === 'done' && s.def.kind === 'through' && s.row && <div className="text-[11.5px] text-blk font-medium mt-1 break-words max-md:text-[12.5px]">{sentThroughText(s.row)}</div>}
+                    {s.state === 'done' && s.def.kind === 'sample' && s.row && <div className="text-[11.5px] text-blk font-medium mt-1 break-words max-md:text-[12.5px]">Yes — sent {sampleDoneText(s.row)}</div>}
                     {item.holds.filter(h => h.step === s.def.no).map((h, i) => (
                       <div key={`${h.hold_at}${i}`}>
                         <WhoLine word="No — on hold" who={whoName(h.hold_by, roster)} at={h.hold_at} reason={h.reason} tone="warn" />
@@ -335,30 +331,16 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                         {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
                       </div>
                     )}
-                    {isNow && !onHoldNow && can && s.def.kind === 'sample' && (
+                    {isNow && !onHoldNow && can && s.def.kind === 'sample' && goingTo && (
                       <div className="mt-2 space-y-2">
-                        <div>
-                          <span className={LABEL}>Sent to <span className="text-red-mrt">*</span></span>
-                          <div className="flex gap-2">
-                            {SAMPLE_TO.map(t => (
-                              <button key={t.key} type="button" disabled={off} aria-pressed={sentTo === t.key} onClick={() => { setSentTo(t.key); setLocalErr(''); }}
-                                className={`${btn} flex-1 border ${sentTo === t.key ? 'border-red-mrt bg-red-lt text-red-mrt' : 'border-g300 text-g600 hover:border-g400'}`}>{t.label}</button>
-                            ))}
-                          </div>
-                        </div>
                         <DocStepForm stepNo={1} value={sample} onChange={v => { setSample(v); setLocalErr(''); }} disabled={off} />
+                        {/* The medium picker replaces the whole value — keep the sent date. */}
+                        <DocStepForm stepNo={2} mediumLabel="Sent through" handPersons={handPersonsFor(goingTo)} value={sample}
+                          onChange={v => { setSample({ ...v, sentDate: sample.sentDate }); setLocalErr(''); }} disabled={off} />
                         <div className="flex gap-2">
                           <button type="button" disabled={off} onClick={() => void sampleYes()} className={`${btn} flex-1 bg-blk text-white hover:bg-dark`}>Yes — sent</button>
                           <button type="button" disabled={off} onClick={() => { setNoReason(''); setConfirmNo(true); }} className={`${btn} flex-1 border border-[#E9730C]/60 text-[#B45309] hover:bg-[#FFF4E5]`}>No — put on hold</button>
                         </div>
-                        {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
-                      </div>
-                    )}
-                    {isNow && !onHoldNow && can && s.def.kind === 'through' && (
-                      <div className="mt-2 space-y-2">
-                        <div className="text-[11.5px] text-g600 max-md:text-[12.5px]">Sample going to: <span className="font-semibold text-blk capitalize">{goingTo}</span></div>
-                        <DocStepForm stepNo={2} handPersons={handPersonsFor(goingTo)} value={sample} onChange={v => { setSample(v); setLocalErr(''); }} disabled={off} />
-                        <button type="button" disabled={off} onClick={() => void saveThrough()} className={`${btn} w-full bg-blk text-white hover:bg-dark`}>Done</button>
                         {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
                       </div>
                     )}
@@ -400,7 +382,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
         </ConfirmDialog>
       )}
       {confirmNo && (
-        <ConfirmDialog title={`${noStep?.kind === 'sample' ? 'Sample not sent' : 'Vehicle not arrived'} — put ${e.inward_no} on hold?`} confirmLabel="Put on hold" busy={busy}
+        <ConfirmDialog title={`${noStep?.kind === 'sample' ? `Sample not sent to ${sampleToOfStep(noStep.no)}` : 'Vehicle not arrived'} — put ${e.inward_no} on hold?`} confirmLabel="Put on hold" busy={busy}
           onConfirm={() => void doNo()} onCancel={() => setConfirmNo(false)}>
           <p>The TAT timer stops until Resume; Step {flow.current} is then asked again.</p>
           <textarea value={noReason} onChange={ev => setNoReason(ev.target.value)} rows={2} placeholder={`Reason (optional), e.g. ${noStep?.kind === 'sample' ? 'sample not ready' : 'vehicle delayed'}`} autoFocus
