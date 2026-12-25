@@ -4,7 +4,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  DOC_SENT_STEP, DOCS_RECEIVED_STEP, DOCS_RECEIVED_TEXT, FORM_STEP, INWARD_FILES, MAX_LOT_LEN, VEHICLE_STEP, inwardDocDoneText, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, normVehicle, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
+  DOC_SENT_STEP, INWARD_DOC_STEP_TEXT, FORM_STEP, INWARD_FILES, MAX_LOT_LEN, VEHICLE_STEP, inwardDocDoneText, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, normVehicle, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
   type InwardItem, type InwardStepView, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import { docStepError, type DocStepInput } from '../lib/bhiwandiDocFlow';
@@ -276,7 +276,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
           <div className="px-4 py-3">
             {onHoldNow && flow.hold && (
               <div className="mb-2 rounded-[5px] border border-[#E9730C]/40 bg-[#FFF4E5] px-3 py-2 text-[12px] text-blk max-md:text-[13px]">
-                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {flow.current}{noStep?.noText ? ` — ${noStep.noText}` : noStep?.no === DOCS_RECEIVED_STEP ? ` — ${DOCS_RECEIVED_TEXT}` : ''} · TAT paused</div>
+                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {flow.current}{noStep?.noText ? ` — ${noStep.noText}` : noStep && INWARD_DOC_STEP_TEXT[noStep.no] ? ` — ${INWARD_DOC_STEP_TEXT[noStep.no]}` : ''} · TAT paused</div>
                 {flow.hold.hold_reason && <div className="mt-0.5">“{flow.hold.hold_reason}”</div>}
                 <WhoLine word="On hold" who={whoName(flow.hold.hold_by, roster)} at={flow.hold.hold_at} />
                 {canResume ? (
