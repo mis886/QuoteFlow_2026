@@ -4,7 +4,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  DOC_SENT_STEP, INWARD_FILES, MAX_LOT_LEN, VEHICLE_STEP, inwardDocDoneText, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, normVehicle, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
+  DOC_SENT_STEP, FORM_STEP, INWARD_FILES, MAX_LOT_LEN, VEHICLE_STEP, inwardDocDoneText, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, normVehicle, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
   type InwardItem, type InwardStepView, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import { docStepError, type DocStepInput } from '../lib/bhiwandiDocFlow';
@@ -23,8 +23,15 @@ const newLotKey = () => `lot${++lotKeySeq}`;
 const INPUT = 'w-full font-sans text-[13px] text-blk border border-g300 rounded-[4px] h-[34px] px-[9px] outline-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt disabled:bg-g50 max-md:h-11 max-md:text-[16px]';
 const LABEL = 'block font-mono text-[9.5px] font-bold tracking-[1px] uppercase text-g500 mb-1';
 
-/** Time tag: On hold (+ reason) or the usual due / late bar. */
-export const InwardTimeBar = ({ item, now }: { item: InwardItem; now: number }) => item.flow.state === 'hold'
+/** Time tag: Form reopened (Step 1 undone, no TAT), On hold (+ reason) or the usual due / late bar. */
+export const InwardTimeBar = ({ item, now }: { item: InwardItem; now: number }) => isFormReopened(item.flow)
+  ? (
+    <div className="inline-flex items-center gap-1.5 rounded-[4px] px-2 py-[4px] text-[11px] font-medium max-md:text-[12px] bg-[#FFF4E5] text-[#B45309]">
+      <Pencil size={10} className="shrink-0" />
+      <span className="leading-snug">Form reopened · fill & submit</span>
+    </div>
+  )
+  : item.flow.state === 'hold'
   ? (
     <div className="inline-flex items-start gap-1.5 rounded-[4px] px-2 py-[4px] text-[11px] font-medium max-md:text-[12px] bg-[#EFEDEA] text-[#333]" title={item.flow.hold?.hold_reason || ''}>
       <Pause size={10} className="shrink-0 mt-[2px]" />
@@ -118,7 +125,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
     setLocalErr(err);
     if (!err) await onDocStep(stepNo, docForm);
   };
-  const canEdit = item.editable && canAddInward(email);
+  /** Step 1 undone: "Fill form" (the same page, onEdit) instead of "Edit details". */
+  const reopened = isFormReopened(flow);
+  const canEdit = item.editable && canAddInward(email) && !reopened;
   const askUndo = () => {
     setFooterMsg('');
     if (onHoldNow) { setFooterMsg('This inward is on hold — press Resume first.'); return; }
@@ -293,7 +302,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt shrink-0">{stepLabel(s.def.no)}</span>
-                      <span className={`text-[12.5px] font-semibold ${s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>{s.def.title}</span>
+                      <span className={`text-[12.5px] font-semibold ${s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>
+                        {isNow && s.def.kind === 'form' ? 'Inward form — reopened for editing' : s.def.title}
+                      </span>
                       {s.state !== 'done' && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : 'text-g400'}`}>{isNow ? (onHoldNow ? 'On hold' : 'Current') : 'Waiting'}</span>}
                     </div>
                     {s.def.kind !== 'form' && <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from Step {s.def.no - 1}</div>}
@@ -328,7 +339,17 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                         <WhoLine word="Resumed" who={whoName(h.resumed_by, roster)} at={h.resumed_at} />
                       </div>
                     ))}
-                    {s.state === 'done' && <WhoLine word={s.def.kind === 'form' ? 'Filled' : 'Done'} who={whoName(s.row?.done_by, roster)} at={doneAt} />}
+                    {/* Step 1: a stored row (id) = the form was reopened and submitted again. */}
+                    {s.state === 'done' && <WhoLine word={s.def.kind === 'form' ? (s.row?.id ? 'Re-submitted' : 'Filled') : 'Done'} who={whoName(s.row?.done_by, roster)} at={doneAt} />}
+                    {isNow && !onHoldNow && can && s.def.kind === 'form' && (
+                      <div className="mt-2 space-y-1.5">
+                        <div className="text-[11.5px] text-g600 max-md:text-[12.5px]">Inward No, products and documents are kept. Steps 2 onwards wait until the form is submitted again.</div>
+                        <button type="button" disabled={busy || !canAddInward(email)} onClick={onEdit} className={`${btn} w-full inline-flex items-center justify-center gap-1.5 bg-blk text-white hover:bg-dark`}>
+                          <Pencil size={13} /> Fill form
+                        </button>
+                        {error && <div className="text-[12px] font-semibold text-[#9A0000]">{error}</div>}
+                      </div>
+                    )}
                     {isNow && !onHoldNow && !can && (
                       <div className="mt-2 text-[11.5px] text-g600 bg-g100 border border-g200 rounded-[4px] px-2.5 py-1.5 max-md:text-[12.5px]">{inwardLockedTip(s.def.no)}</div>
                     )}
@@ -446,8 +467,11 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
       {confirmUndo && undoStep && (
         <ConfirmDialog title={`Undo Step ${undoStep.def.no} — ${undoStep.def.title} for ${e.inward_no}?`} confirmLabel="Yes, undo" busy={busy}
           onConfirm={doUndo} onCancel={() => setConfirmUndo(false)}>
-          This step goes back to pending{undoStep.row?.done_by ? ` (done by ${whoName(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
-          {undoStep.def.no === VEHICLE_STEP && ' The inward details can be edited again.'}
+          {undoStep.def.no === FORM_STEP
+            ? <>The inward form reopens for editing{undoStep.row?.done_by ? ` (filled by ${whoName(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
+                Nothing is deleted: {e.inward_no}, its products and documents stay. Steps 2 onwards wait until the form is submitted again; Step 2’s TAT then starts from that submit.</>
+            : <>This step goes back to pending{undoStep.row?.done_by ? ` (done by ${whoName(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
+                {undoStep.def.no === VEHICLE_STEP && ' The inward details can be edited again.'}</>}
         </ConfirmDialog>
       )}
       {confirmNo && (

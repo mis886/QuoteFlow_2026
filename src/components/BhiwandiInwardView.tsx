@@ -6,7 +6,7 @@ import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
   INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardDocStep, completeLotStep,
-  deleteInward, holdInward, inwardFileUrl, inwardStepDef, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
+  currentStepTitle, deleteInward, holdInward, inwardFileUrl, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
   type InwardEntry, type InwardItem, type InwardStepRow, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import type { DocStepInput } from '../lib/bhiwandiDocFlow';
@@ -25,8 +25,10 @@ const TIME_RANK = { late: 0, due_soon: 1, on_time: 2, none: 3, hold: 4, done: 5 
 const pillCls = (on: boolean) =>
   `px-3 py-[5px] rounded-[3px] text-[11.5px] cursor-pointer whitespace-nowrap transition-colors max-md:py-[9px] max-md:text-[13px] ${on ? 'bg-white text-blk font-semibold shadow-sm' : 'text-g500 hover:text-blk'}`;
 // The tiles component takes Outward step defs — only no / title / short are read.
-// Step 1 (the form) has no tile: an entry is past it the moment it is made.
-const TILE_STEPS = INWARD_STEPS.filter(s => s.kind !== 'form').map(s => ({ no: s.no, title: s.title, short: s.short, tatMin: s.tatHours * 60, kind: 'done' })) as BhiwandiStepDef[];
+// 2026-12-25: Step 1 has a tile too — "Form not filled" counts inwards whose form was reopened (Step 1 undone).
+const TILE_STEPS = INWARD_STEPS.map(s => s.kind === 'form'
+  ? { no: s.no, title: 'Inward form reopened for editing (Step 1 undone)', short: 'Form not filled', tatMin: 0, kind: 'done' }
+  : { no: s.no, title: s.title, short: s.short, tatMin: s.tatHours * 60, kind: 'done' }) as BhiwandiStepDef[];
 // Inward No · Warehouse · Party Name · Material · Invoice No · Qty · Total Qty · Vehicle No · Current step · Time
 const GRID = 'md:grid md:grid-cols-[minmax(70px,90px)_minmax(70px,90px)_minmax(110px,1.2fr)_minmax(120px,1.2fr)_minmax(80px,1fr)_minmax(40px,60px)_minmax(70px,100px)_minmax(90px,110px)_minmax(140px,1.2fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
 
@@ -135,7 +137,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:basis-full max-md:w-fit">
           {pills.map(p => (
             <div key={p.key} onClick={() => pickPill(p.key)} className={pillCls(pill === p.key)}
-              title={p.key === 'hold' ? 'Inwards on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : 'All inwards in process (Steps 2–8), not on hold'}>
+              title={p.key === 'hold' ? 'Inwards on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : 'All inwards in process (Steps 1–8), not on hold'}>
               {p.label} ({pillCount(p.key)})
             </div>
           ))}
@@ -179,7 +181,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
               {shown.map(it => {
                 const { e, flow } = it;
                 const tq = totalQtyText(e.lines);
-                const cur = flow.state === 'done' ? { top: 'DONE', title: 'Inward done' } : { top: stepLabel(flow.current!), title: inwardStepDef(flow.current!).title };
+                const cur = { top: flow.state === 'done' ? 'DONE' : stepLabel(flow.current!), title: currentStepTitle(flow) };
                 const open = () => { setOpenId(e.id); setActionError(''); };
                 return (
                   <div key={e.id} role="button" tabIndex={0} onClick={open}

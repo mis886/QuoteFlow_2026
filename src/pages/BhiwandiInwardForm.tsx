@@ -5,7 +5,7 @@ import { useAppStore } from '../store';
 import { actorLabel } from '../lib/loginPerson';
 import {
   INWARD_FILES, INWARD_LOCKED_TIP, INWARD_MOU_OPTIONS, INWARD_WAREHOUSES, autoTotal, blankLine, canAddInward, createInward, editInward,
-  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, todayIST, totalOf,
+  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, resubmitInwardForm, todayIST, totalOf,
   type InwardEntry, type InwardFieldKey, type InwardFileField, type InwardInput, type InwardLineField, type InwardLineInput,
 } from '../lib/bhiwandiInwardFlow';
 import { LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
@@ -16,6 +16,8 @@ import { Button } from '../components/ui';
 
 // Bhiwandi → Inward: New / Edit as a full page (2026-12-22), same look as Create Order.
 //   /bhiwandi/inward/new  ·  /bhiwandi/inward/<id>/edit (until Step 2 is done)
+// 2026-12-25: when Step 1 was undone (form reopened), the edit URL is the "Fill form" page — the same form with
+// every saved value (files show as "Saved"); its Submit = resubmitInwardForm (same Inward No, Step 1 done again).
 // All rules, uploads, permissions and History Log lines live in src/lib/bhiwandiInwardFlow.ts.
 
 export const INWARD_HOME = '/bhiwandi?tab=inward';
@@ -65,6 +67,8 @@ export function BhiwandiInwardForm() {
 
   const [entry, setEntry] = useState<InwardEntry | null>(null);
   const [editable, setEditable] = useState(true);
+  /** Step 1 undone: this page is "Fill form" and Submit marks Step 1 done again. */
+  const [reopened, setReopened] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const [loading, setLoading] = useState(isEdit);
   const [form, setForm] = useState<InwardInput>(blankInput);
@@ -78,7 +82,7 @@ export function BhiwandiInwardForm() {
     let live = true;
     setLoading(true);
     loadInwardForEdit(id)
-      .then(r => { if (!live) return; const v = inputOf(r.e); setEntry(r.e); setEditable(r.editable); setForm(v); setStart(snap(v)); setLoadErr(''); })
+      .then(r => { if (!live) return; const v = inputOf(r.e); setEntry(r.e); setEditable(r.editable); setReopened(r.reopened); setForm(v); setStart(snap(v)); setLoadErr(''); })
       .catch((e: any) => { if (live) setLoadErr(e?.message || 'Could not load this inward.'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -149,7 +153,8 @@ export function BhiwandiInwardForm() {
     try {
       const by = actorLabel(email); // bhiwandi@ → "bhiwandi@himalayaterpene.com (Kiran More)"
       let openId: string;
-      if (entry) { await editInward(entry.id, form, by, productNames); openId = entry.id; }
+      if (entry && reopened) { await resubmitInwardForm(entry.id, form, by, productNames); openId = entry.id; }
+      else if (entry) { await editInward(entry.id, form, by, productNames); openId = entry.id; }
       else openId = (await createInward(form, by, productNames)).id;
       navigate(`${INWARD_HOME}&open=${openId}`);
     } catch (e: any) {
@@ -158,7 +163,8 @@ export function BhiwandiInwardForm() {
     }
   };
 
-  const title = isEdit ? <>Edit Inward <em className="italic text-red-mrt">{entry?.inward_no ?? ''}</em></> : <>New <em className="italic text-red-mrt">Inward</em></>;
+  const title = isEdit && reopened ? <>Fill form · Inward <em className="italic text-red-mrt">{entry?.inward_no ?? ''}</em></>
+    : isEdit ? <>Edit Inward <em className="italic text-red-mrt">{entry?.inward_no ?? ''}</em></> : <>New <em className="italic text-red-mrt">Inward</em></>;
   const blocked = !canAdd ? INWARD_LOCKED_TIP
     : loadErr ? loadErr
     : isEdit && !loading && !editable ? `Inward ${entry?.inward_no ?? ''} can no longer be edited — Step 2 is done.` : '';
@@ -185,6 +191,12 @@ export function BhiwandiInwardForm() {
           <div className="bg-amber-50 border border-amber-200 rounded-[3px] p-[9px_14px] text-[12px] font-semibold text-amber-700">{blocked}</div>
         ) : (
           <fieldset disabled={off} className="flex flex-col gap-[12px] min-w-0 border-0 p-0 m-0">
+            {reopened && (
+              <div className="bg-[#FFF4E5] border border-[#E9730C]/40 rounded-[3px] p-[9px_14px] text-[12px] text-blk max-md:text-[13px]">
+                <strong className="text-[#B45309]">Step 1 was undone — the inward form is open for editing.</strong> Change what is needed and press Submit.
+                The Inward No and the saved documents stay; upload a file only to replace it. Step 2 starts again from the time you submit.
+              </div>
+            )}
 
             {/* Inward Details: Warehouse · Invoice No · Invoice Date · Party Name in one card (vehicle no. is asked at Step 2, not here) */}
             <div className={cardCls}>
@@ -362,7 +374,7 @@ export function BhiwandiInwardForm() {
           {saveErr && <span className="text-[12px] font-semibold text-red-mrt mr-auto max-md:basis-full">{saveErr}</span>}
           <button type="button" onClick={() => void save()} disabled={saving}
             className="bg-red-mrt text-white font-mono text-[11px] font-bold tracking-widest uppercase px-[20px] py-[10px] rounded-[3px] shadow-sm hover:bg-red-h hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-60 disabled:hover:translate-y-0 flex items-center gap-2 max-md:w-full max-md:justify-center max-md:py-[14px]">
-            {saving ? <><Loader2 size={13} className="animate-spin" /> Uploading & saving…</> : isEdit ? 'Save Changes' : 'Create Inward'}
+            {saving ? <><Loader2 size={13} className="animate-spin" /> Uploading & saving…</> : isEdit && reopened ? 'Submit' : isEdit ? 'Save Changes' : 'Create Inward'}
           </button>
         </div>
       )}

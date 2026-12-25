@@ -8,7 +8,12 @@
 // past holds kept in hold_history, done_by / hold_by = actorLabel() ("bhiwandi@… (Kiran More)").
 //
 // Step 1 "Inward form filled" (2026-12-23, user): done by itself when the entry is created — no row in
-// bhiwandi_inward_steps, its time and person are the entry's created_at / created_by. Never undone.
+// bhiwandi_inward_steps, its time and person are the entry's created_at / created_by.
+// 2026-12-25 (user): Step 1 can be undone (only while Step 2 is not done) = the form is REOPENED for editing.
+// Nothing is deleted (Inward No, lines and files stay). Stored as a bhiwandi_inward_steps row with step_no 1 —
+// no migration (the table already allows step_no ≥ 1): pending = reopened ("S01 Form not filled", Steps 2+ wait);
+// done = re-submitted, done_at / done_by = that submit, and Step 2's TAT counts from it. No row = done at created_at.
+// Undo: undoLastInwardStep · re-submit: resubmitInwardForm (the New Inward page, filled with the saved values).
 // Step 2 "Vehicle arrived at warehouse?" Yes → done, on to Step 3 (vehicle no. required here if the
 // entry has none). No → the entry goes ON HOLD at Step 2 (reason optional); Resume → asks again.
 // Step 3 "Enter warehouse lot number" (2026-12-23, user): lot numbers + an optional remark →
@@ -85,6 +90,8 @@ const fromDoc = (no: InwardStepNo, n: DocStepNo, short: string, fields: InwardFi
   const d = docStepDef(n);
   return { no, title: d.title, short, actors: d.actors, tatHours: d.tatHours, kind: 'doc', docStep: n, fields };
 };
+/** Step 1 = the inward form itself (done on create; undo reopens it, re-submit does it again). */
+export const FORM_STEP: InwardStepNo = 1;
 /** The "Vehicle arrived?" step: Yes / No, hold and the edit lock all hang on it. */
 export const VEHICLE_STEP: InwardStepNo = 2;
 /** The "Enter warehouse lot number" step. */
@@ -329,7 +336,7 @@ export const inwardClockStart = (e: Pick<InwardEntry, 'created_at'>): string => 
 /** The Step 4–7 columns, empty. Step 8's (received_*, migration 20261225150000) are cleared only when Step 8 itself is undone. */
 const NO_SAMPLE_DATA = { sent_to: null, sent_date: null, medium: null, courier_name: null, docket_no: null, porter_name: null, other_details: null, hand_person: null } as const;
 const NO_RECEIVED_DATA = { received_by: null, received_date: null } as const;
-/** Step 1 (the form) as a step row: done when and by whom the entry was created. Not in the DB. */
+/** Step 1 (the form) as a step row when the DB has none: done when and by whom the entry was created. */
 const formStepRow = (e: Pick<InwardEntry, 'id' | 'created_at' | 'created_by'>): InwardStepRow => ({
   inward_id: e.id, step_no: 1, status: 'done', done_at: inwardClockStart(e), done_by: e.created_by, vehicle_number: null, lot_numbers: null, remark: null, ...NO_SAMPLE_DATA,
   hold_at: null, hold_by: null, hold_reason: null, paused_min: 0, paused_at: null, hold_history: [],
@@ -340,7 +347,8 @@ const isEditable = (flow: InwardFlow) => flow.steps.find(s => s.def.no === VEHIC
 /** Steps in order: done ones, then the first not-done step = current, the rest waiting. */
 export function deriveInwardFlow(e: Pick<InwardEntry, 'id' | 'created_at' | 'created_by'>, rows: InwardStepRow[]): InwardFlow {
   const by = new Map(rows.map(r => [r.step_no, r]));
-  by.set(1, formStepRow(e));
+  // A stored Step 1 row (2026-12-25) = reopened (pending) or re-submitted (done) — else done on create.
+  if (!by.has(FORM_STEP)) by.set(FORM_STEP, formStepRow(e));
   const steps: InwardStepView[] = [];
   let prevDone = inwardClockStart(e);
   let current: InwardStepNo | null = null;
@@ -351,7 +359,8 @@ export function deriveInwardFlow(e: Pick<InwardEntry, 'id' | 'created_at' | 'cre
     const planned = addHours(prevDone, def.tatHours + (r?.paused_min || 0) / 60);
     if (r && r.status === 'done' && r.done_at) { steps.push({ def, state: 'done', row: r, plannedAt: planned }); prevDone = r.done_at; continue; }
     current = def.no;
-    plannedAt = planned;
+    // The reopened form (Step 1) has no TAT: no due time, never late.
+    plannedAt = def.kind === 'form' ? undefined : planned;
     steps.push({ def, state: 'current', row: r, plannedAt });
   }
   if (current === null) return { state: 'done', current: null, steps, doneAt: prevDone };
@@ -368,8 +377,16 @@ export function inwardTimeState(flow: InwardFlow, now: number): TimeState {
   return left < 0 ? 'late' : left <= DUE_SOON_MS ? 'due_soon' : 'on_time';
 }
 
-/** The step "Undo last step" takes back: the last done one (never Step 1, the form itself). */
-export const lastInwardUndoStep = (flow: InwardFlow) => [...flow.steps].reverse().find(s => s.state === 'done' && s.def.kind !== 'form');
+/**
+ * The step "Undo last step" takes back: the last done one. 2026-12-25 (user): that can be Step 1 (when Step 2 is
+ * not done) — undoing it reopens the form.
+ */
+export const lastInwardUndoStep = (flow: InwardFlow) => [...flow.steps].reverse().find(s => s.state === 'done');
+/** Step 1 undone: the form is open for editing, Steps 2+ wait until it is submitted again. */
+export const isFormReopened = (flow: Pick<InwardFlow, 'current'>) => flow.current === FORM_STEP;
+/** The current step's name in the list / tiles: "Form not filled" while reopened, else the step's title. */
+export const currentStepTitle = (flow: InwardFlow) =>
+  flow.state === 'done' || !flow.current ? 'Inward done' : isFormReopened(flow) ? 'Form not filled' : inwardStepDef(flow.current).title;
 /** Vehicle no. to show: the entry's, else the one given at Step 2 Yes. */
 export const vehicleOf = (e: InwardEntry, rows: InwardStepRow[]) =>
   e.vehicle_number || rows.find(r => r.step_no === VEHICLE_STEP && r.status === 'done')?.vehicle_number || '';
@@ -601,10 +618,13 @@ async function fresh(id: string): Promise<{ e: InwardEntry; rows: InwardStepRow[
   return { e: entry, rows, flow: deriveInwardFlow(entry, rows) };
 }
 
-/** One entry for the Edit page: the row + whether it can still be edited (Step 2 not done). */
-export async function loadInwardForEdit(id: string): Promise<{ e: InwardEntry; editable: boolean }> {
+/**
+ * One entry for the Edit page: the row + whether it can still be edited (Step 2 not done) + whether Step 1 is
+ * undone (reopened → the page is "Fill form", its Submit = resubmitInwardForm).
+ */
+export async function loadInwardForEdit(id: string): Promise<{ e: InwardEntry; editable: boolean; reopened: boolean }> {
   const { e, flow } = await fresh(id);
-  return { e, editable: isEditable(flow) };
+  return { e, editable: isEditable(flow), reopened: isFormReopened(flow) };
 }
 
 /** "+ New Inward": files first (folder = the new id), then the row. The DB gives the Inward No (IN-0001 …). */
@@ -630,6 +650,34 @@ export async function createInward(i: InwardInput, by: string, productNames?: st
   return e;
 }
 
+/** What a save changed — for the History Log line and its before / after. */
+interface EditChanges { what: string[]; before: Record<string, any>; after: Record<string, any> }
+/**
+ * Saves the form onto an existing entry (Edit and Step 1 re-submit). Files: only a newly picked one replaces the
+ * saved path (save_bhiwandi_inward keeps the old one otherwise, so the "can't be blank" checks always hold; the old
+ * file stays in storage). Nothing changed → nothing written, what = [].
+ */
+async function saveEntryEdits(e: InwardEntry, i: InwardInput, by: string): Promise<EditChanges> {
+  const cols = entryCols(i);
+  const lines = i.lines.map(lineCols);
+  const changed = ENTRY_LOG_KEYS.filter(k => String(e[k] ?? '') !== String(cols[k] ?? ''));
+  const before = productsText(e.lines), after = productsText(lines);
+  const linesChanged = before !== after;
+  const replaced = INWARD_FILES.filter(d => i.files[d.key]);
+  if (!changed.length && !linesChanged && !replaced.length) return { what: [], before: {}, after: {} };
+  const paths = await uploadAll(e.id, i.files);
+  // One transaction: entry columns (files only when a new one was picked) + all lines replaced.
+  const { data, error } = await supabase.rpc('save_bhiwandi_inward', {
+    p_id: e.id, p_create: false, p_entry: { ...cols, ...paths, updated_by: by }, p_lines: lines,
+  });
+  if (error || !data) { await removeFiles(Object.values(paths)); throw new Error(error?.message || STALE_MSG); }
+  return {
+    what: [...changed, ...(linesChanged ? ['products'] : []), ...replaced.map(d => `${d.label} ${e[d.key] ? 'replaced' : 'added'}`)],
+    before: { ...Object.fromEntries(changed.map(k => [k, e[k]])), ...(linesChanged ? { products: before } : {}), ...Object.fromEntries(replaced.map(d => [d.key, e[d.key] || '—'])) },
+    after: { ...Object.fromEntries(changed.map(k => [k, cols[k]])), ...(linesChanged ? { products: after } : {}), ...Object.fromEntries(replaced.map(d => [d.key, paths[d.key]])) },
+  };
+}
+
 /** Edit — only while Step 2 is not done. A picked file replaces the saved one (the old file stays in storage). */
 export async function editInward(id: string, i: InwardInput, by: string, productNames?: string[]) {
   if (!canAddInward(by)) throw new Error(INWARD_LOCKED_TIP);
@@ -637,23 +685,32 @@ export async function editInward(id: string, i: InwardInput, by: string, product
   const err = inwardInputError(i, { productNames, existing: e });
   if (err) throw new Error(err);
   if (!isEditable(flow)) throw new Error(`Inward ${e.inward_no} can no longer be edited — Step ${VEHICLE_STEP} is done.`);
-  const cols = entryCols(i);
-  const lines = i.lines.map(lineCols);
-  const changed = ENTRY_LOG_KEYS.filter(k => String(e[k] ?? '') !== String(cols[k] ?? ''));
-  const before = productsText(e.lines), after = productsText(lines);
-  const linesChanged = before !== after;
-  const replaced = INWARD_FILES.filter(d => i.files[d.key]);
-  if (!changed.length && !linesChanged && !replaced.length) return;
-  const paths = await uploadAll(id, i.files);
-  // One transaction: entry columns (files only when a new one was picked) + all lines replaced.
-  const { data, error } = await supabase.rpc('save_bhiwandi_inward', {
-    p_id: id, p_create: false, p_entry: { ...cols, ...paths, updated_by: by }, p_lines: lines,
-  });
-  if (error || !data) { await removeFiles(Object.values(paths)); throw new Error(error?.message || STALE_MSG); }
-  const what = [...changed, ...(linesChanged ? ['products'] : []), ...replaced.map(d => `${d.label} ${e[d.key] ? 'replaced' : 'added'}`)];
-  void log(e.inward_no, `Inward ${e.inward_no} — edited (${what.join(', ')}) by ${shortActor(by)}`, 'update',
-    { ...Object.fromEntries(changed.map(k => [k, e[k]])), ...(linesChanged ? { products: before } : {}), ...Object.fromEntries(replaced.map(d => [d.key, e[d.key] || '—'])) },
-    { ...Object.fromEntries(changed.map(k => [k, cols[k]])), ...(linesChanged ? { products: after } : {}), ...Object.fromEntries(replaced.map(d => [d.key, paths[d.key]])) });
+  const c = await saveEntryEdits(e, i, by);
+  if (!c.what.length) return;
+  void log(e.inward_no, `Inward ${e.inward_no} — edited (${c.what.join(', ')}) by ${shortActor(by)}`, 'update', c.before, c.after);
+}
+
+/**
+ * 2026-12-25 (user): Submit of the reopened form (Step 1 undone). Saves the changes onto the SAME inward (same
+ * Inward No), then marks Step 1 done again at this time — Step 2's TAT starts afresh from it. Who: the "+ New Inward"
+ * logins. A submit with no changes still marks Step 1 done.
+ */
+export async function resubmitInwardForm(id: string, i: InwardInput, by: string, productNames?: string[]) {
+  if (!canAddInward(by)) throw new Error(INWARD_LOCKED_TIP);
+  const { e, flow, rows } = await fresh(id);
+  const formRow = rows.find(r => r.step_no === FORM_STEP);
+  if (!isFormReopened(flow) || !formRow?.id) throw new Error(`Inward ${e.inward_no}'s form is not open for editing any more. The list has been refreshed.`);
+  const err = inwardInputError(i, { productNames, existing: e });
+  if (err) throw new Error(err);
+  const c = await saveEntryEdits(e, i, by);
+  const { data, error } = await supabase.from('bhiwandi_inward_steps')
+    .update({ status: 'done', done_at: new Date().toISOString(), done_by: by })
+    .eq('id', formRow.id).eq('status', 'pending').select('id');
+  if (error || !data?.length) {
+    throw new Error(`${c.what.length ? 'Your changes were saved, but ' : ''}Step 1 could not be marked done${error ? ` (${error.message})` : ' — someone else just updated this inward'}. Please press Submit again.`);
+  }
+  void log(e.inward_no, `Inward ${e.inward_no} — Step 1 inward form re-submitted by ${shortActor(by)} (${c.what.length ? `changed: ${c.what.join(', ')}` : 'no changes'})`, 'update',
+    { [`inward_step_${FORM_STEP}`]: 'reopened', ...c.before }, { [`inward_step_${FORM_STEP}`]: 'done', ...c.after });
 }
 
 /** Step 2 "Vehicle arrived?": Yes → done (vehicle no. required if the entry has none) · No → on hold at Step 2. */
@@ -832,13 +889,39 @@ export async function resumeInward(id: string, by: string) {
     { on_hold: true, reason: h.hold_reason }, { on_hold: false, step: flow.current, held: fmtHeld(heldMs) });
 }
 
-/** Takes back the last done step (it goes back to pending). */
+/**
+ * Undo Step 1 (2026-12-25, user): the form is reopened — Step 1 pending, Steps 2+ wait. Only reached when Step 1 is
+ * the last done step (Step 2 not done). Nothing on the entry changes: Inward No, lines and files stay.
+ * First time: a step_no 1 row is inserted (a second click elsewhere hits the unique key → stale); after a
+ * re-submit, the existing done row goes back to pending.
+ */
+async function reopenInwardForm(id: string, e: InwardEntry, target: InwardStepView, by: string) {
+  if (!canActInwardStep(by, FORM_STEP)) throw new Error(INWARD_LOCKED_TIP);
+  const cleared = { status: 'pending' as const, done_at: null, done_by: null };
+  if (target.row?.id) {
+    const { data, error } = await supabase.from('bhiwandi_inward_steps').update(cleared).eq('id', target.row.id).eq('status', 'done').select('id');
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error(STALE_MSG);
+  } else {
+    const { error } = await supabase.from('bhiwandi_inward_steps').insert({ inward_id: id, step_no: FORM_STEP, ...cleared });
+    if (error) throw new Error(error.code === '23505' ? STALE_MSG : error.message);
+  }
+  // Step 2 starts afresh after the re-submit: no old pause carried over.
+  await supabase.from('bhiwandi_inward_steps').update({ paused_min: 0, paused_at: null }).eq('inward_id', id).gt('step_no', FORM_STEP).gt('paused_min', 0);
+  void log(e.inward_no, `Inward ${e.inward_no} — Step 1 undone — inward form reopened for editing by ${shortActor(by)}`, 'update',
+    { [`inward_step_${FORM_STEP}`]: 'done', filled_by: target.row?.done_by ?? null, filled_at: target.row?.done_at ?? null },
+    { [`inward_step_${FORM_STEP}`]: 'reopened' });
+}
+
+/** Takes back the last done step (it goes back to pending). Step 1 → reopenInwardForm. */
 export async function undoLastInwardStep(id: string, expectedStep: number, by: string) {
   const { e, flow } = await fresh(id);
   if (flow.state === 'hold') throw new Error(`Inward ${e.inward_no} is on hold — press Resume first.`);
   const target = lastInwardUndoStep(flow);
-  if (!target?.row?.id) throw new Error('Nothing to undo on this inward.');
+  if (!target) throw new Error('Nothing to undo on this inward.');
   if (target.def.no !== expectedStep) throw new Error(STALE_MSG);
+  if (target.def.kind === 'form') return reopenInwardForm(id, e, target, by);
+  if (!target.row?.id) throw new Error('Nothing to undo on this inward.');
   if (!canActInwardStep(by, target.def.no)) throw new Error(inwardLockedTip(target.def.no));
   const { data, error } = await supabase.from('bhiwandi_inward_steps')
     .update({ status: 'pending', done_at: null, done_by: null, vehicle_number: null, lot_numbers: null, remark: null, ...NO_SAMPLE_DATA,
