@@ -152,6 +152,8 @@ export interface ActiveDoer {
 // "Authorized Access Only" spinner gives way to an error with a Retry button.
 export const STARTUP_TIMEOUT_MS = 45_000;
 export type StartupError = 'timeout' | 'failed';
+// 2026-12-25: coming back to the tab reloads every list only if the last full load is older than this.
+export const TAB_RETURN_RELOAD_MS = 10 * 60_000;
 
 // A read that failed because the server or network did (statement timeout = 57014, a 5xx,
 // no connection) — not an RLS / permission answer, which some logins get by design.
@@ -372,6 +374,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [loading, setLoading] = useState(true);
   const [startupError, setStartupError] = useState<StartupError | null>(null);
+  // 2026-12-25 (fewer full reloads): whose lists are loaded, when the last full load started,
+  // and whether the opening sign-in check has finished. See the auth listener below.
+  const loadedUserIdRef = useRef<string | null>(null);
+  const lastFullLoadAtRef = useRef(0);
+  const startupCheckedRef = useRef(false);
   const [user, setUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -426,6 +433,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const validatedUser = checkUserDomain(session?.user ?? null);
       setUser(validatedUser);
       setAuthChecked(true);
+      startupCheckedRef.current = true;
+      loadedUserIdRef.current = validatedUser?.id ?? null;
       if (validatedUser) {
         refreshData().then(finishStartup).finally(() => {
           if (mounted) setLoading(false);
@@ -436,12 +445,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }).catch(err => {
       console.error('Sign-in check failed:', err);
+      startupCheckedRef.current = true;
       finishStartup(false);
     });
 
     // Listen for auth changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
+      // 2026-12-25: the opening load is getSession() above, and only that. INITIAL_SESSION
+      // (and anything supabase-js sends while it is still starting up) used to start a
+      // second full load of every list on each app open.
+      if (event === 'INITIAL_SESSION' || !startupCheckedRef.current) return;
       const validatedUser = checkUserDomain(session?.user ?? null);
       setUser(validatedUser);
       // TOKEN_REFRESHED fires automatically in the background every time Supabase
@@ -450,10 +464,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // the main driver of our egress overage — skip it, nothing needs re-fetching.
       if (event === 'TOKEN_REFRESHED') return;
       if (validatedUser) {
+        // 2026-12-25: supabase-js sends SIGNED_IN every time a tab becomes visible again.
+        // For the user whose lists are already loaded, reload only if the last full
+        // load is older than TAB_RETURN_RELOAD_MS. A real sign-in (no one loaded, or a
+        // different user) still loads everything.
+        const sameUser = loadedUserIdRef.current === validatedUser.id;
+        if (event === 'SIGNED_IN' && sameUser && Date.now() - lastFullLoadAtRef.current < TAB_RETURN_RELOAD_MS) return;
+        loadedUserIdRef.current = validatedUser.id;
         refreshData().finally(() => {
           if (mounted) setLoading(false);
         });
       } else {
+        loadedUserIdRef.current = null;
+        lastFullLoadAtRef.current = 0;
         setData({ enquiries: [], quotes: [], orders: [], customers: [], followups: [], settings: null, signatories: [], units: [], bankAccounts: [], roster: [], dispatchEntries: [], tickets: [] });
         setLoading(false);
       }
@@ -983,6 +1006,9 @@ const mapEnquiryToDB = (e: any) => {
 
   /** Resolves false when a list failed on the server / network (2026-12-25: used by the startup error screen). */
   const refreshData = async (): Promise<boolean> => {
+    // Any full load (opening, after a save, tab return) counts for the 10-minute tab-return rule;
+    // a failed one is forgotten so the next tab return tries again.
+    lastFullLoadAtRef.current = Date.now();
     try {
       const results = await Promise.all([
         fetchAllRows(() => supabase.from('enquiries').select('*').order('recv', { ascending: false }).order('id')),
@@ -1039,9 +1065,11 @@ const mapEnquiryToDB = (e: any) => {
         tickets: (ticketsData || []).map(mapTicketFromDB),
       });
       await linkPendingPOSubmissions();
+      if (failed.length) lastFullLoadAtRef.current = 0;
       return failed.length === 0;
     } catch (error) {
       console.error('Error fetching data from Supabase:', error);
+      lastFullLoadAtRef.current = 0;
       return false;
     } finally {
       setLoading(false);
