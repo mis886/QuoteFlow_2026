@@ -19,7 +19,13 @@
 // (Courier / Porter / In hand / Other — the same form, rules and columns as Documentation (Outward) Step 1 date +
 // Step 2 medium, bhiwandiDocFlow.ts), then Yes → done / No → ON HOLD at that step. sent_to is saved by the step
 // itself (4 = office, 5 = factory; sampleToOfStep); only the In hand names differ (handPersonsFor).
-// The inward is Done when Step 5 is done. (Before 2026-12-25: Step 4 asked Office/Factory, Step 5 was "Sent through".)
+// (Before 2026-12-25: Step 4 asked Office/Factory, Step 5 was "Sent through".)
+// Steps 6–8 (2026-12-25, user) = Documentation (Outward) Steps 1–3, copied exactly (kind 'doc', docStep):
+// 6 "Hard copy sent to office" (sent date), 7 "Sent through" (medium + its fields), 8 "LR original received"
+// (received by + date, not before Step 6's sent date). Their titles, actors, TATs, rules and form come from
+// DOC_STEPS / docStepError / stepData / DocStepForm; hold = a separate "Put on hold" (reason required) and
+// Resume, by DOC_HOLD_ACTORS (canHoldDoc). Step 8 columns: migration 20261225150000. The inward is Done
+// when Step 8 is done.
 // Steps 4–5 columns + DB checks: migrations 20261223120000_bhiwandi_inward_sample_steps.sql (Step 4 needs a sent
 // date, Step 5 a medium) and 20261223140000 (sent_to office/factory) — the app checks the rest.
 // The entry can be edited until Step 2 is done. The DB checks the same (step_no = 2), migration
@@ -33,7 +39,10 @@ import { ADMIN_EMAILS } from '../store';
 import { splitActor } from './loginPerson';
 import { DUE_SOON_MS, LR_BUCKET, type HoldEntry, type TimeState } from './bhiwandiFlow';
 import { compressImage, isImageFile } from './compressImage';
-import { DOC_HAND_PERSONS, docStepError, sentThroughText, stepData, type DocStepInput, type DocStepRow } from './bhiwandiDocFlow';
+import {
+  DOC_HAND_PERSONS, DOC_HOLD_LOCKED, canHoldDoc, docStepDef, docStepDoers, docStepError, fmtDocDate, mediumLabel, sentThroughText, stepData,
+  type DocStepInput, type DocStepNo, type DocStepRow,
+} from './bhiwandiDocFlow';
 
 // ── Who ─────────────────────────────────────────────────────────────────────
 /**
@@ -48,8 +57,8 @@ export const INWARD_ACTORS = [
 const loginOnly = (who: string) => splitActor(who).email.trim().toLowerCase();
 
 // ── The steps — ONE place to change names, who can act, TATs and fields ─────
-export type InwardStepNo = 1 | 2 | 3 | 4 | 5;
-export type InwardField = 'vehicle_number' | 'lot_numbers' | 'remark' | 'sent_to' | 'sent_date' | 'medium';
+export type InwardStepNo = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type InwardField = 'vehicle_number' | 'lot_numbers' | 'remark' | 'sent_to' | 'sent_date' | 'medium' | 'received_by' | 'received_date';
 export interface InwardStepDef {
   no: InwardStepNo;
   title: string;
@@ -60,12 +69,20 @@ export interface InwardStepDef {
   /** Turnaround from the previous step's done time (Step 1 has none: it is done when the entry is made). */
   tatHours: number;
   /** form = the entry form itself (done on create); yes_no = Yes / No buttons (No → on hold); lots = lot number per product + remark;
-   *  sample = sent date + sent through, then Yes / No (→ on hold); where it went comes from the step (sampleToOfStep). */
-  kind: 'form' | 'yes_no' | 'lots' | 'sample';
+   *  sample = sent date + sent through, then Yes / No (→ on hold); where it went comes from the step (sampleToOfStep);
+   *  doc = a Documentation step (docStep): its form + Done, hold by "Put on hold". */
+  kind: 'form' | 'yes_no' | 'lots' | 'sample' | 'doc';
   /** What "No" means, for the on-hold texts (steps with a No). */
   noText?: string;
   fields: InwardField[];
+  /** kind 'doc': the Documentation step it copies (1 sent, 2 sent through, 3 received). */
+  docStep?: DocStepNo;
 }
+/** An Inward step that copies Documentation step `n`: same title, actors, TAT and button (only the tile name is Inward's). */
+const fromDoc = (no: InwardStepNo, n: DocStepNo, short: string, fields: InwardField[]): InwardStepDef => {
+  const d = docStepDef(n);
+  return { no, title: d.title, short, actors: d.actors, tatHours: d.tatHours, kind: 'doc', docStep: n, fields };
+};
 /** The "Vehicle arrived?" step: Yes / No, hold and the edit lock all hang on it. */
 export const VEHICLE_STEP: InwardStepNo = 2;
 /** The "Enter warehouse lot number" step. */
@@ -82,7 +99,13 @@ export const INWARD_STEPS: InwardStepDef[] = [
   // TAT 24h each, as in Documentation (Outward).
   { no: 4, title: 'Sample sent to office', short: 'Sample to office', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample not sent to office', fields: ['sent_to', 'sent_date', 'medium'] },
   { no: 5, title: 'Sample sent to factory', short: 'Sample to factory', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample not sent to factory', fields: ['sent_to', 'sent_date', 'medium'] },
+  // = Documentation Steps 1–3 (godown: bhiwandi@ / office: mum@, + admins; TAT 24h / 24h / 48h).
+  fromDoc(6, 1, 'Hard copy sent', ['sent_date']),
+  fromDoc(7, 2, 'Sent through', ['medium']),
+  fromDoc(8, 3, 'LR received', ['received_by', 'received_date']),
 ];
+/** The Documentation-copy steps: Step 6 = Documentation Step 1, 7 = 2, 8 = 3. */
+export const DOC_SENT_STEP: InwardStepNo = 6;
 /** Where a sample step sends the sample (bhiwandi_inward_steps.sent_to, DB check office / factory). */
 export type SampleTo = 'office' | 'factory';
 /** Step 4 → office, Step 5 → factory, any other step → null. */
@@ -103,8 +126,17 @@ const LAST_STEP = INWARD_STEPS[INWARD_STEPS.length - 1].no;
 export const canAddInward = (email: string | null | undefined) => !!email && INWARD_ACTORS.includes(loginOnly(email));
 export const canActInwardStep = (email: string | null | undefined, stepNo: number) =>
   !!email && !!inwardStepDef(stepNo)?.actors.includes(loginOnly(email));
-/** Hold / Resume = the Step 2 actors, the same list as Steps 4–5 (an entry only goes on hold through a "No" at Step 2, 4 or 5). */
-export const canHoldInward = (email: string | null | undefined) => canActInwardStep(email, VEHICLE_STEP);
+/**
+ * Hold / Resume at a step. Steps 2–5: the Step 2 actors (the same list as Steps 4–5; they go on hold through a "No").
+ * Steps 6–8 (Documentation copies): "Put on hold" / Resume by Documentation's hold logins (canHoldDoc: bhiwandi@, mum@, mis@, shishir@).
+ */
+export const canHoldInward = (email: string | null | undefined, stepNo: number | null | undefined) =>
+  stepNo && inwardStepDef(stepNo)?.kind === 'doc' ? canHoldDoc(email) : canActInwardStep(email, VEHICLE_STEP);
+/** Why a login can't act on a step: Steps 6–8 name who does it (as Documentation), the rest the Inward list. */
+export const inwardLockedTip = (stepNo: number) => {
+  const d = inwardStepDef(stepNo);
+  return d?.kind === 'doc' && d.docStep ? `Step ${stepNo} is done by ${docStepDoers(d.docStep)}` : INWARD_LOCKED_TIP;
+};
 /** Delete (soft) — admins: ADMIN_EMAILS, the same list as public.is_ticket_admin(), which the DB checks. */
 export const canDeleteInward = (email: string | null | undefined) => !!email && ADMIN_EMAILS.includes(loginOnly(email));
 export const INWARD_LOCKED_TIP = 'Only bhiwandi@, mum@, accounts@, mis@ and shishir@ can update Inward.';
@@ -212,6 +244,8 @@ export interface InwardStepRow {
   porter_name: string | null;
   other_details: string | null;
   hand_person: string | null;
+  received_by?: string | null;    // Step 8 (migration 20261225150000)
+  received_date?: string | null;  // Step 8, YYYY-MM-DD
   remark: string | null;
   hold_at: string | null;
   hold_by: string | null;
@@ -286,8 +320,9 @@ const addHours = (iso: string, h: number) => new Date(Date.parse(iso) + h * 3_60
  */
 export const inwardClockStart = (e: Pick<InwardEntry, 'created_at'>): string => new Date(e.created_at).toISOString();
 
-/** The Step 4–5 columns, empty. */
+/** The Step 4–7 columns, empty. Step 8's (received_*, migration 20261225150000) are cleared only when Step 8 itself is undone. */
 const NO_SAMPLE_DATA = { sent_to: null, sent_date: null, medium: null, courier_name: null, docket_no: null, porter_name: null, other_details: null, hand_person: null } as const;
+const NO_RECEIVED_DATA = { received_by: null, received_date: null } as const;
 /** Step 1 (the form) as a step row: done when and by whom the entry was created. Not in the DB. */
 const formStepRow = (e: Pick<InwardEntry, 'id' | 'created_at' | 'created_by'>): InwardStepRow => ({
   inward_id: e.id, step_no: 1, status: 'done', done_at: inwardClockStart(e), done_by: e.created_by, vehicle_number: null, lot_numbers: null, remark: null, ...NO_SAMPLE_DATA,
@@ -660,14 +695,79 @@ export async function answerSampleStep(id: string, stepNo: number, answer: 'yes'
     { on_hold: false }, { on_hold: true, step: stepNo, ...(reason ? { reason } : {}) });
 }
 
+/** History Log wording of a done Steps 6–8 (Documentation's wording). */
+function docLogText(docStep: DocStepNo, r: Partial<DocStepRow>): string {
+  if (docStep === 1) return `LR hard copy sent to office on ${fmtDocDate(r.sent_date)}`;
+  if (docStep === 2) return `sent through ${sentThroughText(r as SentThrough) || mediumLabel(r.medium)}`;
+  return `LR original received by ${r.received_by} on ${fmtDocDate(r.received_date)}`;
+}
+/** A done Steps 6–8 in the drawer — the same text as the Documentation drawer. */
+export function inwardDocDoneText(docStep: DocStepNo, r?: Partial<InwardStepRow> | null): string {
+  if (!r) return '';
+  if (docStep === 1) return r.sent_date ? `Sent to office on ${fmtDocDate(r.sent_date, true)}` : '';
+  if (docStep === 2) return sentThroughText(r as SentThrough);
+  return r.received_by ? `Received by ${r.received_by} on ${fmtDocDate(r.received_date, true)}` : '';
+}
+/** The History Log before/after fields of Steps 6–8 (only filled ones). */
+const docLogFields = (r: Partial<InwardStepRow>) => Object.fromEntries(
+  (['sent_date', 'medium', 'courier_name', 'docket_no', 'vehicle_number', 'porter_name', 'other_details', 'hand_person', 'received_by', 'received_date'] as const)
+    .filter(k => r[k]).map(k => [k, k === 'medium' ? mediumLabel(r[k] as string) : r[k]]));
+
+/**
+ * Steps 6–8 (Documentation Steps 1–3): the step's form → done. Same rules as completeDocStep: Step 8's received
+ * date can't be before Step 6's sent date. Step 8 = the last step → the inward is Done.
+ */
+export async function completeInwardDocStep(id: string, stepNo: number, input: DocStepInput, by: string) {
+  const def = inwardStepDef(stepNo);
+  if (def?.kind !== 'doc' || !def.docStep) throw new Error(STALE_MSG);
+  if (!canActInwardStep(by, stepNo)) throw new Error(inwardLockedTip(stepNo));
+  const pre = docStepError(def.docStep, input);
+  if (pre) throw new Error(pre);
+  const { e, flow, rows } = await fresh(id);
+  if (flow.state === 'hold') throw new Error(`Inward ${e.inward_no} is on hold — press Resume first.`);
+  if (flow.current !== stepNo) throw new Error(STALE_MSG);
+  if (def.docStep === 3) {
+    const sent = rows.find(r => r.step_no === DOC_SENT_STEP && r.status === 'done')?.sent_date;
+    const err = docStepError(3, input, sent);
+    if (err) throw new Error(err);
+  }
+  const data = stepData(def.docStep, input);
+  const { error } = await supabase.from('bhiwandi_inward_steps').upsert({
+    inward_id: id, step_no: stepNo, status: 'done', done_at: new Date().toISOString(), done_by: by, ...data,
+  }, { onConflict: 'inward_id,step_no' });
+  if (error) throw new Error(error.message);
+  void log(e.inward_no, `Inward ${e.inward_no} — Step ${stepNo} ${docLogText(def.docStep, data)} by ${shortActor(by)}${stepNo === LAST_STEP ? ' (inward done)' : ''}`, 'update',
+    { [`inward_step_${stepNo}`]: 'pending' }, { [`inward_step_${stepNo}`]: 'done', ...docLogFields(data as Partial<InwardStepRow>) });
+}
+
+/**
+ * "Put on hold" at Steps 6–8 (as Documentation): reason required, the TAT timer is paused, the inward waits at
+ * the same step until Resume. Steps 2 / 4 / 5 go on hold through their "No" instead.
+ */
+export async function holdInward(id: string, opts: { by: string; reason: string }) {
+  const reason = opts.reason?.trim();
+  if (!reason) throw new Error('Enter the reason for the hold.');
+  const { e, flow } = await fresh(id);
+  if (flow.state === 'hold') throw new Error(`Inward ${e.inward_no} is already on hold. The list has been refreshed.`);
+  if (flow.state !== 'open' || !flow.current) throw new Error(`Inward ${e.inward_no} is done — nothing to hold.`);
+  if (inwardStepDef(flow.current).kind !== 'doc') throw new Error(STALE_MSG);
+  if (!canHoldInward(opts.by, flow.current)) throw new Error(DOC_HOLD_LOCKED);
+  const { error } = await supabase.from('bhiwandi_inward_steps').upsert({
+    inward_id: id, step_no: flow.current, hold_at: new Date().toISOString(), hold_by: opts.by, hold_reason: reason,
+  }, { onConflict: 'inward_id,step_no' });
+  if (error) throw new Error(error.message);
+  void log(e.inward_no, `Inward ${e.inward_no} — put on hold at Step ${flow.current} ${inwardStepDef(flow.current).title} (${reason}) by ${shortActor(opts.by)}`, 'update',
+    { on_hold: false }, { on_hold: true, step: flow.current, reason });
+}
+
 const fmtHeld = (ms: number) => { const m = Math.max(0, Math.round(ms / 60_000)); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`; };
 
-/** Resume: back at the same step (Step 2 / 4 / 5 asks again); the time on hold is added to that step's TAT. */
+/** Resume: back at the same step (Step 2 / 4 / 5 asks again, Steps 6–8 carry on); the time on hold is added to that step's TAT. */
 export async function resumeInward(id: string, by: string) {
-  if (!canHoldInward(by)) throw new Error(INWARD_LOCKED_TIP);
   const { e, flow } = await fresh(id);
   const h = flow.hold;
   if (flow.state !== 'hold' || !h?.id || !h.hold_at || !flow.current) throw new Error(`Inward ${e.inward_no} is not on hold any more. The list has been refreshed.`);
+  if (!canHoldInward(by, flow.current)) throw new Error(inwardStepDef(flow.current).kind === 'doc' ? DOC_HOLD_LOCKED : INWARD_LOCKED_TIP);
   const now = new Date();
   const heldMs = now.getTime() - Date.parse(h.hold_at);
   const entry: HoldEntry = { hold_by: h.hold_by ?? null, hold_at: h.hold_at, reason: h.hold_reason ?? null, resumed_by: by, resumed_at: now.toISOString() };
@@ -689,9 +789,10 @@ export async function undoLastInwardStep(id: string, expectedStep: number, by: s
   const target = lastInwardUndoStep(flow);
   if (!target?.row?.id) throw new Error('Nothing to undo on this inward.');
   if (target.def.no !== expectedStep) throw new Error(STALE_MSG);
-  if (!canActInwardStep(by, target.def.no)) throw new Error(INWARD_LOCKED_TIP);
+  if (!canActInwardStep(by, target.def.no)) throw new Error(inwardLockedTip(target.def.no));
   const { data, error } = await supabase.from('bhiwandi_inward_steps')
-    .update({ status: 'pending', done_at: null, done_by: null, vehicle_number: null, lot_numbers: null, remark: null, ...NO_SAMPLE_DATA })
+    .update({ status: 'pending', done_at: null, done_by: null, vehicle_number: null, lot_numbers: null, remark: null, ...NO_SAMPLE_DATA,
+      ...(target.def.docStep === 3 ? NO_RECEIVED_DATA : {}) })
     .eq('id', target.row.id).eq('status', 'done').select('id');
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error(STALE_MSG);
@@ -701,7 +802,8 @@ export async function undoLastInwardStep(id: string, expectedStep: number, by: s
     { [`inward_step_${target.def.no}`]: 'done', ...(target.row.vehicle_number ? { vehicle_number: target.row.vehicle_number } : {}),
       ...(target.row.lot_numbers?.length ? { lot_no: target.row.lot_numbers.map(l => l.lot_no).join('; ') } : {}),
       ...(target.def.kind === 'sample' ? { sent_to: sampleToOfStep(target.def.no) } : {}),
-      ...(target.row.sent_date ? { sent_date: target.row.sent_date } : {}), ...(target.row.medium ? { sent_through: sentThroughText(target.row) } : {}) },
+      ...(target.row.sent_date ? { sent_date: target.row.sent_date } : {}), ...(target.row.medium ? { sent_through: sentThroughText(target.row) } : {}),
+      ...(target.row.received_by ? { received_by: target.row.received_by, received_date: target.row.received_date } : {}) },
     { [`inward_step_${target.def.no}`]: 'pending' });
 }
 

@@ -5,8 +5,8 @@ import { normalizeSearchText } from '../lib/utils';
 import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
-  INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeLotStep,
-  deleteInward, inwardFileUrl, inwardStepDef, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
+  INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardDocStep, completeLotStep,
+  deleteInward, holdInward, inwardFileUrl, inwardStepDef, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
   type InwardEntry, type InwardItem, type InwardStepRow,
 } from '../lib/bhiwandiInwardFlow';
 import type { DocStepInput } from '../lib/bhiwandiDocFlow';
@@ -103,6 +103,9 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
     run(async () => { if (openItem) await completeLotStep(openItem.e.id, lots, remark, by); });
   const onSample = (stepNo: number, answer: 'yes' | 'no', o: { input?: DocStepInput; reason?: string }) =>
     run(async () => { if (openItem) await answerSampleStep(openItem.e.id, stepNo, answer, { by, ...o }); });
+  const onDocStep = (stepNo: number, input: DocStepInput) =>
+    run(async () => { if (openItem) await completeInwardDocStep(openItem.e.id, stepNo, input, by); });
+  const onHold = (reason: string) => run(async () => { if (openItem) await holdInward(openItem.e.id, { by, reason }); });
   const onResume = () => run(async () => { if (openItem) await resumeInward(openItem.e.id, by); });
   const onUndo = (stepNo: number) => run(async () => { if (openItem) await undoLastInwardStep(openItem.e.id, stepNo, by); });
   const onDelete = async (reason: string) => {
@@ -132,7 +135,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:basis-full max-md:w-fit">
           {pills.map(p => (
             <div key={p.key} onClick={() => pickPill(p.key)} className={pillCls(pill === p.key)}
-              title={p.key === 'hold' ? 'Inwards on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : 'All inwards in process (Steps 2–5), not on hold'}>
+              title={p.key === 'hold' ? 'Inwards on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : 'All inwards in process (Steps 2–8), not on hold'}>
               {p.label} ({pillCount(p.key)})
             </div>
           ))}
@@ -220,7 +223,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
 
       {openItem && (
         <BhiwandiInwardDrawer item={openItem} now={now} roster={roster} email={email} busy={busy} error={actionError}
-          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onLots={onLots} onSample={onSample} onResume={onResume} onUndo={onUndo}
+          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onLots={onLots} onSample={onSample} onDocStep={onDocStep} onHold={onHold} onResume={onResume} onUndo={onUndo}
           onDelete={onDelete} onEdit={() => openEdit(openItem.e)} onClose={closeDrawer} />
       )}
     </>
