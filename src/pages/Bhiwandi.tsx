@@ -58,13 +58,12 @@ export function Bhiwandi() {
   // 2026-12-21: [ Outward | Documentation ] — Documentation kept in the URL as ?tab=docs.
   // 2026-12-22: + Inward (?tab=inward).
   const [tab, setTab] = useState<MainTab>(() => { const t = searchParams.get('tab'); return t === 'docs' || t === 'inward' ? t : 'outward'; });
-  // 2026-12-22: Documentation → [ Outward | Inward ], kept as ?tab=docs&doc=outward|inward.
-  // Old ?tab=docs links (no doc=) open Documentation → Outward.
-  const [docSub, setDocSub] = useState<'outward' | 'inward'>(() => (searchParams.get('doc') === 'inward' ? 'inward' : 'outward'));
+  // 2026-12-25: the Documentation → [ Outward | Inward ] sub-toggle is gone (Inward's documentation is
+  // Inward Steps 6–8). Documentation = the Outward documentation list; old ?tab=docs&doc=… links open it.
   const pickTab = (t: MainTab) => {
     setTab(t);
     setOpenKey(null);
-    setSearchParams(t === 'docs' ? { tab: 'docs', doc: docSub } : t === 'inward' ? { tab: 'inward' } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
+    setSearchParams(t === 'docs' ? { tab: 'docs' } : t === 'inward' ? { tab: 'inward' } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
   };
   // 2026-12-22: back from the Inward form page (?tab=inward&open=<id>) → that entry's drawer opens; the param is then dropped.
   const [inOpenId] = useState(() => (searchParams.get('tab') === 'inward' ? searchParams.get('open') : null));
@@ -72,10 +71,6 @@ export function Bhiwandi() {
   const [inEntries, setInEntries] = useState<InwardEntry[]>([]);
   const [inSteps, setInSteps] = useState<InwardStepRow[]>([]);
   const [inError, setInError] = useState('');
-  const pickDocSub = (d: 'outward' | 'inward') => {
-    setDocSub(d);
-    setSearchParams({ tab: 'docs', doc: d }, { replace: true });
-  };
   const [docRows, setDocRows] = useState<DocStepRow[]>([]);
   const [docError, setDocError] = useState('');
   const [tile, setTile] = useState<TileKey | null>(null);
@@ -279,8 +274,6 @@ export function Bhiwandi() {
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">Bhiwandi</h1>
             <p className="text-xs text-g500 mt-1 font-light">{tab === 'inward'
               ? 'Goods coming into the Bhiwandi godown — Step 1 is the “New Inward” form, then Steps 2–8.'
-              : tab === 'docs' && docSub === 'inward'
-              ? 'Inward documentation at the godown.'
               : tab === 'docs'
               ? 'LR hard copy from the godown to the main office — every DO whose Outward Step 14 (LR upload) is done.'
               : 'Outward steps for every emailed DO (all warehouses except Wada).'}</p>
@@ -291,26 +284,11 @@ export function Bhiwandi() {
             <div onClick={() => pickTab('inward')} className={pillCls(tab === 'inward')}>Inward</div>
           </div>
         </div>
-        {tab === 'docs' && (
-          // Documentation sub-tabs — small segmented switch, fits on a phone.
-          <div className="mt-3 flex items-center gap-2">
-            <span className="font-mono text-[9px] font-bold tracking-[2px] uppercase text-g400">Documentation</span>
-            <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] w-fit">
-              <div onClick={() => pickDocSub('outward')} className={pillCls(docSub === 'outward')}>Outward</div>
-              <div onClick={() => pickDocSub('inward')} className={pillCls(docSub === 'inward')}>Inward</div>
-            </div>
-          </div>
-        )}
       </div>
 
       {tab === 'inward' ? (
         <BhiwandiInwardView entries={inEntries} steps={inSteps} loadError={loadError || inError} now={now}
           loading={loading} email={email} roster={data.roster} onReload={reload} initialOpenId={inOpenId} />
-      ) : tab === 'docs' && docSub === 'inward' ? (
-        <div className="mx-4 md:mx-6 mt-4 bg-white border border-g200 rounded px-6 py-12 text-center">
-          <div className="font-serif text-lg text-blk">Inward documentation — coming soon</div>
-          <div className="text-xs text-g500 mt-1 font-light">The steps will be added here later.</div>
-        </div>
       ) : tab === 'docs' ? (
         <BhiwandiDocView dos={dos} rows={rows} docRows={docRows} docError={loadError || docError} linkInfo={linkInfo} now={now}
           loading={loading} email={email} roster={data.roster} onReload={reload} />
