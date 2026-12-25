@@ -148,9 +148,24 @@ export interface ActiveDoer {
   role: DoerRole;
 }
 
+// 2026-12-25: the opening load (sign-in check + all lists) gets this long before the
+// "Authorized Access Only" spinner gives way to an error with a Retry button.
+export const STARTUP_TIMEOUT_MS = 45_000;
+export type StartupError = 'timeout' | 'failed';
+
+// A read that failed because the server or network did (statement timeout = 57014, a 5xx,
+// no connection) — not an RLS / permission answer, which some logins get by design.
+function isServerOrNetworkError(e: any): boolean {
+  if (!e) return false;
+  if (e.code === '57014') return true;
+  return /fetch|network|timeout|timed out|gateway|unavailable|internal server/i.test(`${e.message || ''} ${e.details || ''}`);
+}
+
 interface AppContextType {
   data: DataStore;
   loading: boolean;
+  /** 2026-12-25: the first load after opening the app hung or failed — App.tsx shows an error + Retry. */
+  startupError: StartupError | null;
   user: User | null;
   authError: string | null;
   addEnquiry: (enquiry: Enquiry) => Promise<void>;
@@ -270,7 +285,8 @@ interface AppContextType {
   attachmentModal: { type: 'enquiry' | 'quote' | 'order' | null, id: string | null };
   openAttachmentModal: (type: 'enquiry' | 'quote' | 'order', id: string) => void;
   closeAttachmentModal: () => void;
-  refreshData: () => Promise<void>;
+  /** Resolves false when a list failed on the server / network. */
+  refreshData: () => Promise<boolean>;
   syncGmailEnquiries: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -355,6 +371,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [loading, setLoading] = useState(true);
+  const [startupError, setStartupError] = useState<StartupError | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -394,6 +411,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
+    // 2026-12-25: time limit on the opening load. If the sign-in check or the lists
+    // have not come back in STARTUP_TIMEOUT_MS, show the error screen (App.tsx).
+    // A late success still clears it; a load where a list failed on the server shows it too.
+    const startupTimer = setTimeout(() => { if (mounted) setStartupError('timeout'); }, STARTUP_TIMEOUT_MS);
+    const finishStartup = (ok: boolean) => {
+      clearTimeout(startupTimer);
+      if (mounted) setStartupError(ok ? null : 'failed');
+    };
+
     // Check active session
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!mounted) return;
@@ -401,12 +427,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUser(validatedUser);
       setAuthChecked(true);
       if (validatedUser) {
-        refreshData().finally(() => {
+        refreshData().then(finishStartup).finally(() => {
           if (mounted) setLoading(false);
         });
       } else {
+        finishStartup(true);
         setLoading(false);
       }
+    }).catch(err => {
+      console.error('Sign-in check failed:', err);
+      finishStartup(false);
     });
 
     // Listen for auth changes
@@ -431,6 +461,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       mounted = false;
+      clearTimeout(startupTimer);
       subscription.unsubscribe();
     };
   }, []);
@@ -950,22 +981,10 @@ const mapEnquiryToDB = (e: any) => {
     return obj;
   };
 
-  const refreshData = async () => {
+  /** Resolves false when a list failed on the server / network (2026-12-25: used by the startup error screen). */
+  const refreshData = async (): Promise<boolean> => {
     try {
-      const [
-        { data: enquiries },
-        { data: quotes },
-        { data: orders },
-        { data: customers },
-        { data: followups },
-        { data: settings },
-        { data: signatories },
-        { data: units },
-        { data: bankAccountsData },
-        { data: rosterData },
-        { data: dispatchEntriesData },
-        { data: ticketsData },
-      ] = await Promise.all([
+      const results = await Promise.all([
         fetchAllRows(() => supabase.from('enquiries').select('*').order('recv', { ascending: false }).order('id')),
         fetchAllRows(() => supabase.from('quotes').select('*').order('date', { ascending: false }).order('id')),
         fetchAllRows(() => supabase.from('orders').select('*').order('po_date', { ascending: false }).order('id')),
@@ -983,6 +1002,22 @@ const mapEnquiryToDB = (e: any) => {
         // 2026-12-19: before the lists are set, so the forms' first generateId() sees the counters.
         refreshIdFloors(),
       ]);
+      const [
+        { data: enquiries },
+        { data: quotes },
+        { data: orders },
+        { data: customers },
+        { data: followups },
+        { data: settings },
+        { data: signatories },
+        { data: units },
+        { data: bankAccountsData },
+        { data: rosterData },
+        { data: dispatchEntriesData },
+        { data: ticketsData },
+      ] = results;
+      const failed = results.filter(r => r && isServerOrNetworkError((r as { error?: unknown }).error));
+      if (failed.length) console.error('Some lists did not load from Supabase:', failed.map(r => (r as { error?: unknown }).error));
 
       setData({
         enquiries: (enquiries || []).map(mapEnquiryFromDB),
@@ -1004,8 +1039,10 @@ const mapEnquiryToDB = (e: any) => {
         tickets: (ticketsData || []).map(mapTicketFromDB),
       });
       await linkPendingPOSubmissions();
+      return failed.length === 0;
     } catch (error) {
       console.error('Error fetching data from Supabase:', error);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -2831,6 +2868,7 @@ const mapEnquiryToDB = (e: any) => {
       value={{
         data,
         loading,
+        startupError,
         user,
         authError,
         addEnquiry,

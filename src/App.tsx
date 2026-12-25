@@ -50,7 +50,7 @@ import { CoordinatorPage as FmsCoordinator } from './fms/pages/Coordinator';
 import { AdminUsersPage as FmsAdminUsers, AdminUserPage as FmsAdminUser, AdminSettingsPage as FmsAdminSettings } from './fms/pages/Admin';
 
 function AuthWrapper({ children }: { children: React.ReactNode }) {
-  const { user, loading, isBhiwandiOnly, logout } = useAppStore();
+  const { user, loading, startupError, isBhiwandiOnly, logout } = useAppStore();
   const location = useLocation();
 
   // Bhiwandi-only login (docs/bhiwandi_only_login.md): every path except the
@@ -59,6 +59,33 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
   // 2026-12-22: + the Inward New / Edit pages (/bhiwandi/inward/…).
   if (user && isBhiwandiOnly && location.pathname !== BHIWANDI_PATH && !location.pathname.startsWith(`${BHIWANDI_PATH}/inward/`)) {
     return <Navigate to={BHIWANDI_PATH} replace />;
+  }
+
+  // 2026-12-25: the opening load hung past STARTUP_TIMEOUT_MS or a list failed on the
+  // server (e.g. a database statement timeout) — say so instead of spinning or showing empty lists.
+  if (startupError) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-cream p-6">
+        <div className="flex flex-col items-center gap-4 max-w-sm text-center">
+          <div className="font-mono text-[10px] font-bold tracking-[4px] uppercase text-blk opacity-50">Authorized Access Only</div>
+          <div className="text-lg font-bold text-blk">
+            {startupError === 'timeout' ? 'Loading is taking too long' : 'Some data could not be loaded'}
+          </div>
+          <div className="text-sm text-blk opacity-70">
+            {startupError === 'timeout'
+              ? 'The server did not answer in time. Check your internet connection, then try again.'
+              : 'The server had a problem sending the data. Please try again. If it keeps happening, tell MIS.'}
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-6 py-2 rounded-lg bg-blk text-cream text-sm font-bold hover:opacity-90"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (loading) {
