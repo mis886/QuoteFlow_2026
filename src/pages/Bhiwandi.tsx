@@ -297,7 +297,7 @@ export function Bhiwandi() {
         </div>
         {tab !== 'inward' && (
           <div className="mt-3 flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] w-fit">
-            <div onClick={() => { if (tab !== 'outward') pickTab('outward'); }} className={pillCls(tab === 'outward')}>Outward steps</div>
+            <div onClick={() => { if (tab !== 'outward') pickTab('outward'); }} className={pillCls(tab === 'outward')}>Outward</div>
             <div onClick={() => { if (tab !== 'docs') pickTab('docs'); }} className={pillCls(tab === 'docs')}>LR Documentation</div>
           </div>
         )}
