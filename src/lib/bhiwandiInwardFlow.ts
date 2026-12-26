@@ -99,9 +99,9 @@ export const FACTORY_SAMPLE_STEP: InwardStepNo = 5;
 export const INWARD_STEPS: InwardStepDef[] = [
   { no: 1, title: 'Inward form filled', short: 'Form filled', actors: INWARD_ACTORS, tatHours: 0, kind: 'form', fields: [] },
   // (stored 2 "Vehicle arrived at warehouse?" removed 2026-12-26 — the vehicle no. is in the form.)
-  // TAT 1h from Step 1 (form submitted / re-submitted) — placeholder.
-  { no: 3, title: 'Enter warehouse lot number', short: 'Lot number', actors: INWARD_ACTORS, tatHours: 1, kind: 'lots', fields: ['lot_numbers', 'remark'] },
-  // TAT 24h each (Inward's own values).
+  // TAT 8h from Step 1 (form submitted / re-submitted) — user decision 2026-12-26.
+  { no: 3, title: 'Enter warehouse lot number', short: 'Lot number', actors: INWARD_ACTORS, tatHours: 8, kind: 'lots', fields: ['lot_numbers', 'remark'] },
+  // TAT 24h (1 day) each, from the step before being done — user decision 2026-12-26 (Inward's own values).
   // 2026-12-26 (user): renamed from "Sample sent to office" — the documents go with the sample.
   { no: 4, title: 'Sample and documents sent to office', short: 'Sample & docs to office', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample and documents not sent to office', fields: ['sent_to', 'sent_date', 'medium'] },
   { no: 5, title: 'Sample sent to factory', short: 'Sample to factory', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample not sent to factory', fields: ['sent_to', 'sent_date', 'medium'] },
