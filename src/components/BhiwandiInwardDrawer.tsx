@@ -4,10 +4,10 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  DOC_SENT_STEP, INWARD_DOC_STEP_TEXT, FORM_STEP, INWARD_FILES, LOT_STEP, MAX_LOT_LEN, inwardShowNo, inwardDocDoneText, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
+  FORM_STEP, INWARD_FILES, LOT_STEP, MAX_LOT_LEN, inwardShowNo, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, sampleDoneText, sampleNotSentText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
   type InwardItem, type InwardStepView, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
-import { docStepError, type DocStepInput } from '../lib/bhiwandiDocFlow';
+import type { DocStepInput } from '../lib/bhiwandiDocFlow';
 import { DocStepForm, blankDocForm } from './BhiwandiDocDrawer';
 import { BhiwandiTimeBar, WhoLine, fmtWhen } from './BhiwandiList';
 import { whoName } from '../lib/bhiwandiWho';
@@ -54,7 +54,7 @@ const Field = ({ label, children, wide }: { label: string; children: ReactNode; 
   </div>
 );
 
-export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onLots, onSample, onDocStep, onHold, onResume, onUndo, onDelete, onEdit, onClose }: {
+export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onLots, onSample, onResume, onUndo, onDelete, onEdit, onClose }: {
   item: InwardItem;
   now: number;
   roster: TeamMember[];
@@ -64,12 +64,8 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   canDelete: boolean;
   /** Lot step (stored 3, shown Step 2): product + lot rows (one product may have several lots) + remark. */
   onLots: (entries: LotEntryInput[], remark: string) => Promise<boolean>;
-  /** Steps 4–5 (office / factory sample): Yes with the form, or No → on hold. */
+  /** Sample steps (stored 4 office / 5 factory): Yes with the form, or No → on hold. */
   onSample: (stepNo: number, answer: 'yes' | 'no', o: { input?: DocStepInput; reason?: string }) => Promise<boolean>;
-  /** Steps 6–8 (Documentation copies): the step's form → Done. */
-  onDocStep: (stepNo: number, input: DocStepInput) => Promise<boolean>;
-  /** Steps 6–8: "Put on hold" (reason required). */
-  onHold: (reason: string) => Promise<boolean>;
   onResume: () => Promise<boolean>;
   onUndo: (stepNo: number) => Promise<boolean>;
   onDelete: (reason: string) => Promise<boolean>;
@@ -84,12 +80,6 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [lotTried, setLotTried] = useState(false);
   /** Steps 4–5: sent date (today at first), then sent through + its fields (the Documentation form). */
   const [sample, setSample] = useState<DocStepInput>(() => blankDocForm(1));
-  /** Steps 6–8: the Documentation step's form (dates default to today, as there). */
-  const docStepOf = (n: number | null) => (n ? inwardStepDef(n)?.docStep ?? null : null);
-  const [docForm, setDocForm] = useState<DocStepInput>(() => blankDocForm(docStepOf(flow.current)));
-  const [confirmHold, setConfirmHold] = useState(false);
-  const [holdReason, setHoldReason] = useState('');
-  const [holdErr, setHoldErr] = useState('');
   const [localErr, setLocalErr] = useState('');
   const [footerMsg, setFooterMsg] = useState('');
   const [confirmUndo, setConfirmUndo] = useState(false);
@@ -97,32 +87,17 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [noReason, setNoReason] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
-  useEffect(() => { setLots(lotStartRows()); setLotRemark(''); setLotTried(false); setSample(blankDocForm(1)); setDocForm(blankDocForm(docStepOf(flow.current))); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
+  useEffect(() => { setLots(lotStartRows()); setLotRemark(''); setLotTried(false); setSample(blankDocForm(1)); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
   useEffect(() => {
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !confirmUndo && !confirmNo && !confirmDelete && !confirmHold) onClose(); };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !confirmUndo && !confirmNo && !confirmDelete) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, confirmUndo, confirmNo, confirmDelete, confirmHold]);
+  }, [onClose, confirmUndo, confirmNo, confirmDelete]);
 
   const onHoldNow = flow.state === 'hold';
   const undoStep = lastInwardUndoStep(flow);
   const canUndo = canActInwardStep(email, undoStep?.def.no ?? LOT_STEP);
   const canResume = onHoldNow && canHoldInward(email, flow.current);
-  // Steps 6–8 (Documentation copies): a separate "Put on hold" button, as in Documentation.
-  const canHold = flow.state === 'open' && !!flow.current && inwardStepDef(flow.current).kind === 'doc' && canHoldInward(email, flow.current);
-  const doHold = async () => {
-    if (!holdReason.trim()) { setHoldErr('Enter the reason for the hold.'); return; }
-    if (await onHold(holdReason)) { setConfirmHold(false); setHoldReason(''); }
-  };
-  /** Step 6's sent date — Step 8's received date can't be before it. */
-  const docSentDate = flow.steps.find(s => s.def.no === DOC_SENT_STEP && s.state === 'done')?.row?.sent_date ?? null;
-  const saveDocStep = async (stepNo: number) => {
-    const n = docStepOf(stepNo);
-    if (!n) return;
-    const err = docStepError(n, docForm, docSentDate);
-    setLocalErr(err);
-    if (!err) await onDocStep(stepNo, docForm);
-  };
   /** Step 1 undone: "Edit form" (the same page, onEdit) instead of "Edit details". */
   const reopened = isFormReopened(flow);
   const canEdit = item.editable && canAddInward(email) && !reopened;
@@ -267,7 +242,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
           <div className="px-4 py-3">
             {onHoldNow && flow.hold && (
               <div className="mb-2 rounded-[5px] border border-[#E9730C]/40 bg-[#FFF4E5] px-3 py-2 text-[12px] text-blk max-md:text-[13px]">
-                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {inwardShowNo(flow.current!)}{noStep?.noText ? ` — ${noStep.noText}` : noStep && INWARD_DOC_STEP_TEXT[noStep.no] ? ` — ${INWARD_DOC_STEP_TEXT[noStep.no]}` : ''} · TAT paused</div>
+                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {inwardShowNo(flow.current!)}{noStep?.noText ? ` — ${noStep.noText}` : ''} · TAT paused</div>
                 {flow.hold.hold_reason && <div className="mt-0.5">“{flow.hold.hold_reason}”</div>}
                 <WhoLine word="On hold" who={whoName(flow.hold.hold_by, roster)} at={flow.hold.hold_at} />
                 {canResume ? (
@@ -320,9 +295,6 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                       </div>
                     )}
                     {s.state === 'done' && s.def.kind === 'sample' && s.row && <div className="text-[11.5px] text-blk font-medium mt-1 break-words max-md:text-[12.5px]">Yes — sent {sampleDoneText(s.row)}</div>}
-                    {s.state === 'done' && s.def.kind === 'doc' && s.def.docStep && inwardDocDoneText(s.def.docStep, s.row) && (
-                      <div className="text-[11.5px] text-blk font-medium mt-1 break-words max-md:text-[12.5px]">{inwardDocDoneText(s.def.docStep, s.row)}</div>
-                    )}
                     {item.holds.filter(h => h.step === s.def.no).map((h, i) => (
                       <div key={`${h.hold_at}${i}`}>
                         <WhoLine word="No — on hold" who={whoName(h.hold_by, roster)} at={h.hold_at} reason={h.reason} tone="warn" />
@@ -342,13 +314,6 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                     )}
                     {isNow && !onHoldNow && !can && (
                       <div className="mt-2 text-[11.5px] text-g600 bg-g100 border border-g200 rounded-[4px] px-2.5 py-1.5 max-md:text-[12.5px]">{inwardLockedTip(s.def.no)}</div>
-                    )}
-                    {isNow && !onHoldNow && can && s.def.kind === 'doc' && s.def.docStep && (
-                      <div className="mt-2 space-y-2">
-                        <DocStepForm stepNo={s.def.docStep} value={docForm} onChange={v => { setDocForm(v); setLocalErr(''); }} disabled={off} minDate={docSentDate} />
-                        <button type="button" disabled={off} onClick={() => void saveDocStep(s.def.no)} className={`${btn} w-full bg-blk text-white hover:bg-dark disabled:cursor-wait`}>Done</button>
-                        {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
-                      </div>
                     )}
                     {isNow && !onHoldNow && can && s.def.kind === 'lots' && (
                       <div className="mt-2 space-y-2">
@@ -409,7 +374,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
           </div>
         </div>
 
-        {(canUndo || canDelete || canHold) && (
+        {(canUndo || canDelete) && (
           <div className="px-4 py-2.5 border-t border-g200 bg-g100/40 shrink-0">
             <div className="flex items-center gap-2">
               {canUndo && (
@@ -417,13 +382,6 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                   title={undoStep ? `Takes back: Step ${inwardShowNo(undoStep.def.no)} ${undoStep.def.title}` : 'Nothing to undo yet'}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
                   <Undo2 size={11} /> Undo last step
-                </button>
-              )}
-              {canHold && (
-                <button type="button" onClick={() => { setFooterMsg(''); setHoldReason(''); setHoldErr(''); setConfirmHold(true); }} disabled={busy}
-                  title="Put this inward on hold at its current step (TAT paused)"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B45309] border border-[#E9730C]/50 rounded-[4px] px-2 py-[3px] hover:bg-[#FFF4E5] transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
-                  <Pause size={11} /> Put on hold
                 </button>
               )}
               {canDelete && (
@@ -449,21 +407,12 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
         </ConfirmDialog>
       )}
       {confirmNo && (
-        <ConfirmDialog title={`Sample not sent to ${noStep ? sampleToOfStep(noStep.no) : ''} — put ${e.inward_no} on hold?`} confirmLabel="Put on hold" busy={busy}
+        <ConfirmDialog title={`${noStep ? sampleNotSentText(noStep.no) : 'Sample not sent'} — put ${e.inward_no} on hold?`} confirmLabel="Put on hold" busy={busy}
           onConfirm={() => void doNo()} onCancel={() => setConfirmNo(false)}>
           <p>The TAT timer stops until Resume; Step {inwardShowNo(flow.current!)} is then asked again.</p>
           <textarea value={noReason} onChange={ev => setNoReason(ev.target.value)} rows={2} placeholder="Reason (optional), e.g. sample not ready" autoFocus
             className="mt-2 w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
           {error && <p className="mt-1 text-[12px] font-semibold text-[#9A0000]">{error}</p>}
-        </ConfirmDialog>
-      )}
-      {confirmHold && flow.current && (
-        <ConfirmDialog title={`Put ${e.inward_no} on hold at Step ${inwardShowNo(flow.current)}?`} confirmLabel="Put on hold" busy={busy}
-          onConfirm={() => void doHold()} onCancel={() => setConfirmHold(false)}>
-          <p>The TAT timer stops until Resume; it then carries on at the same step.</p>
-          <textarea value={holdReason} onChange={ev => { setHoldReason(ev.target.value); setHoldErr(''); }} rows={2} placeholder="Reason (required)" autoFocus
-            className="mt-2 w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
-          {(holdErr || error) && <p className="mt-1 text-[12px] font-semibold text-[#9A0000]">{holdErr || error}</p>}
         </ConfirmDialog>
       )}
       {confirmDelete && (

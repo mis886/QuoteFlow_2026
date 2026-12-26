@@ -284,7 +284,7 @@ export function Bhiwandi() {
             <div className="font-mono text-[9px] font-bold tracking-[3px] uppercase text-red-mrt mb-1">Godown</div>
             <h1 className="font-serif text-2xl text-blk tracking-tight leading-tight">Bhiwandi</h1>
             <p className="text-xs text-g500 mt-1 font-light">{tab === 'inward'
-              ? 'Goods coming into the Bhiwandi godown — Step 1 is the “New Inward” form, then Steps 2–7.'
+              ? 'Goods coming into the Bhiwandi godown — Step 1 is the “New Inward” form, then Steps 2–4.'
               : tab === 'docs'
               ? 'LR hard copy from the godown to the main office — every DO whose Outward Step 14 (LR upload) is done.'
               : 'Outward steps for every emailed DO (all warehouses except Wada).'}</p>
