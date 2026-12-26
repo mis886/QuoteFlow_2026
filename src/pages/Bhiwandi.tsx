@@ -281,7 +281,7 @@ export function Bhiwandi() {
           <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
             <div onClick={() => pickTab('outward')} className={pillCls(tab === 'outward')}>Outward</div>
             <div onClick={() => pickTab('docs')} className={pillCls(tab === 'docs')}>Documentation</div>
-            <div onClick={() => pickTab('inward')} className={pillCls(tab === 'inward')}>Inward</div>
+            <div onClick={() => pickTab('inward')} className={pillCls(tab === 'inward')}>Inward &amp; Documentation</div>
           </div>
         </div>
       </div>
