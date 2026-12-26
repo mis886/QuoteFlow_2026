@@ -6,7 +6,7 @@ import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
   INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, buildInwardItems, canAddInward, canDeleteInward, completeLotStep,
-  currentStepTitle, deleteInward, inwardFileUrl, inwardShowNo, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
+  currentStepTitle, deleteInward, inwardFileUrl, isWadaInward, inwardShowNo, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
   type InwardEntry, type InwardItem, type InwardStepRow, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import type { DocStepInput } from '../lib/bhiwandiDocFlow';
@@ -186,7 +186,9 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
                     className={`${GRID} flex flex-col gap-1.5 px-3 py-[10px] border-b border-g200 last:border-b-0 hover:bg-g100 focus:bg-g100 focus:outline-none cursor-pointer transition-colors`}>
                     <div className="font-mono text-[12px] font-bold text-red-mrt">{e.inward_no}</div>
                     <div className="text-[12px] text-g700"><span className="md:hidden text-g500">Warehouse: </span>{e.warehouse}</div>
-                    <div className="min-w-0 text-[12px] text-g700 leading-snug break-words"><span className="md:hidden text-g500">Party: </span>{e.party_name}</div>
+                    <div className="min-w-0 text-[12px] text-g700 leading-snug break-words"><span className="md:hidden text-g500">Party: </span>{e.party_name}
+                      {isWadaInward(e) && <span className="ml-1.5 align-middle font-mono text-[9px] font-bold tracking-[1px] uppercase text-[#0E7490] bg-[#E0F2F7] rounded-[3px] px-1 py-[1px]" title="Product received from Wada Factory — no sample to the factory">Wada</span>}
+                    </div>
                     <div className="min-w-0 text-[12px] text-blk leading-snug break-words"><span className="md:hidden text-g500">Material: </span>
                       <span title={e.lines.length > 1 ? e.lines.map(l => l.material_name).join('\n') : undefined}>{materialSummary(e.lines)}</span>
                     </div>
@@ -207,8 +209,8 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
                       </div>
                       <div className="flex items-center gap-[3px]">
                         {flow.steps.map(s => (
-                          <span key={s.def.no} title={`Step ${inwardShowNo(s.def.no)} · ${s.def.title}`}
-                            className={`w-[9px] h-[9px] rounded-full shrink-0 ${s.state === 'done' ? 'bg-[#107E3E]' : s.state === 'current' ? 'bg-[#2563EB] ring-[3px] ring-[#2563EB]/30' : 'bg-g300'}`} />
+                          <span key={s.def.no} title={`Step ${inwardShowNo(s.def.no)} · ${s.def.title}${s.state === 'skipped' ? ' · Skipped (Wada Factory)' : ''}`}
+                            className={`w-[9px] h-[9px] rounded-full shrink-0 ${s.state === 'skipped' ? 'border-[1.5px] border-dashed border-g400 bg-transparent' : s.state === 'done' ? 'bg-[#107E3E]' : s.state === 'current' ? 'bg-[#2563EB] ring-[3px] ring-[#2563EB]/30' : 'bg-g300'}`} />
                         ))}
                       </div>
                     </div>

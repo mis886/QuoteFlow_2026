@@ -8,6 +8,10 @@
 // 2026-12-26 (user, later the same day): the three document steps (stored 6–8, Documentation copies) are GONE too;
 // stored 4 became "Sample and documents sent to office". The inward is Done when stored 5 (sample to factory) is
 // done. Old stored 6–8 rows stay in the table and are ignored (like stored 2). Outward LR Documentation is untouched.
+// 2026-12-26 (user): "Product received from" (bhiwandi_inward.received_from, migration 20261226140000) = Party or
+// Wada Factory, a required form field. Wada Factory → no Party Name in the form (party_name saved as 'Wada Factory')
+// and stored 5 "Sample sent to factory" is SKIPPED: Done after stored 4. Worked out each time from received_from
+// (isStepSkipped) — no step rows are written for it, so changing the form back to Party brings the step back.
 // Every "Step N" / "S0N" a person sees goes through inwardShowNo; the comments below use STORED numbers.
 // Order = the position in INWARD_STEPS, never a step_no comparison.
 // Tables bhiwandi_inward + bhiwandi_inward_steps (supabase/migrations/20261222120000_bhiwandi_inward.sql).
@@ -130,7 +134,6 @@ export const inwardStepDef = (n: number) => INWARD_STEPS.find(s => s.no === n)!;
 export const inwardShowNo = (stored: number) => { const i = INWARD_STEPS.findIndex(s => s.no === stored); return i < 0 ? stored : i + 1; };
 /** Stored step_nos after `stored` in INWARD_STEPS order (for "every later step" updates). */
 const laterStepNos = (stored: number) => INWARD_STEPS.slice(INWARD_STEPS.findIndex(s => s.no === stored) + 1).map(s => s.no);
-const LAST_STEP = INWARD_STEPS[INWARD_STEPS.length - 1].no;
 
 export const canAddInward = (email: string | null | undefined) => !!email && INWARD_ACTORS.includes(loginOnly(email));
 export const canActInwardStep = (email: string | null | undefined, stepNo: number) =>
@@ -200,12 +203,30 @@ export function autoTotal(quantity: string | number, packing?: string | null): n
   return p !== null && Number.isFinite(q) && q > 0 ? Math.round(q * p * 1000) / 1000 : null;
 }
 
+// ── Product received from ──────────────────────────────────────────────────
+/** bhiwandi_inward.received_from — DB check ('party', 'wada_factory'). */
+export type ReceivedFrom = 'party' | 'wada_factory';
+export const RECEIVED_FROM_OPTIONS: { key: ReceivedFrom; label: string }[] = [
+  { key: 'party', label: 'Party' }, { key: 'wada_factory', label: 'Wada Factory' },
+];
+export const receivedFromLabel = (r?: string | null) => RECEIVED_FROM_OPTIONS.find(o => o.key === (r || 'party'))?.label ?? 'Party';
+/** party_name saved for a Wada Factory inward (the form has no Party Name then). */
+export const WADA_PARTY_NAME = 'Wada Factory';
+export const isWadaInward = (e: { received_from?: string | null }) => e.received_from === 'wada_factory';
+/** A step that does not apply to this inward: Wada Factory → no sample to the factory. */
+export const isStepSkipped = (e: { received_from?: string | null }, stepNo: number) => stepNo === FACTORY_SAMPLE_STEP && isWadaInward(e);
+export const SKIP_NOTE = 'Wada Factory – not needed';
+/** This inward's last step (Wada Factory: the office sample, as the factory sample is skipped). */
+const lastStepOf = (e: { received_from?: string | null }) => [...INWARD_STEPS].reverse().find(s => !isStepSkipped(e, s.no))!.no;
+
 // ── Rows ────────────────────────────────────────────────────────────────────
 export interface InwardEntry {
   id: string;
   inward_no: string;
   warehouse: InwardWarehouse;
-  party_name: string;
+  /** 2026-12-26: Party / Wada Factory (migration 20261226140000; older rows = 'party'). */
+  received_from: ReceivedFrom;
+  party_name: string;              // 'Wada Factory' when received_from = 'wada_factory'
   invoice_no: string;
   invoice_date: string;           // YYYY-MM-DD
   /** The products (bhiwandi_inward_lines, by seq) — always ≥ 1 (DB-checked). */
@@ -313,7 +334,8 @@ export const lineText = (l: Pick<InwardLine, 'material_name' | 'quantity' | 'pac
   `${l.material_name} — ${packingNumber(l.packing) !== null ? `${l.quantity} × ${l.packing} = ${l.total_qty} ${l.mou}` : `${l.quantity} × ${l.packing} · total ${l.total_qty} ${l.mou}`} (${l.packing_type})`;
 
 // ── Where an entry is ───────────────────────────────────────────────────────
-export type InwardStepState = 'done' | 'current' | 'upcoming';
+/** skipped = does not apply to this inward (isStepSkipped) — never current, not counted, nothing to undo. */
+export type InwardStepState = 'done' | 'current' | 'upcoming' | 'skipped';
 export interface InwardStepView { def: InwardStepDef; state: InwardStepState; row?: InwardStepRow; plannedAt?: string }
 /** state 'hold' = on hold at `current` (TAT paused, never late). */
 export interface InwardFlow { state: 'open' | 'hold' | 'done'; current: InwardStepNo | null; steps: InwardStepView[]; plannedAt?: string; doneAt?: string; hold?: InwardStepRow }
@@ -337,7 +359,7 @@ const isEditable = (flow: InwardFlow) => flow.steps.find(s => s.def.no === LOT_S
 
 /** Steps in INWARD_STEPS order: done ones, then the first not-done step = current, the rest waiting. Rows of steps not
  *  in INWARD_STEPS (old stored 2) are never read. */
-export function deriveInwardFlow(e: Pick<InwardEntry, 'id' | 'created_at' | 'created_by'>, rows: InwardStepRow[]): InwardFlow {
+export function deriveInwardFlow(e: Pick<InwardEntry, 'id' | 'created_at' | 'created_by'> & { received_from?: string | null }, rows: InwardStepRow[]): InwardFlow {
   const by = new Map(rows.map(r => [r.step_no, r]));
   // A stored Step 1 row (2026-12-25) = reopened (pending) or re-submitted (done) — else done on create.
   if (!by.has(FORM_STEP)) by.set(FORM_STEP, formStepRow(e));
@@ -346,6 +368,7 @@ export function deriveInwardFlow(e: Pick<InwardEntry, 'id' | 'created_at' | 'cre
   let current: InwardStepNo | null = null;
   let plannedAt: string | undefined;
   for (const def of INWARD_STEPS) {
+    if (isStepSkipped(e, def.no)) { steps.push({ def, state: 'skipped' }); continue; }
     if (current !== null) { steps.push({ def, state: 'upcoming', row: by.get(def.no) }); continue; }
     const r = by.get(def.no);
     const planned = addHours(prevDone, def.tatHours + (r?.paused_min || 0) / 60);
@@ -467,7 +490,10 @@ export interface InwardLineInput {
   mou: string;
 }
 export interface InwardInput {
-  warehouse: string; partyName: string; invoiceNo: string; invoiceDate: string;
+  warehouse: string;
+  /** '' = not picked yet (a new inward: the user must choose). */
+  receivedFrom: ReceivedFrom | '';
+  partyName: string; invoiceNo: string; invoiceDate: string;
   /** PRODUCTS table — at least one row. */
   lines: InwardLineInput[];
   vehicleNumber?: string; remark?: string;
@@ -505,7 +531,7 @@ export type InwardLineField = 'materialName' | 'quantity' | 'packing' | 'packing
 export type InwardLineKey = `line${number}.${InwardLineField}`;
 export const lineKey = (idx: number, f: InwardLineField): InwardLineKey => `line${idx}.${f}`;
 /** Form field keys — the per-field errors (shown under each field / in each cell) use these. 'lines' = the table as a whole. */
-export type InwardFieldKey = 'warehouse' | 'partyName' | 'invoiceNo' | 'invoiceDate' | 'lines' | InwardLineKey
+export type InwardFieldKey = 'warehouse' | 'receivedFrom' | 'partyName' | 'invoiceNo' | 'invoiceDate' | 'lines' | InwardLineKey
   | 'vehicleNumber' | InwardFileField;
 export type InwardInputOpts = { productNames?: string[]; existing?: Partial<Record<InwardFileField, string | null>> };
 
@@ -534,7 +560,9 @@ export function inwardFieldErrors(i: InwardInput, opts: InwardInputOpts = {}): P
   if (!i.invoiceNo?.trim()) e.invoiceNo = 'Enter the invoice no.';
   if (!isYmd(i.invoiceDate)) e.invoiceDate = 'Enter the invoice date.';
   else if (i.invoiceDate > todayIST()) e.invoiceDate = 'The invoice date can’t be in the future.';
-  if (!i.partyName?.trim()) e.partyName = 'Enter the party name.';
+  if (i.receivedFrom !== 'party' && i.receivedFrom !== 'wada_factory') e.receivedFrom = 'Choose where the product was received from.';
+  // Wada Factory: no Party Name (saved as 'Wada Factory').
+  if (i.receivedFrom !== 'wada_factory' && !i.partyName?.trim()) e.partyName = 'Enter the party name.';
   const v = normVehicle(i.vehicleNumber);
   // 2026-12-26 (user): required (it was asked at the old Step 2).
   if (!v) e.vehicleNumber = 'Enter the vehicle number.';
@@ -581,10 +609,11 @@ const removeFiles = async (paths: (string | undefined)[]) => {
 
 const t = (s?: string) => s?.trim() || null;
 const entryCols = (i: InwardInput) => ({
-  warehouse: i.warehouse, party_name: i.partyName.trim(), invoice_no: i.invoiceNo.trim(),
+  warehouse: i.warehouse, received_from: (i.receivedFrom || 'party') as ReceivedFrom,
+  party_name: i.receivedFrom === 'wada_factory' ? WADA_PARTY_NAME : i.partyName.trim(), invoice_no: i.invoiceNo.trim(),
   invoice_date: i.invoiceDate, vehicle_number: normVehicle(i.vehicleNumber) || null, remark: t(i.remark),
 });
-const ENTRY_LOG_KEYS = ['warehouse', 'party_name', 'invoice_no', 'invoice_date', 'vehicle_number', 'remark'] as const;
+const ENTRY_LOG_KEYS = ['warehouse', 'received_from', 'party_name', 'invoice_no', 'invoice_date', 'vehicle_number', 'remark'] as const;
 /** The products as one History Log value: "Pine Oil — 10 × 180 = 1800 KG (HDPE); Rosin — …". */
 const productsText = (lines: Parameters<typeof lineText>[0][]) => lines.map(lineText).join('; ');
 
@@ -753,7 +782,7 @@ export async function answerSampleStep(id: string, stepNo: number, answer: 'yes'
     }, { onConflict: 'inward_id,step_no' });
     if (error) throw new Error(error.message);
     const text = sentThroughText(cols);
-    void log(e.inward_no, `Inward ${e.inward_no} — Step ${inwardShowNo(stepNo)} ${sampleWhat(to)} sent to ${to} ${sampleDoneText(cols)} by ${shortActor(opts.by)}${stepNo === LAST_STEP ? ' (inward done)' : ''}`, 'update',
+    void log(e.inward_no, `Inward ${e.inward_no} — Step ${inwardShowNo(stepNo)} ${sampleWhat(to)} sent to ${to} ${sampleDoneText(cols)} by ${shortActor(opts.by)}${stepNo === lastStepOf(e) ? ' (inward done)' : ''}`, 'update',
       { [`inward_step_${stepNo}`]: 'pending' }, { [`inward_step_${stepNo}`]: 'done', sent_to: to, sent_date: cols.sent_date, sent_through: text });
     return;
   }

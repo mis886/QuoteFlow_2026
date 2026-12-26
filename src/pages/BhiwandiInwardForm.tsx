@@ -5,7 +5,7 @@ import { useAppStore } from '../store';
 import { actorLabel } from '../lib/loginPerson';
 import {
   INWARD_FILES, INWARD_LOCKED_TIP, INWARD_MOU_OPTIONS, INWARD_WAREHOUSES, autoTotal, blankLine, canAddInward, createInward, editInward,
-  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, normVehicle, resubmitInwardForm, todayIST, totalOf,
+  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, normVehicle, RECEIVED_FROM_OPTIONS, isWadaInward, resubmitInwardForm, todayIST, totalOf,
   type InwardEntry, type InwardFieldKey, type InwardFileField, type InwardInput, type InwardLineField, type InwardLineInput,
 } from '../lib/bhiwandiInwardFlow';
 import { LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
@@ -43,10 +43,11 @@ const thCls = 'font-mono text-[8.5px] font-bold tracking-[1px] uppercase text-g5
 const CellErr = ({ msg }: { msg?: string }) => (msg ? <p className="text-red-mrt text-[10px] mt-0.5 leading-tight max-md:text-[12px]">{msg.replace(/^Product \d+: /, '')}</p> : null);
 
 const blankInput = (): InwardInput => ({
-  warehouse: '', partyName: '', invoiceNo: '', invoiceDate: todayIST(), lines: [blankLine()], vehicleNumber: '', remark: '', files: {},
+  warehouse: '', receivedFrom: '', partyName: '', invoiceNo: '', invoiceDate: todayIST(), lines: [blankLine()], vehicleNumber: '', remark: '', files: {},
 });
 const inputOf = (e: InwardEntry): InwardInput => ({
-  warehouse: e.warehouse, partyName: e.party_name, invoiceNo: e.invoice_no, invoiceDate: e.invoice_date,
+  // Wada Factory: party_name is the fixed 'Wada Factory' — not typed, so a switch to Party starts empty.
+  warehouse: e.warehouse, receivedFrom: e.received_from || 'party', partyName: isWadaInward(e) ? '' : e.party_name, invoiceNo: e.invoice_no, invoiceDate: e.invoice_date,
   lines: e.lines.length ? e.lines.map(lineInputOf) : [blankLine()],
   vehicleNumber: e.vehicle_number || '', remark: e.remark || '', files: {},
 });
@@ -198,12 +199,29 @@ export function BhiwandiInwardForm() {
               </div>
             )}
 
-            {/* Inward Details: Warehouse · Invoice No · Invoice Date · Vehicle Number · Party Name in one card.
-                2026-12-26 (user): Vehicle Number is required here — the old Step 2 "Vehicle arrived?" is gone. */}
+            {/* Inward Details: Product received from, then Warehouse · Invoice No · Invoice Date · Vehicle Number · Party Name.
+                2026-12-26 (user): Vehicle Number is required here — the old Step 2 "Vehicle arrived?" is gone.
+                2026-12-26 (user): Product received from = Party / Wada Factory (required, none picked on a new inward);
+                Wada Factory → no Party Name (saved as 'Wada Factory') and no "Sample sent to factory" step. */}
             <div className={cardCls}>
               <div className={`${cardHeaderCls} flex items-center justify-between gap-3`}>
                 <span>Inward Details</span>
                 <span className="tracking-[1px] text-g500">Inward No. <span className="text-[12px] text-blk normal-case tracking-normal ml-1">{entry ? entry.inward_no : 'Auto on save'}</span></span>
+              </div>
+              <div className="mb-[12px]">
+                <label className={topLabelCls}>Product received from <Req /></label>
+                <div role="radiogroup" aria-label="Product received from" className="flex gap-2 max-md:flex-col">
+                  {RECEIVED_FROM_OPTIONS.map(o => {
+                    const on = form.receivedFrom === o.key;
+                    return (
+                      <button key={o.key} type="button" role="radio" aria-checked={on} onClick={() => set({ receivedFrom: o.key }, 'receivedFrom', 'partyName')}
+                        className={`h-[36px] px-4 rounded-[4px] border text-[12.5px] font-semibold transition-colors max-md:h-11 max-md:text-[14px] ${on ? 'border-blk bg-blk text-white' : errors.receivedFrom ? 'border-red-mrt text-g700 bg-white hover:bg-g100' : 'border-g300 text-g700 bg-white hover:bg-g100'}`}>
+                        {o.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <Err msg={errors.receivedFrom} />
               </div>
               <div className="grid grid-cols-6 gap-[12px] max-lg:grid-cols-3 max-md:grid-cols-1">
                 <div className="min-w-0">
@@ -232,12 +250,14 @@ export function BhiwandiInwardForm() {
                     onChange={e => set({ vehicleNumber: normVehicle(e.target.value) }, 'vehicleNumber')} className={`${inputCls(errors.vehicleNumber)} h-[36px] font-mono uppercase placeholder:normal-case`} />
                   <Err msg={errors.vehicleNumber} />
                 </div>
-                <div className="min-w-0 col-span-2 max-lg:col-span-2 max-md:col-span-1">
-                  <label className={topLabelCls}>Party Name <Req /></label>
-                  <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
-                    onChange={e => set({ partyName: e.target.value }, 'partyName')} className={`${inputCls(errors.partyName)} h-[36px]`} />
-                  <Err msg={errors.partyName} />
-                </div>
+                {form.receivedFrom !== 'wada_factory' && (
+                  <div className="min-w-0 col-span-2 max-lg:col-span-2 max-md:col-span-1">
+                    <label className={topLabelCls}>Party Name <Req /></label>
+                    <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
+                      onChange={e => set({ partyName: e.target.value }, 'partyName')} className={`${inputCls(errors.partyName)} h-[36px]`} />
+                    <Err msg={errors.partyName} />
+                  </div>
+                )}
               </div>
             </div>
 

@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Check, FileText, Pause, Pencil, Play, Plus, Undo2, X } from 'lucide-react';
+import { Check, CircleDashed, FileText, Pause, Pencil, Play, Plus, Undo2, X } from 'lucide-react';
 import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  FORM_STEP, INWARD_FILES, LOT_STEP, MAX_LOT_LEN, inwardShowNo, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, sampleDoneText, sampleNotSentText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
+  FORM_STEP, INWARD_FILES, SKIP_NOTE, receivedFromLabel, LOT_STEP, MAX_LOT_LEN, inwardShowNo, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, sampleDoneText, sampleNotSentText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
   type InwardItem, type InwardStepView, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import type { DocStepInput } from '../lib/bhiwandiDocFlow';
@@ -42,6 +42,8 @@ export const InwardTimeBar = ({ item, now }: { item: InwardItem; now: number }) 
   : <BhiwandiTimeBar item={{ d: { deleted: false } as any, time: item.time, flow: item.flow as unknown as DoFlow }} now={now} />;
 
 function StepIcon({ s, late }: { s: InwardStepView; late: boolean }) {
+  // 2026-12-26: a step that does not apply (Wada Factory → no sample to the factory), as Outward's skipped steps.
+  if (s.state === 'skipped') return <CircleDashed size={18} className="text-g400" />;
   if (s.state === 'done') return <span className={`w-[18px] h-[18px] rounded-full text-white inline-flex items-center justify-center ${late ? 'bg-[#BB0000]' : 'bg-[#107E3E]'}`}><Check size={11} strokeWidth={3} /></span>;
   if (s.state === 'current') return <span className="w-[18px] h-[18px] rounded-full border-[2.5px] border-red-mrt bg-white inline-block" />;
   return <span className="w-[18px] h-[18px] rounded-full border-2 border-g300 bg-white inline-block" />;
@@ -159,6 +161,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
         <div className="thick-scroll flex-1 overflow-y-auto">
           <div className="px-4 py-3 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[12px] border-b border-g200 max-md:text-[13px]">
             <Field label="Warehouse">{e.warehouse}</Field>
+            <Field label="Received from">{receivedFromLabel(e.received_from)}</Field>
             <Field label="Party name">{e.party_name}</Field>
             <Field label="Invoice no">
               <a href={inwardFileUrl(e.invoice_file)} target="_blank" rel="noreferrer" className="font-mono text-[#2563EB] hover:underline">{e.invoice_no}</a>
@@ -268,12 +271,13 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt shrink-0">{stepLabel(inwardShowNo(s.def.no))}</span>
-                      <span className={`text-[12.5px] font-semibold ${s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>
+                      <span className={`text-[12.5px] font-semibold ${s.state === 'skipped' ? 'text-g500 line-through decoration-dashed' : s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>
                         {isNow && s.def.kind === 'form' ? 'Inward form — reopened for editing' : s.def.title}
                       </span>
-                      {s.state !== 'done' && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : 'text-g400'}`}>{isNow ? (onHoldNow ? 'On hold' : 'Current') : 'Waiting'}</span>}
+                      {s.state !== 'done' && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : 'text-g400'}`}>{isNow ? (onHoldNow ? 'On hold' : 'Current') : s.state === 'skipped' ? 'Skipped' : 'Waiting'}</span>}
                     </div>
-                    {s.def.kind !== 'form' && <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from Step {inwardShowNo(s.def.no) - 1}</div>}
+                    {s.state === 'skipped' && <div className="text-[11px] text-g500 italic max-md:text-[12px]">{SKIP_NOTE}</div>}
+                    {s.def.kind !== 'form' && s.state !== 'skipped' && <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from Step {inwardShowNo(s.def.no) - 1}</div>}
                     {s.def.kind !== 'form' && (s.state === 'done' || isNow) && (
                       <div className="grid grid-cols-3 gap-2 mt-1 text-[11px] max-md:text-[12px]">
                         <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Planned</div><div className="text-g700">{fmtWhen(s.plannedAt)}</div></div>
