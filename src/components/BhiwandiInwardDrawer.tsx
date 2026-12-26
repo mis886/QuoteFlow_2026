@@ -4,7 +4,7 @@ import { fmtDuration } from '../lib/dispatchFlow';
 import type { TeamMember } from '../lib/types';
 import { stepLabel, type DoFlow } from '../lib/bhiwandiFlow';
 import {
-  DOC_SENT_STEP, INWARD_DOC_STEP_TEXT, FORM_STEP, INWARD_FILES, MAX_LOT_LEN, VEHICLE_STEP, inwardDocDoneText, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, normVehicle, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
+  DOC_SENT_STEP, INWARD_DOC_STEP_TEXT, FORM_STEP, INWARD_FILES, LOT_STEP, MAX_LOT_LEN, inwardShowNo, inwardDocDoneText, isFormReopened, inwardLockedTip, canActInwardStep, canAddInward, canHoldInward, fmtInwardDate, handPersonsFor, inwardFileUrl, isPdfPath, inwardStepDef, lastInwardUndoStep, lotEntriesError, materialSummary, normLot, sampleDoneText, sampleStepError, sampleToOfStep, totalBarrels, totalQtyText,
   type InwardItem, type InwardStepView, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import { docStepError, type DocStepInput } from '../lib/bhiwandiDocFlow';
@@ -54,7 +54,7 @@ const Field = ({ label, children, wide }: { label: string; children: ReactNode; 
   </div>
 );
 
-export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onVehicle, onLots, onSample, onDocStep, onHold, onResume, onUndo, onDelete, onEdit, onClose }: {
+export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, canDelete, onLots, onSample, onDocStep, onHold, onResume, onUndo, onDelete, onEdit, onClose }: {
   item: InwardItem;
   now: number;
   roster: TeamMember[];
@@ -62,8 +62,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   busy: boolean;
   error: string;
   canDelete: boolean;
-  onVehicle: (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) => Promise<boolean>;
-  /** Step 3: product + lot rows (one product may have several lots) + remark. */
+  /** Lot step (stored 3, shown Step 2): product + lot rows (one product may have several lots) + remark. */
   onLots: (entries: LotEntryInput[], remark: string) => Promise<boolean>;
   /** Steps 4–5 (office / factory sample): Yes with the form, or No → on hold. */
   onSample: (stepNo: number, answer: 'yes' | 'no', o: { input?: DocStepInput; reason?: string }) => Promise<boolean>;
@@ -78,7 +77,6 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   onClose: () => void;
 }) {
   const { e, flow } = item;
-  const [vehicle, setVehicle] = useState('');
   /** Step 3 table: one row per product (seq order) to start; "+ Add lot" adds more. key = React key only. */
   const lotStartRows = () => e.lines.map(l => ({ key: newLotKey(), lineId: l.id ?? '', lot: '' }));
   const [lots, setLots] = useState<(LotEntryInput & { key: string })[]>(lotStartRows);
@@ -99,7 +97,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   const [noReason, setNoReason] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
-  useEffect(() => { setVehicle(''); setLots(lotStartRows()); setLotRemark(''); setLotTried(false); setSample(blankDocForm(1)); setDocForm(blankDocForm(docStepOf(flow.current))); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
+  useEffect(() => { setLots(lotStartRows()); setLotRemark(''); setLotTried(false); setSample(blankDocForm(1)); setDocForm(blankDocForm(docStepOf(flow.current))); setLocalErr(''); setFooterMsg(''); }, [e.id, flow.current, flow.state]);
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !confirmUndo && !confirmNo && !confirmDelete && !confirmHold) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -108,7 +106,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
 
   const onHoldNow = flow.state === 'hold';
   const undoStep = lastInwardUndoStep(flow);
-  const canUndo = canActInwardStep(email, undoStep?.def.no ?? VEHICLE_STEP);
+  const canUndo = canActInwardStep(email, undoStep?.def.no ?? LOT_STEP);
   const canResume = onHoldNow && canHoldInward(email, flow.current);
   // Steps 6–8 (Documentation copies): a separate "Put on hold" button, as in Documentation.
   const canHold = flow.state === 'open' && !!flow.current && inwardStepDef(flow.current).kind === 'doc' && canHoldInward(email, flow.current);
@@ -136,17 +134,9 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
   };
   const doUndo = async () => { if (!undoStep) return; await onUndo(undoStep.def.no); setConfirmUndo(false); };
   const doDelete = async () => { if (await onDelete(deleteReason)) { setConfirmDelete(false); setDeleteReason(''); } };
-  const needVehicle = !e.vehicle_number;
   /** Product name in the Step 3 dropdown / done view — "(line N)" added only when two lines share a name. */
   const productLabel = (l: { seq: number; material_name: string }) =>
     e.lines.filter(x => x.material_name === l.material_name).length > 1 ? `${l.material_name} (line ${l.seq})` : l.material_name;
-  const yes = async () => {
-    setLocalErr('');
-    const v = normVehicle(vehicle);
-    if (needVehicle && !v) { setLocalErr('Enter the vehicle number.'); return; }
-    if (needVehicle && !/^[A-Z0-9]{4,12}$/.test(v)) { setLocalErr('Vehicle number: letters and digits only, e.g. MH04AB1234.'); return; }
-    await onVehicle('yes', { vehicleNumber: needVehicle ? v : undefined });
-  };
   const saveLots = async () => {
     setLocalErr('');
     setLotTried(true);
@@ -162,10 +152,11 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
     setLocalErr(err);
     if (!err) await onSample(flow.current, 'yes', { input: sample });
   };
-  /** The current step's "No" (Step 2 vehicle / Step 4–5 sample) → on hold. */
+  /** The current step's "No" (a sample step) → on hold. */
   const noStep = flow.current ? inwardStepDef(flow.current) : null;
   const doNo = async () => {
-    const ok = noStep?.kind === 'sample' ? await onSample(noStep.no, 'no', { reason: noReason }) : await onVehicle('no', { reason: noReason });
+    if (noStep?.kind !== 'sample') return;
+    const ok = await onSample(noStep.no, 'no', { reason: noReason });
     if (ok) { setConfirmNo(false); setNoReason(''); }
   };
 
@@ -268,7 +259,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                   className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-g700 border border-g300 rounded-[4px] px-2.5 py-[4px] hover:bg-g100 disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
                   <Pencil size={11} /> Edit details
                 </button>
-                <span className="ml-2 text-[10.5px] text-g400 max-md:text-[12px]">until Step {VEHICLE_STEP} is done</span>
+                <span className="ml-2 text-[10.5px] text-g400 max-md:text-[12px]">until Step {inwardShowNo(LOT_STEP)} (lot number) is done</span>
               </div>
             )}
           </div>
@@ -276,13 +267,13 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
           <div className="px-4 py-3">
             {onHoldNow && flow.hold && (
               <div className="mb-2 rounded-[5px] border border-[#E9730C]/40 bg-[#FFF4E5] px-3 py-2 text-[12px] text-blk max-md:text-[13px]">
-                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {flow.current}{noStep?.noText ? ` — ${noStep.noText}` : noStep && INWARD_DOC_STEP_TEXT[noStep.no] ? ` — ${INWARD_DOC_STEP_TEXT[noStep.no]}` : ''} · TAT paused</div>
+                <div className="flex items-center gap-1.5 font-semibold text-[#B45309]"><Pause size={12} /> On hold at Step {inwardShowNo(flow.current!)}{noStep?.noText ? ` — ${noStep.noText}` : noStep && INWARD_DOC_STEP_TEXT[noStep.no] ? ` — ${INWARD_DOC_STEP_TEXT[noStep.no]}` : ''} · TAT paused</div>
                 {flow.hold.hold_reason && <div className="mt-0.5">“{flow.hold.hold_reason}”</div>}
                 <WhoLine word="On hold" who={whoName(flow.hold.hold_by, roster)} at={flow.hold.hold_at} />
                 {canResume ? (
                   <button type="button" onClick={() => void onResume()} disabled={busy}
                     className={`${btn} mt-2 w-full inline-flex items-center justify-center gap-1.5 bg-[#107E3E] text-white hover:bg-[#0B5C2A]`}>
-                    <Play size={13} /> Resume — ask Step {flow.current} again
+                    <Play size={13} /> Resume — ask Step {inwardShowNo(flow.current!)} again
                   </button>
                 ) : <div className="text-[10.5px] text-g500 max-md:text-[12px]">Resume to carry on at the same step</div>}
                 {error && <div className="mt-1 text-[12px] font-semibold text-[#9A0000]">{error}</div>}
@@ -301,13 +292,13 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                   <div className="pt-[2px]"><StepIcon s={s} late={isLate} /></div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt shrink-0">{stepLabel(s.def.no)}</span>
+                      <span className="font-mono text-[9px] font-bold tracking-[1.5px] text-red-mrt shrink-0">{stepLabel(inwardShowNo(s.def.no))}</span>
                       <span className={`text-[12.5px] font-semibold ${s.state === 'upcoming' ? 'text-g500' : 'text-blk'}`}>
                         {isNow && s.def.kind === 'form' ? 'Inward form — reopened for editing' : s.def.title}
                       </span>
                       {s.state !== 'done' && <span className={`ml-auto text-[10px] font-semibold shrink-0 ${isNow ? 'text-red-mrt' : 'text-g400'}`}>{isNow ? (onHoldNow ? 'On hold' : 'Current') : 'Waiting'}</span>}
                     </div>
-                    {s.def.kind !== 'form' && <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from Step {s.def.no - 1}</div>}
+                    {s.def.kind !== 'form' && <div className="text-[10.5px] text-g400 max-md:text-[12px]">TAT {fmtDuration(s.def.tatHours * 3_600_000)} · from Step {inwardShowNo(s.def.no) - 1}</div>}
                     {s.def.kind !== 'form' && (s.state === 'done' || isNow) && (
                       <div className="grid grid-cols-3 gap-2 mt-1 text-[11px] max-md:text-[12px]">
                         <div><div className="font-mono text-[8.5px] uppercase tracking-[1px] text-g400">Planned</div><div className="text-g700">{fmtWhen(s.plannedAt)}</div></div>
@@ -319,7 +310,6 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                         </div></div>
                       </div>
                     )}
-                    {s.state === 'done' && s.def.no === VEHICLE_STEP && <div className="text-[11.5px] text-blk font-medium mt-1 max-md:text-[12.5px]">Yes — vehicle arrived{item.vehicle ? ` (${item.vehicle})` : ''}</div>}
                     {s.state === 'done' && s.def.kind === 'lots' && (
                       <div className="text-[11.5px] text-blk mt-1 space-y-0.5 max-md:text-[12.5px]">
                         {/* Each product with its lot number(s) — old single-lot rows read the same way (lotsOf). */}
@@ -357,22 +347,6 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
                       <div className="mt-2 space-y-2">
                         <DocStepForm stepNo={s.def.docStep} value={docForm} onChange={v => { setDocForm(v); setLocalErr(''); }} disabled={off} minDate={docSentDate} />
                         <button type="button" disabled={off} onClick={() => void saveDocStep(s.def.no)} className={`${btn} w-full bg-blk text-white hover:bg-dark disabled:cursor-wait`}>Done</button>
-                        {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
-                      </div>
-                    )}
-                    {isNow && !onHoldNow && can && s.def.kind === 'yes_no' && (
-                      <div className="mt-2 space-y-2">
-                        {needVehicle && (
-                          <label className="block">
-                            <span className={LABEL}>Vehicle number <span className="text-red-mrt">*</span> <span className="normal-case tracking-normal font-sans font-normal">(needed for Yes)</span></span>
-                            <input type="text" value={vehicle} disabled={off} maxLength={16} placeholder="e.g. MH04AB1234" autoComplete="off" spellCheck={false}
-                              onChange={ev => { setVehicle(normVehicle(ev.target.value)); setLocalErr(''); }} className={`${INPUT} font-mono uppercase max-w-[220px] max-md:max-w-none`} />
-                          </label>
-                        )}
-                        <div className="flex gap-2">
-                          <button type="button" disabled={off} onClick={() => void yes()} className={`${btn} flex-1 bg-blk text-white hover:bg-dark`}>Yes — arrived</button>
-                          <button type="button" disabled={off} onClick={() => { setNoReason(''); setConfirmNo(true); }} className={`${btn} flex-1 border border-[#E9730C]/60 text-[#B45309] hover:bg-[#FFF4E5]`}>No — put on hold</button>
-                        </div>
                         {(localErr || error) && <div className="text-[12px] font-semibold text-[#9A0000]">{localErr || error}</div>}
                       </div>
                     )}
@@ -440,7 +414,7 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
             <div className="flex items-center gap-2">
               {canUndo && (
                 <button type="button" onClick={askUndo} disabled={busy}
-                  title={undoStep ? `Takes back: Step ${undoStep.def.no} ${undoStep.def.title}` : 'Nothing to undo yet'}
+                  title={undoStep ? `Takes back: Step ${inwardShowNo(undoStep.def.no)} ${undoStep.def.title}` : 'Nothing to undo yet'}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-mrt border border-red-mrt/40 rounded-[4px] px-2 py-[3px] hover:bg-red-lt transition-colors disabled:opacity-50 max-md:h-10 max-md:px-3 max-md:text-[13px]">
                   <Undo2 size={11} /> Undo last step
                 </button>
@@ -465,26 +439,26 @@ export function BhiwandiInwardDrawer({ item, now, roster, email, busy, error, ca
       </div>
 
       {confirmUndo && undoStep && (
-        <ConfirmDialog title={`Undo Step ${undoStep.def.no} — ${undoStep.def.title} for ${e.inward_no}?`} confirmLabel="Yes, undo" busy={busy}
+        <ConfirmDialog title={`Undo Step ${inwardShowNo(undoStep.def.no)} — ${undoStep.def.title} for ${e.inward_no}?`} confirmLabel="Yes, undo" busy={busy}
           onConfirm={doUndo} onCancel={() => setConfirmUndo(false)}>
           {undoStep.def.no === FORM_STEP
             ? <>The inward form reopens for editing{undoStep.row?.done_by ? ` (filled by ${whoName(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
-                Nothing is deleted: {e.inward_no}, its products and documents stay. Steps 2 onwards wait until the form is submitted again; Step 2’s TAT then starts from that submit.</>
+                Nothing is deleted: {e.inward_no}, its products and documents stay. Steps 2 onwards wait until the form is submitted again; Step 2’s (lot number) TAT then starts from that submit.</>
             : <>This step goes back to pending{undoStep.row?.done_by ? ` (done by ${whoName(undoStep.row.done_by, roster)}, ${fmtWhen(undoStep.row.done_at)})` : ''}.
-                {undoStep.def.no === VEHICLE_STEP && ' The inward details can be edited again.'}</>}
+                {undoStep.def.no === LOT_STEP && ' The inward details can be edited again.'}</>}
         </ConfirmDialog>
       )}
       {confirmNo && (
-        <ConfirmDialog title={`${noStep?.kind === 'sample' ? `Sample not sent to ${sampleToOfStep(noStep.no)}` : 'Vehicle not arrived'} — put ${e.inward_no} on hold?`} confirmLabel="Put on hold" busy={busy}
+        <ConfirmDialog title={`Sample not sent to ${noStep ? sampleToOfStep(noStep.no) : ''} — put ${e.inward_no} on hold?`} confirmLabel="Put on hold" busy={busy}
           onConfirm={() => void doNo()} onCancel={() => setConfirmNo(false)}>
-          <p>The TAT timer stops until Resume; Step {flow.current} is then asked again.</p>
-          <textarea value={noReason} onChange={ev => setNoReason(ev.target.value)} rows={2} placeholder={`Reason (optional), e.g. ${noStep?.kind === 'sample' ? 'sample not ready' : 'vehicle delayed'}`} autoFocus
+          <p>The TAT timer stops until Resume; Step {inwardShowNo(flow.current!)} is then asked again.</p>
+          <textarea value={noReason} onChange={ev => setNoReason(ev.target.value)} rows={2} placeholder="Reason (optional), e.g. sample not ready" autoFocus
             className="mt-2 w-full font-sans text-[12.5px] text-blk border border-g300 rounded-[4px] p-[7px_9px] outline-none resize-none bg-white focus:border-red-mrt focus:ring-[3px] focus:ring-red-lt" />
           {error && <p className="mt-1 text-[12px] font-semibold text-[#9A0000]">{error}</p>}
         </ConfirmDialog>
       )}
       {confirmHold && flow.current && (
-        <ConfirmDialog title={`Put ${e.inward_no} on hold at Step ${flow.current}?`} confirmLabel="Put on hold" busy={busy}
+        <ConfirmDialog title={`Put ${e.inward_no} on hold at Step ${inwardShowNo(flow.current)}?`} confirmLabel="Put on hold" busy={busy}
           onConfirm={() => void doHold()} onCancel={() => setConfirmHold(false)}>
           <p>The TAT timer stops until Resume; it then carries on at the same step.</p>
           <textarea value={holdReason} onChange={ev => { setHoldReason(ev.target.value); setHoldErr(''); }} rows={2} placeholder="Reason (required)" autoFocus

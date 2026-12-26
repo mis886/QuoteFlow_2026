@@ -5,7 +5,7 @@ import { useAppStore } from '../store';
 import { actorLabel } from '../lib/loginPerson';
 import {
   INWARD_FILES, INWARD_LOCKED_TIP, INWARD_MOU_OPTIONS, INWARD_WAREHOUSES, autoTotal, blankLine, canAddInward, createInward, editInward,
-  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, resubmitInwardForm, todayIST, totalOf,
+  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, normVehicle, resubmitInwardForm, todayIST, totalOf,
   type InwardEntry, type InwardFieldKey, type InwardFileField, type InwardInput, type InwardLineField, type InwardLineInput,
 } from '../lib/bhiwandiInwardFlow';
 import { LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
@@ -167,7 +167,7 @@ export function BhiwandiInwardForm() {
     : isEdit ? <>Edit Inward <em className="italic text-red-mrt">{entry?.inward_no ?? ''}</em></> : <>New <em className="italic text-red-mrt">Inward</em></>;
   const blocked = !canAdd ? INWARD_LOCKED_TIP
     : loadErr ? loadErr
-    : isEdit && !loading && !editable ? `Inward ${entry?.inward_no ?? ''} can no longer be edited — Step 2 is done.` : '';
+    : isEdit && !loading && !editable ? `Inward ${entry?.inward_no ?? ''} can no longer be edited — Step 2 (lot number) is done.` : '';
   const off = saving || !!blocked || loading;
 
   return (
@@ -194,17 +194,18 @@ export function BhiwandiInwardForm() {
             {reopened && (
               <div className="bg-[#FFF4E5] border border-[#E9730C]/40 rounded-[3px] p-[9px_14px] text-[12px] text-blk max-md:text-[13px]">
                 <strong className="text-[#B45309]">Step 1 was undone — the inward form is open for editing.</strong> Change what is needed and press Submit.
-                The Inward No and the saved documents stay; upload a file only to replace it. Step 2 starts again from the time you submit.
+                The Inward No and the saved documents stay; upload a file only to replace it. Step 2 (lot number) starts again from the time you submit.
               </div>
             )}
 
-            {/* Inward Details: Warehouse · Invoice No · Invoice Date · Party Name in one card (vehicle no. is asked at Step 2, not here) */}
+            {/* Inward Details: Warehouse · Invoice No · Invoice Date · Vehicle Number · Party Name in one card.
+                2026-12-26 (user): Vehicle Number is required here — the old Step 2 "Vehicle arrived?" is gone. */}
             <div className={cardCls}>
               <div className={`${cardHeaderCls} flex items-center justify-between gap-3`}>
                 <span>Inward Details</span>
                 <span className="tracking-[1px] text-g500">Inward No. <span className="text-[12px] text-blk normal-case tracking-normal ml-1">{entry ? entry.inward_no : 'Auto on save'}</span></span>
               </div>
-              <div className="grid grid-cols-5 gap-[12px] max-lg:grid-cols-3 max-md:grid-cols-1">
+              <div className="grid grid-cols-6 gap-[12px] max-lg:grid-cols-3 max-md:grid-cols-1">
                 <div className="min-w-0">
                   <label className={topLabelCls}>Warehouse <Req /></label>
                   <select value={form.warehouse} onChange={e => set({ warehouse: e.target.value }, 'warehouse')} className={`${inputCls(errors.warehouse)} h-[36px] cursor-pointer`}>
@@ -225,7 +226,13 @@ export function BhiwandiInwardForm() {
                     className={`${inputCls(errors.invoiceDate)} h-[36px]`} />
                   <Err msg={errors.invoiceDate} />
                 </div>
-                <div className="min-w-0 col-span-2 max-lg:col-span-3 max-md:col-span-1">
+                <div className="min-w-0">
+                  <label className={topLabelCls}>Vehicle Number <Req /></label>
+                  <input type="text" value={form.vehicleNumber || ''} maxLength={16} autoComplete="off" spellCheck={false} placeholder="e.g. MH04AB1234"
+                    onChange={e => set({ vehicleNumber: normVehicle(e.target.value) }, 'vehicleNumber')} className={`${inputCls(errors.vehicleNumber)} h-[36px] font-mono uppercase placeholder:normal-case`} />
+                  <Err msg={errors.vehicleNumber} />
+                </div>
+                <div className="min-w-0 col-span-2 max-lg:col-span-2 max-md:col-span-1">
                   <label className={topLabelCls}>Party Name <Req /></label>
                   <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
                     onChange={e => set({ partyName: e.target.value }, 'partyName')} className={`${inputCls(errors.partyName)} h-[36px]`} />

@@ -5,8 +5,8 @@ import { normalizeSearchText } from '../lib/utils';
 import { actorLabel } from '../lib/loginPerson';
 import { DONE_DAYS, stepLabel, type BhiwandiStepDef } from '../lib/bhiwandiFlow';
 import {
-  INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, answerVehicleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardDocStep, completeLotStep,
-  currentStepTitle, deleteInward, holdInward, inwardFileUrl, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
+  INWARD_STEPS, INWARD_WAREHOUSES, answerSampleStep, buildInwardItems, canAddInward, canDeleteInward, completeInwardDocStep, completeLotStep,
+  currentStepTitle, deleteInward, holdInward, inwardFileUrl, inwardShowNo, materialSummary, resumeInward, totalBarrels, totalQtyText, undoLastInwardStep,
   type InwardEntry, type InwardItem, type InwardStepRow, type LotEntryInput,
 } from '../lib/bhiwandiInwardFlow';
 import type { DocStepInput } from '../lib/bhiwandiDocFlow';
@@ -29,6 +29,8 @@ const pillCls = (on: boolean) =>
 const TILE_STEPS = INWARD_STEPS.map(s => s.kind === 'form'
   ? { no: s.no, title: 'Inward form reopened for editing (Step 1 undone)', short: 'Form not filled', tatMin: 0, kind: 'done' }
   : { no: s.no, title: s.title, short: s.short, tatMin: s.tatHours * 60, kind: 'done' }) as BhiwandiStepDef[];
+// 2026-12-26: tile keys stay the STORED step_no; the label is the shown number (S01–S07).
+const inwardTileLabel = (no: number) => stepLabel(inwardShowNo(no));
 // Inward No · Warehouse · Party Name · Material · Invoice No · Qty · Total Qty · Vehicle No · Current step · Time
 const GRID = 'md:grid md:grid-cols-[minmax(70px,90px)_minmax(70px,90px)_minmax(110px,1.2fr)_minmax(120px,1.2fr)_minmax(80px,1fr)_minmax(40px,60px)_minmax(70px,100px)_minmax(90px,110px)_minmax(140px,1.2fr)_minmax(110px,130px)] md:gap-x-[10px] md:items-center';
 
@@ -99,8 +101,6 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
     catch (e: any) { setActionError(e?.message || 'Could not save — check your connection.'); await onReload(); return false; }
     finally { setBusy(false); }
   };
-  const onVehicle = (answer: 'yes' | 'no', o: { vehicleNumber?: string; reason?: string }) =>
-    run(async () => { if (openItem) await answerVehicleStep(openItem.e.id, answer, { by, ...o }); });
   const onLots = (entries: LotEntryInput[], remark: string) =>
     run(async () => { if (openItem) await completeLotStep(openItem.e.id, entries, remark, by); });
   const onSample = (stepNo: number, answer: 'yes' | 'no', o: { input?: DocStepInput; reason?: string }) =>
@@ -137,7 +137,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
         <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] max-md:basis-full max-md:w-fit">
           {pills.map(p => (
             <div key={p.key} onClick={() => pickPill(p.key)} className={pillCls(pill === p.key)}
-              title={p.key === 'hold' ? 'Inwards on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : 'All inwards in process (Steps 1–8), not on hold'}>
+              title={p.key === 'hold' ? 'Inwards on hold (TAT paused)' : p.key === 'done' ? `Done (last ${DONE_DAYS} days)` : 'All inwards in process (Steps 1–7), not on hold'}>
               {p.label} ({pillCount(p.key)})
             </div>
           ))}
@@ -167,7 +167,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
 
       <div className="flex-1 min-h-0 flex flex-col px-4 md:px-6 pb-5 pt-[14px] gap-3 max-md:flex-none">
         {loadError && <div className="text-[12px] font-semibold text-[#9A0000] bg-[#FFEBEE] border border-[#FFCDD2] rounded px-3 py-2">{loadError}</div>}
-        <BhiwandiTiles counts={tileCounts} steps={TILE_STEPS}
+        <BhiwandiTiles counts={tileCounts} steps={TILE_STEPS} labelOf={inwardTileLabel}
           selected={pill === 'done' ? 'done' : pill === 'all' ? tile : null}
           onSelect={pickTile} />
         {loading && items.length === 0
@@ -181,7 +181,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
               {shown.map(it => {
                 const { e, flow } = it;
                 const tq = totalQtyText(e.lines);
-                const cur = { top: flow.state === 'done' ? 'DONE' : stepLabel(flow.current!), title: currentStepTitle(flow) };
+                const cur = { top: flow.state === 'done' ? 'DONE' : stepLabel(inwardShowNo(flow.current!)), title: currentStepTitle(flow) };
                 const open = () => { setOpenId(e.id); setActionError(''); };
                 return (
                   <div key={e.id} role="button" tabIndex={0} onClick={open}
@@ -210,7 +210,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
                       </div>
                       <div className="flex items-center gap-[3px]">
                         {flow.steps.map(s => (
-                          <span key={s.def.no} title={`Step ${s.def.no} · ${s.def.title}`}
+                          <span key={s.def.no} title={`Step ${inwardShowNo(s.def.no)} · ${s.def.title}`}
                             className={`w-[9px] h-[9px] rounded-full shrink-0 ${s.state === 'done' ? 'bg-[#107E3E]' : s.state === 'current' ? 'bg-[#2563EB] ring-[3px] ring-[#2563EB]/30' : 'bg-g300'}`} />
                         ))}
                       </div>
@@ -225,7 +225,7 @@ export function BhiwandiInwardView({ entries, steps, loadError, now, loading, em
 
       {openItem && (
         <BhiwandiInwardDrawer item={openItem} now={now} roster={roster} email={email} busy={busy} error={actionError}
-          canDelete={canDeleteInward(email)} onVehicle={onVehicle} onLots={onLots} onSample={onSample} onDocStep={onDocStep} onHold={onHold} onResume={onResume} onUndo={onUndo}
+          canDelete={canDeleteInward(email)} onLots={onLots} onSample={onSample} onDocStep={onDocStep} onHold={onHold} onResume={onResume} onUndo={onUndo}
           onDelete={onDelete} onEdit={() => openEdit(openItem.e)} onClose={closeDrawer} />
       )}
     </>
