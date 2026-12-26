@@ -57,14 +57,25 @@ export function Bhiwandi() {
   };
   // 2026-12-21: [ Outward | Documentation ] — Documentation kept in the URL as ?tab=docs.
   // 2026-12-22: + Inward (?tab=inward).
-  const [tab, setTab] = useState<MainTab>(() => { const t = searchParams.get('tab'); return t === 'docs' || t === 'inward' ? t : 'outward'; });
+  // 2026-12-26: only 2 top tabs — [ Outward & Documentation ] [ Inward & Documentation ]. 'docs' is now the
+  // "LR Documentation" switch inside Outward & Documentation: ?tab=outward&sub=docs. Old ?tab=docs (with or
+  // without &doc=…) links open it too, and the address is then rewritten to the new form.
+  const [tab, setTab] = useState<MainTab>(() => {
+    const t = searchParams.get('tab');
+    if (t === 'inward') return 'inward';
+    if (t === 'docs' || (t === 'outward' && searchParams.get('sub') === 'docs')) return 'docs';
+    return 'outward';
+  });
   // 2026-12-25: the Documentation → [ Outward | Inward ] sub-toggle is gone (Inward's documentation is
-  // Inward Steps 6–8). Documentation = the Outward documentation list; old ?tab=docs&doc=… links open it.
+  // Inward Steps 6–8). LR Documentation = the Outward documentation list.
   const pickTab = (t: MainTab) => {
     setTab(t);
     setOpenKey(null);
-    setSearchParams(t === 'docs' ? { tab: 'docs' } : t === 'inward' ? { tab: 'inward' } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
+    setSearchParams(t === 'docs' ? { tab: 'outward', sub: 'docs' } : t === 'inward' ? { tab: 'inward' } : typeTab === 'all' ? {} : { type: typeTab }, { replace: true });
   };
+  useEffect(() => {
+    if (searchParams.get('tab') === 'docs') setSearchParams({ tab: 'outward', sub: 'docs' }, { replace: true });
+  }, [searchParams, setSearchParams]);
   // 2026-12-22: back from the Inward form page (?tab=inward&open=<id>) → that entry's drawer opens; the param is then dropped.
   const [inOpenId] = useState(() => (searchParams.get('tab') === 'inward' ? searchParams.get('open') : null));
   useEffect(() => { if (inOpenId) setSearchParams({ tab: 'inward' }, { replace: true }); }, [inOpenId, setSearchParams]);
@@ -279,11 +290,17 @@ export function Bhiwandi() {
               : 'Outward steps for every emailed DO (all warehouses except Wada).'}</p>
           </div>
           <div className="flex gap-[1px] bg-g100 border border-g200 rounded p-[2px]">
-            <div onClick={() => pickTab('outward')} className={pillCls(tab === 'outward')}>Outward</div>
-            <div onClick={() => pickTab('docs')} className={pillCls(tab === 'docs')}>Documentation</div>
+            {/* Clicking the tab you're already on keeps its switch (Outward steps / LR Documentation). */}
+            <div onClick={() => { if (tab === 'inward') pickTab('outward'); }} className={pillCls(tab !== 'inward')}>Outward &amp; Documentation</div>
             <div onClick={() => pickTab('inward')} className={pillCls(tab === 'inward')}>Inward &amp; Documentation</div>
           </div>
         </div>
+        {tab !== 'inward' && (
+          <div className="mt-3 flex gap-[1px] bg-g100 border border-g200 rounded p-[2px] w-fit">
+            <div onClick={() => { if (tab !== 'outward') pickTab('outward'); }} className={pillCls(tab === 'outward')}>Outward steps</div>
+            <div onClick={() => { if (tab !== 'docs') pickTab('docs'); }} className={pillCls(tab === 'docs')}>LR Documentation</div>
+          </div>
+        )}
       </div>
 
       {tab === 'inward' ? (
