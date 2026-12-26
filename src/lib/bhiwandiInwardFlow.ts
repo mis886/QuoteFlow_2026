@@ -115,10 +115,10 @@ export const INWARD_STEPS: InwardStepDef[] = [
   { no: 2, title: 'Vehicle arrived at warehouse?', short: 'Vehicle arrived', actors: INWARD_ACTORS, tatHours: 24, kind: 'yes_no', noText: 'vehicle not arrived', fields: ['vehicle_number'] },
   // TAT 1h — placeholder.
   { no: 3, title: 'Enter warehouse lot number', short: 'Lot number', actors: INWARD_ACTORS, tatHours: 1, kind: 'lots', fields: ['lot_numbers', 'remark'] },
-  // TAT 24h each, as in Documentation (Outward).
+  // TAT 24h each (Inward's own values).
   { no: 4, title: 'Sample sent to office', short: 'Sample to office', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample not sent to office', fields: ['sent_to', 'sent_date', 'medium'] },
   { no: 5, title: 'Sample sent to factory', short: 'Sample to factory', actors: INWARD_ACTORS, tatHours: 24, kind: 'sample', noText: 'sample not sent to factory', fields: ['sent_to', 'sent_date', 'medium'] },
-  // = Documentation Steps 1–3 (godown: bhiwandi@ / office: mum@, + admins; TAT 24h / 24h / 48h).
+  // = Documentation Steps 1–3 (godown: bhiwandi@ / office: mum@, + admins; TAT from DOC_STEPS: 72h / 1h / 48h since 2026-12-26).
   fromDoc(6, 1, 'Doc hard copy sent', ['sent_date'], 'Document hard copy sent to office'),
   fromDoc(7, 2, 'Doc sent through', ['medium'], 'Document sent through'),
   fromDoc(8, 3, 'Docs received', ['received_by', 'received_date'], 'Documents original received'),

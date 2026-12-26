@@ -56,11 +56,13 @@ const OFFICE = ['mum@himalayaterpene.com', ...DOC_ADMINS];
 /** Put on hold / Resume. */
 export const DOC_HOLD_ACTORS = ['bhiwandi@himalayaterpene.com', 'mum@himalayaterpene.com', ...DOC_ADMINS];
 export const DOC_STEPS: DocStepDef[] = [
+  // 2026-12-26 (user): TATs are Step 1 = 3 days, Step 2 = 1 hour, Step 3 = 2 days (were 24h / 24h / 48h).
+  // Inward Steps 6–8 take their TAT from here too (same as Outward Documentation, user rule 2026-12-25).
   // 2026-12-25 (user): renamed from "Hard copy sent to office" / tile "Sent". Inward Step 6 has its own title.
-  { no: 1, title: 'LR hard copy sent to office', short: 'LR hard copy sent', actors: GODOWN, tatHours: 24,
+  { no: 1, title: 'LR hard copy sent to office', short: 'LR hard copy sent', actors: GODOWN, tatHours: 72,
     fields: ['sent_date'], button: 'Done', bulkButton: 'Mark sent' },
   // 2026-12-25 (user): renamed from "Sent through". Inward Step 7 keeps "Sent through" (its own title).
-  { no: 2, title: 'LR sent through', short: 'LR sent through', actors: GODOWN, tatHours: 24,
+  { no: 2, title: 'LR sent through', short: 'LR sent through', actors: GODOWN, tatHours: 1,
     fields: ['medium', 'courier_name', 'docket_no', 'vehicle_number', 'porter_name', 'other_details', 'hand_person'], button: 'Done', bulkButton: 'LR sent through' },
   { no: 3, title: 'LR original received', short: 'Received', actors: OFFICE, tatHours: 48,
     fields: ['received_by', 'received_date'], button: 'Done' },
