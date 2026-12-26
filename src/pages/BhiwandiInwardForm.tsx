@@ -237,18 +237,10 @@ export function BhiwandiInwardForm() {
                 </div>
                 <div className="min-w-0">
                   <label className={topLabelCls}>Product received from <Req /></label>
-                  {/* Picked = red, not black: a browser's dark mode turns the white button near-black too, so black did not show. */}
-                  <div role="radiogroup" aria-label="Product received from" className="flex gap-1 h-[36px] max-md:h-11 max-md:gap-2">
-                    {RECEIVED_FROM_OPTIONS.map(o => {
-                      const on = form.receivedFrom === o.key;
-                      return (
-                        <button key={o.key} type="button" role="radio" aria-checked={on} onClick={() => set({ receivedFrom: o.key }, 'receivedFrom', 'partyName')}
-                          className={`h-full flex-auto min-w-0 px-1 rounded-[3px] border text-[12px] font-semibold whitespace-nowrap transition-colors max-md:flex-1 max-md:text-[14px] ${on ? 'border-red-mrt bg-red-mrt text-white' : errors.receivedFrom ? 'border-red-mrt text-g700 bg-white hover:bg-g100' : 'border-g300 text-g700 bg-white hover:bg-g100'}`}>
-                          {o.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <select value={form.receivedFrom} onChange={e => set({ receivedFrom: e.target.value as InwardInput['receivedFrom'] }, 'receivedFrom', 'partyName')} className={`${inputCls(errors.receivedFrom)} h-[36px] cursor-pointer`}>
+                    <option value="">Select…</option>
+                    {RECEIVED_FROM_OPTIONS.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
+                  </select>
                   <Err msg={errors.receivedFrom} />
                 </div>
                 <div className="min-w-0">
