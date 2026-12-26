@@ -232,6 +232,7 @@ import { Loader2, Plus, X, ImageIcon } from 'lucide-react';
 import { Order, OrderItem, DispatchEntry, OutwardDO, OutwardDoLine } from '../lib/types';
 import { fmtIST, canActOnDispatchBoard, dispatchOrderView, remainingByLine, outwardTransporterName, friendlyStockError, isNoStockWarehouse, DIRECT_TRANSPORTER, isDirectVehicle, PORTER, isPorter, WAREHOUSE_TRANSFER, OUTWARD_FULFILMENT_TYPES, TRANSFER_PARTIES, isTransferParty, isOutwardDeliveryType, fulfillmentLabel, loadingChargesFor } from '../lib/utils';
 import { logActivity } from '../lib/activityLog';
+import { packingTotalText } from '../lib/packingText';
 import { generateOutwardPDF } from '../lib/pdfGenerator';
 import { downloadOutwardJPEG } from '../lib/outwardJpeg';
 import { SendEmailModal } from '../components/SendEmailModal';
@@ -1722,7 +1723,7 @@ function OutwardForm() {
     const lotNo = lines[firstProblem].lotNo.trim();
     return `Row ${firstProblem + 1}${lotNo ? ` (Lot ${lotNo})` : ''}: ${p.charAt(0).toLowerCase()}${p.slice(1)}`;
   })();
-  const totalBarrels = lines.reduce((s, l) => s + (parseNum(l.numArticles) ?? 0), 0);
+  const totalPacking = packingTotalText(lines.map(l => ({ qty: parseNum(l.numArticles) ?? 0, type: l.packagingType })));
   const totalQty = rowInfos.reduce((s, r) => s + (r.total ?? 0), 0);
 
   const isValid = !!(header.warehouse && (!isOtherWarehouse || header.otherWarehouse.trim()) && header.doNumber.trim());
@@ -2285,7 +2286,7 @@ function OutwardForm() {
                 </label>
               )}
               <div className="ml-auto text-[12px] text-g600">
-                Total: <strong className="text-blk">{totalBarrels} barrel{totalBarrels === 1 ? '' : 's'}</strong>
+                Total: <strong className="text-blk">{totalPacking}</strong>
                 <span className="mx-2 text-g300">·</span>
                 <strong className="text-blk">{totalQty.toLocaleString('en-IN')}</strong> total quantity
                 <span className="mx-2 text-g300">·</span>

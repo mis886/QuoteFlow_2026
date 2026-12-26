@@ -37,6 +37,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, RefreshCw, Warehouse, List, BookOpen, X, ArrowLeft } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { fmtDate, fmtIST, normalizeSearchText, isNoStockWarehouse } from '../lib/utils';
+import { packingLabel, packingQty, NO_PACKING } from '../lib/packingText';
 import { StockLot, StockMovement } from '../lib/types';
 import { StockSummary, mapRow as mapLotRow } from './StockSummary';
 import { mapRow as mapMovementRow } from './StockMovements';
@@ -65,7 +66,10 @@ const partyOf = (m: StockMovement) => {
   if (isInward(m)) return m.partyName || (m.make ? `Inward · ${m.make}` : 'Inward');
   return m.partyName === 'Other' ? (m.otherParty || 'Other') : (m.partyName || '');
 };
+// Wada DOs section only — the Stock Book shows the packing type instead (2026-12-26).
 const brl = (n: number) => `${n.toLocaleString('en-IN')} brl`;
+// The entry's own packing type: Outward stores packaging_type, Inward packing_type.
+const packingOf = (m: StockMovement) => (isInward(m) ? m.packingType || m.packagingType : m.packagingType || m.packingType);
 
 // PostgREST returns at most 1000 rows per request — page through so every row loads.
 async function fetchAll(table: string, orderCol: string): Promise<{ rows: any[]; error: string }> {
@@ -87,6 +91,8 @@ interface BookRow {
   inward: number | null;    // barrels in  (inward rows only)
   outward: number | null;   // barrels out (outward rows only)
   balance: number | null;   // null = no Lot No, or no matching stock lot
+  unit: string;             // packing type of this entry, else of its lot, else "units"
+  balanceUnit: string;      // packing type of the lot, else of this entry, else "units"
   mismatch: number | null;  // set on a lot's LAST row when its balance ≠ Stock Summary: the Stock Summary barrels
 }
 
@@ -181,6 +187,7 @@ export function StockRegister() {
           m, lotNo: (m.whLotNo || '').trim(), date: rowDate(m), party: partyOf(m),
           inward: inward ? qty : null, outward: inward ? null : qty,
           balance: lot ? left : null,
+          unit: packingLabel(packingOf(m), lot?.packingType), balanceUnit: packingLabel(lot?.packingType, packingOf(m)),
           mismatch: lot && last && Math.abs(left - current) > 1e-6 ? current : null,
         });
       });
@@ -226,6 +233,9 @@ export function StockRegister() {
   const shownLotCount = new Set(shownRows.map(r => lotKey(r.lotNo)).filter(Boolean)).size;
   const shownInwardTotal = shownRows.reduce((s, r) => s + (r.inward ?? 0), 0);
   const shownOutwardTotal = shownRows.reduce((s, r) => s + (r.outward ?? 0), 0);
+  // One packing type in all filtered rows → its name, else "units".
+  const shownUnits = new Set(shownRows.map(r => r.unit.toLowerCase()));
+  const totalUnit = shownUnits.size === 1 ? shownRows[0].unit : NO_PACKING;
   // Lots whose passbook doesn't end on their Stock Summary barrels (all lots, not just the filtered ones).
   const mismatchLotCount = bookRows.filter(r => r.mismatch !== null).length;
 
@@ -366,10 +376,10 @@ export function StockRegister() {
                       ) : <span className="shrink-0 font-mono text-[11px] font-bold uppercase tracking-[1px] text-[#0B5C2A] bg-[#E8F5E9] rounded-[3px] px-2 py-1">Inward</span>}
                     </div>
                     <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-g100 text-center">
-                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Inward</div><div className={`font-mono text-[13px] ${r.inward !== null ? 'font-bold text-[#0B5C2A]' : 'text-g400'}`}>{r.inward !== null ? `+${brl(r.inward)}` : '—'}</div></div>
-                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Outward</div><div className={`font-mono text-[13px] ${r.outward !== null ? 'text-g700' : 'text-g400'}`}>{r.outward !== null ? brl(r.outward) : '—'}</div></div>
-                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Balance</div><div className={`font-mono text-[13px] font-bold ${r.balance === null ? 'text-g400' : r.balance <= 0 ? 'text-red-mrt' : 'text-blk'}`}>{r.balance === null ? '—' : brl(r.balance)}</div>
-                        {r.mismatch !== null && <div className="text-[10.5px] font-bold uppercase text-amber-800">mismatch · {brl(r.mismatch)}</div>}</div>
+                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Inward</div><div className={`font-mono text-[13px] ${r.inward !== null ? 'font-bold text-[#0B5C2A]' : 'text-g400'}`}>{r.inward !== null ? `+${packingQty(r.inward, r.unit)}` : '—'}</div></div>
+                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Outward</div><div className={`font-mono text-[13px] ${r.outward !== null ? 'text-g700' : 'text-g400'}`}>{r.outward !== null ? packingQty(r.outward, r.unit) : '—'}</div></div>
+                      <div><div className="font-mono text-[10px] uppercase tracking-[1px] text-g400">Balance</div><div className={`font-mono text-[13px] font-bold ${r.balance === null ? 'text-g400' : r.balance <= 0 ? 'text-red-mrt' : 'text-blk'}`}>{r.balance === null ? '—' : packingQty(r.balance, r.balanceUnit)}</div>
+                        {r.mismatch !== null && <div className="text-[10.5px] font-bold uppercase text-amber-800">mismatch · {packingQty(r.mismatch, r.balanceUnit)}</div>}</div>
                     </div>
                   </div>
                 );
@@ -427,17 +437,17 @@ export function StockRegister() {
                             ) : <span className="text-g400 font-normal">—</span>}
                           </td>
                           <td className="px-[13px] py-[9px] align-top text-center font-semibold text-blk truncate" title={r.party || undefined}>{r.party || '—'}</td>
-                          <td className={`px-[13px] py-[9px] align-top text-center font-mono text-[11px] whitespace-nowrap ${r.inward !== null ? 'font-bold text-[#0B5C2A]' : 'text-g400'}`}>{r.inward !== null ? `+${brl(r.inward)}` : '—'}</td>
-                          <td className={`px-[13px] py-[9px] align-top text-center font-mono text-[11px] whitespace-nowrap ${r.outward !== null ? 'text-g600' : 'text-g400'}`}>{r.outward !== null ? brl(r.outward) : '—'}</td>
-                          <td className={`px-[13px] py-[9px] align-top text-center font-mono text-[11px] font-bold whitespace-nowrap ${r.balance === null ? 'text-g400' : r.balance <= 0 ? 'text-red-mrt' : 'text-blk'}`}
+                          <td className={`px-[13px] py-[9px] align-top text-center font-mono text-[11px] ${r.inward !== null ? 'font-bold text-[#0B5C2A]' : 'text-g400'}`}>{r.inward !== null ? <div className="line-clamp-3 break-words" title={'+' + packingQty(r.inward, r.unit)}>{'+' + packingQty(r.inward, r.unit)}</div> : '—'}</td>
+                          <td className={`px-[13px] py-[9px] align-top text-center font-mono text-[11px] ${r.outward !== null ? 'text-g600' : 'text-g400'}`}>{r.outward !== null ? <div className="line-clamp-3 break-words" title={packingQty(r.outward, r.unit)}>{packingQty(r.outward, r.unit)}</div> : '—'}</td>
+                          <td className={`px-[13px] py-[9px] align-top text-center font-mono text-[11px] font-bold ${r.balance === null ? 'text-g400' : r.balance <= 0 ? 'text-red-mrt' : 'text-blk'}`}
                             title={r.balance === null ? (r.lotNo ? 'No stock lot matches this Lot No' : 'This entry has no Lot No') : undefined}>
                             {r.mismatch !== null && (
-                              <span title={`Doesn't match Stock Summary (${brl(r.mismatch)})`}
+                              <span title={`Doesn't match Stock Summary (${packingQty(r.mismatch, r.balanceUnit)})`}
                                 className="mr-1.5 inline-block align-middle font-sans text-[8.5px] font-bold uppercase tracking-wide text-amber-800 bg-amber-50 border border-amber-300 rounded-[3px] px-1 py-[1px] cursor-help">
                                 mismatch
                               </span>
                             )}
-                            {r.balance === null ? '—' : brl(r.balance)}
+                            {r.balance === null ? '—' : <div className="line-clamp-3 break-words" title={packingQty(r.balance, r.balanceUnit)}>{packingQty(r.balance, r.balanceUnit)}</div>}
                           </td>
                         </tr>
                       );
@@ -500,7 +510,7 @@ export function StockRegister() {
           </div>
           <div className="flex items-center justify-between gap-4 px-6 pt-2 pb-5 text-[11px] text-g500 flex-wrap max-md:px-4 max-md:text-[12px] max-md:gap-2">
             <span>Click a Lot No on Stock Summary to open its Stock Book · inward and outward entries in date order · DO No opens the outward entry</span>
-            <span className="font-mono text-[10.5px] text-blk font-bold whitespace-nowrap max-md:whitespace-normal max-md:text-[12px]">Total inward (filtered): {brl(shownInwardTotal)} · Total outward (filtered): {brl(shownOutwardTotal)}</span>
+            <span className="font-mono text-[10.5px] text-blk font-bold whitespace-nowrap max-md:whitespace-normal max-md:text-[12px]">Total inward (filtered): {packingQty(shownInwardTotal, totalUnit)} · Total outward (filtered): {packingQty(shownOutwardTotal, totalUnit)}</span>
           </div>
           <FloatingHorizontalScrollbar containerRef={tableScrollRef} />
           <FloatingVerticalScrollbar containerRef={tableScrollRef} horizontalContainerRef={tableScrollRef} />
