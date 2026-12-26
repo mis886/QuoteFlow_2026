@@ -5,7 +5,7 @@ import { useAppStore } from '../store';
 import { actorLabel } from '../lib/loginPerson';
 import {
   INWARD_FILES, INWARD_LOCKED_TIP, INWARD_MOU_OPTIONS, INWARD_WAREHOUSES, autoTotal, blankLine, canAddInward, createInward, editInward,
-  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, normVehicle, RECEIVED_FROM_OPTIONS, isWadaInward, resubmitInwardForm, todayIST, totalOf,
+  inwardFieldErrors, inwardFileError, inwardFileUrl, lineInputOf, lineKey, loadInwardForEdit, mouFromPacking, normVehicle, RECEIVED_FROM_OPTIONS, WADA_PARTY_NAME, isWadaInward, resubmitInwardForm, todayIST, totalOf,
   type InwardEntry, type InwardFieldKey, type InwardFileField, type InwardInput, type InwardLineField, type InwardLineInput,
 } from '../lib/bhiwandiInwardFlow';
 import { LINE_ITEM_PRODUCT_NAMES } from '../lib/lineItemProducts';
@@ -199,31 +199,16 @@ export function BhiwandiInwardForm() {
               </div>
             )}
 
-            {/* Inward Details: Product received from, then Warehouse · Invoice No · Invoice Date · Vehicle Number · Party Name.
+            {/* Inward Details, one line: Warehouse · Invoice No · Invoice Date · Vehicle Number · Product received from · Party Name.
                 2026-12-26 (user): Vehicle Number is required here — the old Step 2 "Vehicle arrived?" is gone.
                 2026-12-26 (user): Product received from = Party / Wada Factory (required, none picked on a new inward);
-                Wada Factory → no Party Name (saved as 'Wada Factory') and no "Sample sent to factory" step. */}
+                Wada Factory → Party Name is a locked "Wada Factory" box (saved as that) and no "Sample sent to factory" step. */}
             <div className={cardCls}>
               <div className={`${cardHeaderCls} flex items-center justify-between gap-3`}>
                 <span>Inward Details</span>
                 <span className="tracking-[1px] text-g500">Inward No. <span className="text-[12px] text-blk normal-case tracking-normal ml-1">{entry ? entry.inward_no : 'Auto on save'}</span></span>
               </div>
-              <div className="mb-[12px]">
-                <label className={topLabelCls}>Product received from <Req /></label>
-                <div role="radiogroup" aria-label="Product received from" className="flex gap-2 max-md:flex-col">
-                  {RECEIVED_FROM_OPTIONS.map(o => {
-                    const on = form.receivedFrom === o.key;
-                    return (
-                      <button key={o.key} type="button" role="radio" aria-checked={on} onClick={() => set({ receivedFrom: o.key }, 'receivedFrom', 'partyName')}
-                        className={`h-[36px] px-4 rounded-[4px] border text-[12.5px] font-semibold transition-colors max-md:h-11 max-md:text-[14px] ${on ? 'border-blk bg-blk text-white' : errors.receivedFrom ? 'border-red-mrt text-g700 bg-white hover:bg-g100' : 'border-g300 text-g700 bg-white hover:bg-g100'}`}>
-                        {o.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <Err msg={errors.receivedFrom} />
-              </div>
-              <div className="grid grid-cols-6 gap-[12px] max-lg:grid-cols-3 max-md:grid-cols-1">
+              <div className="grid grid-cols-6 gap-[12px] max-xl:grid-cols-3 max-md:grid-cols-1">
                 <div className="min-w-0">
                   <label className={topLabelCls}>Warehouse <Req /></label>
                   <select value={form.warehouse} onChange={e => set({ warehouse: e.target.value }, 'warehouse')} className={`${inputCls(errors.warehouse)} h-[36px] cursor-pointer`}>
@@ -250,14 +235,30 @@ export function BhiwandiInwardForm() {
                     onChange={e => set({ vehicleNumber: normVehicle(e.target.value) }, 'vehicleNumber')} className={`${inputCls(errors.vehicleNumber)} h-[36px] font-mono uppercase placeholder:normal-case`} />
                   <Err msg={errors.vehicleNumber} />
                 </div>
-                {form.receivedFrom !== 'wada_factory' && (
-                  <div className="min-w-0 col-span-2 max-lg:col-span-2 max-md:col-span-1">
-                    <label className={topLabelCls}>Party Name <Req /></label>
-                    <input type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
-                      onChange={e => set({ partyName: e.target.value }, 'partyName')} className={`${inputCls(errors.partyName)} h-[36px]`} />
-                    <Err msg={errors.partyName} />
+                <div className="min-w-0">
+                  <label className={topLabelCls}>Product received from <Req /></label>
+                  {/* Picked = red, not black: a browser's dark mode turns the white button near-black too, so black did not show. */}
+                  <div role="radiogroup" aria-label="Product received from" className="flex gap-1 h-[36px] max-md:h-11 max-md:gap-2">
+                    {RECEIVED_FROM_OPTIONS.map(o => {
+                      const on = form.receivedFrom === o.key;
+                      return (
+                        <button key={o.key} type="button" role="radio" aria-checked={on} onClick={() => set({ receivedFrom: o.key }, 'receivedFrom', 'partyName')}
+                          className={`h-full flex-auto min-w-0 px-1 rounded-[3px] border text-[12px] font-semibold whitespace-nowrap transition-colors max-md:flex-1 max-md:text-[14px] ${on ? 'border-red-mrt bg-red-mrt text-white' : errors.receivedFrom ? 'border-red-mrt text-g700 bg-white hover:bg-g100' : 'border-g300 text-g700 bg-white hover:bg-g100'}`}>
+                          {o.label}
+                        </button>
+                      );
+                    })}
                   </div>
-                )}
+                  <Err msg={errors.receivedFrom} />
+                </div>
+                <div className="min-w-0">
+                  <label className={topLabelCls}>Party Name <Req /></label>
+                  {form.receivedFrom === 'wada_factory'
+                    ? <input key="wada" type="text" value={WADA_PARTY_NAME} disabled readOnly className={`${inputCls()} h-[36px] text-g600 cursor-not-allowed`} />
+                    : <input key="party" type="text" value={form.partyName} maxLength={160} placeholder="Who sent the material"
+                        onChange={e => set({ partyName: e.target.value }, 'partyName')} className={`${inputCls(errors.partyName)} h-[36px]`} />}
+                  <Err msg={errors.partyName} />
+                </div>
               </div>
             </div>
 
